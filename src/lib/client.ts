@@ -1,0 +1,90 @@
+"use client";
+// Browser helpers for talking to the API.
+import { useCallback, useEffect, useRef, useState } from "react";
+
+export class ClientError extends Error {
+  constructor(message: string, public code?: string, public status?: number) {
+    super(message);
+  }
+}
+
+type Options = { method?: string; body?: unknown; form?: FormData };
+
+export async function api<T = any>(url: string, opts: Options = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: opts.method ?? (opts.body || opts.form ? "POST" : "GET"),
+      headers: opts.body ? { "content-type": "application/json" } : undefined,
+      body: opts.form ?? (opts.body ? JSON.stringify(opts.body) : undefined),
+    });
+  } catch {
+    throw new ClientError("Could not reach the server. Check that the app is running.", "OFFLINE");
+  }
+  const data = await res.json().catch(() => null);
+  if (res.status === 401 && data?.code === "UNAUTHORIZED") {
+    window.location.href = "/login";
+    throw new ClientError("Log in to continue.", "UNAUTHORIZED", 401);
+  }
+  if (!res.ok) throw new ClientError(data?.error ?? `The request failed (${res.status}).`, data?.code, res.status);
+  return data as T;
+}
+
+/** Loads data, and optionally keeps it fresh by polling. Pass null to skip loading. */
+export function useApi<T = any>(url: string | null, opts: { poll?: number | ((data: T | null) => number | false) } = {}) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(Boolean(url));
+  const pollRef = useRef(opts.poll);
+  pollRef.current = opts.poll;
+  const dataRef = useRef<T | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const generationRef = useRef(0);
+
+  // A manual reload also restarts polling, so that work started by a button is followed.
+  const reload = useCallback(async () => {
+    if (!url) return;
+    const generation = generationRef.current;
+    clearTimeout(timerRef.current);
+    try {
+      const next = await api<T>(url);
+      if (generation !== generationRef.current) return;
+      dataRef.current = next;
+      setData(next);
+      setError(null);
+    } catch (err) {
+      if (generation !== generationRef.current) return;
+      setError(err);
+    } finally {
+      if (generation === generationRef.current) setLoading(false);
+    }
+    const p = pollRef.current;
+    const delay = typeof p === "function" ? p(dataRef.current) : p;
+    clearTimeout(timerRef.current);
+    if (delay) timerRef.current = setTimeout(reload, delay);
+  }, [url]);
+
+  useEffect(() => {
+    generationRef.current++;
+    setLoading(Boolean(url));
+    dataRef.current = null;
+    setData(null);
+    reload();
+    return () => {
+      generationRef.current++;
+      clearTimeout(timerRef.current);
+    };
+  }, [url, reload]);
+
+  return { data, error, loading, reload };
+}
+
+export const isFinal = (status?: string) => status === "COMPLETED" || status === "FAILED" || status === "CANCELLED";
+
+export function formatDate(value: string | Date | null | undefined, withTime = true) {
+  if (!value) return "";
+  const d = new Date(value);
+  return d.toLocaleString("en-IN", withTime ? { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" } : { day: "numeric", month: "short", year: "numeric" });
+}
+
+export const formatNumber = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 1 });
