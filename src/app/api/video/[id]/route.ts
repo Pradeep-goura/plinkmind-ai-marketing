@@ -27,7 +27,9 @@ const patchSchema = z.object({
         onScreenText: z.string().max(200),
         visual: z.string().max(2000),
         aiPrompt: z.string().max(2000).optional(),
+        stockQuery: z.string().max(80).optional(),
         imageResourceId: z.string().uuid().nullable().optional(),
+        clipResourceId: z.string().uuid().nullable().optional(),
       }),
     )
     .min(1, "Keep at least one scene.")

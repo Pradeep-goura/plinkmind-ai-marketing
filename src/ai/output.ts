@@ -1,6 +1,7 @@
 // The structured format every agent must return, and tools to read it reliably.
 import { jsonrepair } from "jsonrepair";
 import { z } from "zod";
+import { STOCK_QUERY_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
 
 /** Models sometimes return a list or object where text is expected. Keep the content instead of failing. */
 function toText(value: unknown): string {
@@ -28,6 +29,7 @@ const sceneSchema = z.object({
   onScreenText: looseText,
   visual: looseText,
   aiPrompt: z.unknown().optional().transform((v) => toText(v) || undefined),
+  stockQuery: z.unknown().optional().transform((v) => toText(v).slice(0, 80) || undefined),
 });
 
 export const videoPlanSchema = z.object({
@@ -89,7 +91,9 @@ Use "deliverables" for each finished asset a person could publish or use. Leave 
 Evidence rules: "verified" only for facts from a resource marked verified company information or approved brand asset. "external_source" needs a URL you actually read. Everything else is "assumption".`;
 
 export const VIDEO_PLAN_CONTRACT = `Set "video_plan" to this object when you produce a video or Reel plan:
-{"objective":"","audience":"","concept":"","hook":"","scenes":[{"durationSec":4,"voiceover":"","onScreenText":"under 10 words","visual":"","aiPrompt":""}],"shotList":[""],"editingInstructions":"","musicSuggestion":"","socialCaption":"","callToAction":"","alternativeHooks":[""],"performanceMetrics":[""]}`;
+{"objective":"","audience":"","concept":"","hook":"","scenes":[{"durationSec":4,"voiceover":"","onScreenText":"under 10 words","visual":"","aiPrompt":"","stockQuery":""}],"shotList":[""],"editingInstructions":"","musicSuggestion":"","socialCaption":"","callToAction":"","alternativeHooks":[""],"performanceMetrics":[""]}
+${VIDEO_PROMPT_GUIDE}
+${STOCK_QUERY_GUIDE}`;
 
 /**
  * Finds a JSON object in a model response. Handles code fences, surrounding text, raw line breaks

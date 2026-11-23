@@ -12,8 +12,8 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "danger"; busy?: boolean; small?: boolean };
 
 const VARIANTS = {
-  primary: "bg-ultra text-white hover:bg-ultra-dark",
-  secondary: "bg-surface text-ink border border-line hover:bg-plane",
+  primary: "bg-ultra text-white hover:bg-ultra-dark shadow-[0_6px_24px_-10px_rgba(200,16,46,0.8)]",
+  secondary: "bg-transparent text-ink border border-[#3a3a41] hover:border-ink-3 hover:bg-white/5",
   ghost: "text-ink-2 hover:bg-plane-2",
   danger: "bg-surface text-bad border border-line hover:bg-bad-soft",
 };
@@ -23,7 +23,7 @@ export function Button({ variant = "primary", busy, small, className, children, 
     <button
       type={type}
       disabled={disabled || busy}
-      className={cx("inline-flex items-center justify-center gap-1.5 rounded-lg font-semibold transition-colors disabled:opacity-55 disabled:cursor-not-allowed", small ? "px-2.5 py-1 text-[13px]" : "px-3.5 py-2 text-sm", VARIANTS[variant], className)}
+      className={cx("inline-flex items-center justify-center gap-1.5 rounded-full font-semibold transition-colors disabled:opacity-55 disabled:cursor-not-allowed", small ? "px-3 py-1 text-[13px]" : "px-5 py-2.5 text-sm", VARIANTS[variant], className)}
       {...rest}
     >
       {busy && <Loader2 size={15} className="spinner" aria-hidden />}
@@ -32,7 +32,7 @@ export function Button({ variant = "primary", busy, small, className, children, 
   );
 }
 
-const fieldClass = "w-full rounded-lg border border-line bg-surface px-3 py-2 text-[15px] text-ink placeholder:text-ink-3 focus:border-ultra focus:outline-none focus:ring-1 focus:ring-ultra";
+const fieldClass = "w-full rounded-xl border border-line bg-[#0e0e10] px-3 py-2 text-[15px] text-ink placeholder:text-ink-3 focus:border-ultra focus:outline-none focus:ring-1 focus:ring-ultra";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input({ className, ...p }, ref) {
   return <input ref={ref} className={cx(fieldClass, className)} {...p} />;
@@ -59,7 +59,7 @@ export function Panel({ title, action, children, className, flush }: { title?: R
     <section className={cx("bg-surface rounded-2xl border border-line min-w-0", !flush && "p-4 sm:p-5", className)}>
       {(title || action) && (
         <div className={cx("flex items-center justify-between gap-3 flex-wrap", flush ? "px-4 sm:px-5 pt-4 pb-3" : "mb-3")}>
-          {title && <h2 className="text-[17px] font-bold">{title}</h2>}
+          {title && <h2 className="text-[17px] font-semibold tracking-tight">{title}</h2>}
           {action}
         </div>
       )}
@@ -72,7 +72,7 @@ export function PageHeader({ title, description, action }: { title: string; desc
   return (
     <header className="flex flex-wrap items-end justify-between gap-3 mb-5">
       <div className="max-w-2xl">
-        <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight">{title}</h1>
+        <h1 className="text-[34px] sm:text-[46px] font-light tracking-tight">{title}</h1>
         {description && <p className="text-ink-2 mt-1">{description}</p>}
       </div>
       {action}
@@ -84,7 +84,7 @@ export function ErrorBanner({ error, onRetry }: { error: unknown; onRetry?: () =
   if (!error) return null;
   const message = error instanceof Error ? error.message : String(error);
   const code = error instanceof ClientError ? error.code : undefined;
-  const needsSetup = code === "LLM_NOT_CONFIGURED" || code === "LLM_AUTH" || code === "IMAGE_NOT_CONFIGURED";
+  const needsSetup = code === "LLM_NOT_CONFIGURED" || code === "LLM_AUTH" || code === "IMAGE_NOT_CONFIGURED" || code === "VIDEO_NOT_CONFIGURED";
   return (
     <div role="alert" className="flex gap-2.5 items-start rounded-lg bg-bad-soft text-bad px-3 py-2.5 text-sm">
       <AlertTriangle size={17} className="mt-0.5 shrink-0" aria-hidden />

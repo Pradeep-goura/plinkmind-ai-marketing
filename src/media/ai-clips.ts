@@ -1,0 +1,249 @@
+// Generates AI clips for storyboard scenes. A clip is saved to the library, then used by the renderer.
+// Nothing is generated without a person asking, because a clip can cost money.
+import { and, desc, eq, gte } from "drizzle-orm";
+import { getDb, schema } from "@/db";
+import { logActivity } from "@/lib/activity";
+import { ApiError } from "@/lib/api";
+import { getLimits, getVideoConfig, VIDEO_PRESETS, type VideoConfig } from "@/lib/settings";
+import { getStorage } from "@/lib/storage";
+import { createFileResource } from "@/services/resources";
+import { supportsStartImage, videoProvider, VideoProviderError, type ClipJob, type ClipRequest } from "./ai-video";
+
+type ClipRow = typeof schema.videoClips.$inferSelect;
+
+const ASPECT: Record<string, ClipRequest["aspectRatio"]> = { vertical: "9:16", horizontal: "16:9", square: "1:1" };
+/** Clips longer than this cost more and are rarely needed for one scene. */
+const MAX_CLIP_SECONDS = 10;
+const GIVE_UP_AFTER_MS = 20 * 60 * 1000;
+
+const pollEvery = () => Number(process.env.CLIP_POLL_MS) || 10000;
+const store = globalThis as unknown as { __pmClips?: Map<string, Promise<void>> };
+const active = (store.__pmClips ??= new Map());
+
+export const waitForClip = (id: string) => active.get(id);
+
+async function setClip(id: string, fields: Partial<ClipRow>) {
+  const db = await getDb();
+  const [row] = await db.update(schema.videoClips).set({ ...fields, updatedAt: new Date() }).where(eq(schema.videoClips.id, id)).returning();
+  return row;
+}
+
+/** Saves a finished clip to the library, and puts it in its scene unless that scene already has footage. */
+async function finish(clip: ClipRow, video: Buffer) {
+  const db = await getDb();
+  const [project] = await db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, clip.projectId));
+  const resource = await createFileResource({
+    title: `${project?.title ?? "Video"}, scene ${clip.sceneIndex + 1} (AI clip)`,
+    description: `AI clip made with ${VIDEO_PRESETS[clip.provider as keyof typeof VIDEO_PRESETS]?.name ?? clip.provider}, model ${clip.model}. Prompt: ${clip.prompt.slice(0, 600)}`,
+    category: "content",
+    trustLevel: "ai_draft",
+    fileName: "ai-clip.mp4",
+    data: video,
+    campaignId: project?.campaignId ?? null,
+    createdBy: "video",
+  });
+  await setClip(clip.id, { status: "done", resourceId: resource.id, error: null });
+  const scene = project?.plan?.scenes[clip.sceneIndex];
+  if (project?.plan && scene && !scene.clipResourceId) {
+    const scenes = project.plan.scenes.map((s, i) => (i === clip.sceneIndex ? { ...s, clipResourceId: resource.id } : s));
+    await db
+      .update(schema.videoProjects)
+      .set({ plan: { ...project.plan, scenes }, ...(project.status === "rendered" ? { status: "planned" } : {}), updatedAt: new Date() })
+      .where(eq(schema.videoProjects.id, project.id));
+  }
+  await logActivity({ action: "AI clip generated", detail: `${project?.title ?? "Video"}, scene ${clip.sceneIndex + 1}, ${(video.length / 1048576).toFixed(1)} MB`, actor: "video" });
+}
+
+const retryEvery = () => Number(process.env.CLIP_BUSY_RETRY_MS) || 60000;
+const BUSY_ATTEMPTS = 20;
+
+/** Asks a busy provider again every minute, for up to 20 minutes, then tries the backup. */
+function retryWhenBusy(clip: ClipRow, cfg: VideoConfig, req: ClipRequest) {
+  if (active.has(clip.id)) return;
+  const run = (async () => {
+    for (let attempt = 1; attempt <= BUSY_ATTEMPTS; attempt++) {
+      await new Promise((r) => setTimeout(r, retryEvery()));
+      try {
+        const job = await videoProvider(cfg.provider!).submit(cfg, req);
+        active.delete(clip.id);
+        await started(clip, cfg, job);
+        return;
+      } catch (err) {
+        const message = err instanceof VideoProviderError ? err.message : "The AI video provider could not be reached.";
+        if (!(err instanceof VideoProviderError && err.busy)) return void (await failAndFallBack(clip, message));
+        await setClip(clip.id, { error: `${message} Tried ${attempt + 1} times; trying again every minute.` });
+      }
+    }
+    await failAndFallBack(clip, `${VIDEO_PRESETS[cfg.provider!].name} stayed busy for ${BUSY_ATTEMPTS} minutes. Try again later; free models are often less busy at night in China.`);
+  })()
+    .catch((err) => fail(clip, err instanceof Error ? err.message : "The clip could not be started."))
+    .finally(() => {
+      if (active.get(clip.id) === run) active.delete(clip.id);
+    });
+  active.set(clip.id, run);
+}
+
+async function fail(clip: ClipRow, message: string) {
+  await setClip(clip.id, { status: "failed", error: message.slice(0, 500) });
+  await logActivity({ level: "error", action: "AI clip failed", detail: message.slice(0, 300), actor: "video" });
+}
+
+/** Which saved provider made a clip: the main one, the backup one, or neither any more. */
+async function configFor(clip: Pick<ClipRow, "provider" | "model">) {
+  const slots = await Promise.all((["main", "backup"] as const).map(async (slot) => ({ slot, cfg: await getVideoConfig(slot) })));
+  const ready = slots.filter((x) => !x.cfg.problem && x.cfg.provider === clip.provider);
+  // A job is followed by its id, so the same provider is enough. An exact model match decides between two.
+  return ready.find((x) => x.cfg.model === clip.model) ?? ready[0] ?? null;
+}
+
+/**
+ * After the main provider fails or blocks a clip, the same scene is tried once with the backup provider.
+ * Returns the new clip, or null when there is no backup or the clip already came from it.
+ */
+async function tryBackup(clip: ClipRow): Promise<ClipRow | null> {
+  const from = await configFor(clip);
+  const backup = await getVideoConfig("backup");
+  if (backup.problem || !backup.provider || from?.slot === "backup") return null;
+  if (backup.provider === clip.provider && backup.model === clip.model) return null;
+  try {
+    const next = await startClip({ projectId: clip.projectId, sceneIndex: clip.sceneIndex, prompt: clip.prompt }, "backup");
+    await setClip(clip.id, { error: `${clip.error ?? ""} Trying ${VIDEO_PRESETS[backup.provider].name} instead.`.trim().slice(0, 500) });
+    return next;
+  } catch (err) {
+    await logActivity({ level: "warn", action: "Backup video provider could not start", detail: err instanceof Error ? err.message.slice(0, 300) : "", actor: "video" });
+    return null;
+  }
+}
+
+async function failAndFallBack(clip: ClipRow, message: string) {
+  await fail(clip, message);
+  const [row] = await (await getDb()).select().from(schema.videoClips).where(eq(schema.videoClips.id, clip.id));
+  return tryBackup(row ?? { ...clip, error: message });
+}
+
+/** Checks a job until it finishes. Network hiccups are retried, because the clip may already be paid for. */
+function follow(clip: ClipRow, cfg: VideoConfig) {
+  if (active.has(clip.id)) return;
+  const job: ClipJob = { externalId: clip.externalId!, pollUrl: clip.pollUrl, resultUrl: clip.resultUrl };
+  const run = (async () => {
+    const started = clip.createdAt.getTime();
+    let hiccups = 0;
+    for (;;) {
+      if (Date.now() - started > GIVE_UP_AFTER_MS) return void (await failAndFallBack(clip, "The provider took more than 20 minutes. Check its dashboard, then try again."));
+      await new Promise((r) => setTimeout(r, pollEvery()));
+      try {
+        const result = await videoProvider(cfg.provider!).check(cfg, job);
+        hiccups = 0;
+        if (result.state === "done") return finish(clip, result.video);
+        if (result.state === "failed") return void (await failAndFallBack(clip, result.error));
+      } catch (err) {
+        // A wrong key or unknown job will not fix itself. Other errors get a few more tries.
+        const message = err instanceof Error ? err.message : "The provider could not be checked.";
+        if (/rejected the API key|does not know/i.test(message) || ++hiccups >= 5) return void (await failAndFallBack(clip, message));
+      }
+    }
+  })()
+    .catch((err) => fail(clip, err instanceof Error ? err.message : "The clip could not be saved."))
+    .finally(() => active.delete(clip.id));
+  active.set(clip.id, run);
+}
+
+export async function startClip(input: { projectId: string; sceneIndex: number; prompt?: string; useSceneImage?: boolean; auto?: boolean }, slot: "main" | "backup" = "main"): Promise<ClipRow> {
+  const db = await getDb();
+  let cfg = await getVideoConfig(slot);
+  // With only a backup saved, the backup is used directly.
+  if (slot === "main" && cfg.problem) {
+    const backup = await getVideoConfig("backup");
+    if (!backup.problem) cfg = backup;
+  }
+  if (cfg.problem || !cfg.provider) throw new ApiError(400, cfg.problem ?? "No AI video provider is set up.", "VIDEO_NOT_CONFIGURED");
+  const [project] = await db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, input.projectId));
+  if (!project) throw new ApiError(404, "Video project not found.", "NOT_FOUND");
+  const scene = project.plan?.scenes[input.sceneIndex];
+  if (!scene) throw new ApiError(400, "That scene does not exist. Save the storyboard, then try again.", "NO_SCENE");
+  const prompt = (input.prompt ?? scene.aiPrompt ?? scene.visual ?? "").trim();
+  if (prompt.length < 5) throw new ApiError(400, "Describe what the clip should show.", "VALIDATION");
+
+  const busy = await db.select({ id: schema.videoClips.id }).from(schema.videoClips).where(and(eq(schema.videoClips.projectId, project.id), eq(schema.videoClips.sceneIndex, input.sceneIndex), eq(schema.videoClips.status, "generating")));
+  if (busy.length) throw new ApiError(409, "A clip for this scene is already being generated.", "ALREADY_RUNNING");
+
+  // A daily cap protects against surprise bills. Failed clips count, because providers may still charge for them.
+  const limits = await getLimits();
+  const since = new Date(Date.now() - 24 * 3600 * 1000);
+  const today = await db.select({ id: schema.videoClips.id }).from(schema.videoClips).where(gte(schema.videoClips.createdAt, since));
+  if (today.length >= limits.maxAiClipsPerDay) {
+    throw new ApiError(429, `The limit of ${limits.maxAiClipsPerDay} AI clips in 24 hours was reached. Raise it in Settings, under Usage and approval.`, "CLIP_LIMIT");
+  }
+
+  let image: ClipRequest["image"] = null;
+  if (input.useSceneImage && supportsStartImage(cfg.provider) && scene.imageResourceId) {
+    const [res] = await db.select().from(schema.resources).where(eq(schema.resources.id, scene.imageResourceId));
+    if (res?.storageKey && res.mimeType?.startsWith("image/")) image = { data: await getStorage().read(res.storageKey), mimeType: res.mimeType };
+  }
+
+  const durationSec = Math.max(3, Math.min(MAX_CLIP_SECONDS, Math.round(Number(scene.durationSec) || 5)));
+  const aspectRatio = ASPECT[project.format] ?? "9:16";
+  const [clip] = await db
+    .insert(schema.videoClips)
+    .values({ projectId: project.id, sceneIndex: input.sceneIndex, prompt, provider: cfg.provider, model: cfg.model, durationSec, aspectRatio, status: "generating" })
+    .returning();
+  await logActivity({ action: "AI clip requested", detail: `${project.title}, scene ${input.sceneIndex + 1}, ${VIDEO_PRESETS[cfg.provider].name}${slot === "backup" ? " (backup)" : ""}`, actor: slot === "backup" || input.auto ? "video" : "user" });
+
+  const req = { prompt, durationSec, aspectRatio, image };
+  let job: ClipJob;
+  try {
+    job = await videoProvider(cfg.provider).submit(cfg, req);
+  } catch (err) {
+    const message = err instanceof VideoProviderError ? err.message : "The AI video provider could not be reached.";
+    // A busy provider is asked again in the background, instead of giving up.
+    if (err instanceof VideoProviderError && err.busy) {
+      const waiting = await setClip(clip.id, { error: `${message} Trying again every minute.` });
+      retryWhenBusy(waiting, cfg, req);
+      return waiting;
+    }
+    const backup = await failAndFallBack(clip, message);
+    if (backup) return backup;
+    throw new ApiError(502, message, "VIDEO_PROVIDER_ERROR");
+  }
+  return started(clip, cfg, job);
+}
+
+/** Saves the provider's job and starts following it. */
+async function started(clip: ClipRow, cfg: VideoConfig, job: ClipJob) {
+  const saved = await setClip(clip.id, { externalId: job.externalId, pollUrl: job.pollUrl ?? null, resultUrl: job.resultUrl ?? null, error: null });
+  if (job.video) {
+    const done = finish(saved, job.video)
+      .catch((err) => fail(saved, err instanceof Error ? err.message : "The clip could not be saved."))
+      .finally(() => active.delete(saved.id));
+    active.set(saved.id, done);
+  } else {
+    follow(saved, cfg);
+  }
+  return saved;
+}
+
+/** Picks up clips that were still generating when the server stopped. Called whenever clips are listed. */
+export async function resumeClips() {
+  const db = await getDb();
+  const rows = await db.select().from(schema.videoClips).where(eq(schema.videoClips.status, "generating"));
+  const waiting = rows.filter((r) => !active.has(r.id));
+  if (!waiting.length) return;
+  for (const row of waiting) {
+    const found = await configFor(row);
+    if (!row.externalId && found && /trying again every minute/i.test(row.error ?? "")) {
+      retryWhenBusy(row, found.cfg, { prompt: row.prompt, durationSec: row.durationSec, aspectRatio: row.aspectRatio as ClipRequest["aspectRatio"] });
+    } else if (!row.externalId) {
+      await fail(row, "Stopped before the provider accepted the job. Try again.");
+    } else if (!found) {
+      await fail(row, "The AI video provider was changed or removed before this clip finished. Check the provider's dashboard for the result.");
+    } else {
+      follow(row, found.cfg);
+    }
+  }
+}
+
+export async function listClips(projectId: string) {
+  await resumeClips();
+  const db = await getDb();
+  return db.select().from(schema.videoClips).where(eq(schema.videoClips.projectId, projectId)).orderBy(desc(schema.videoClips.createdAt)).limit(100);
+}

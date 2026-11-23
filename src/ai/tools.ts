@@ -59,6 +59,8 @@ export function isPrivateAddress(ip: string): boolean {
 export async function assertPublicUrl(raw: string): Promise<URL> {
   const url = new URL(raw);
   if (!["http:", "https:"].includes(url.protocol)) throw new Error("Only http and https links can be read.");
+  // Tests serve fake sites from this machine. This switch has no effect outside the test runner.
+  if (process.env.NODE_ENV === "test" && process.env.PM_TEST_ALLOW_LOCAL_FETCH === "1") return url;
   const host = url.hostname.replace(/^\[|\]$/g, "");
   if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal")) throw new Error("Private addresses cannot be read.");
   const addresses = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });

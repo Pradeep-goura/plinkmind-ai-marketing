@@ -1,26 +1,27 @@
 @import "tailwindcss";
 
 :root {
-  --ink: #14123f;
-  --ink-2: #4c4a72;
-  --ink-3: #6f6d90;
-  --plane: #eceef6;
-  --plane-2: #dfe2ef;
-  --surface: #ffffff;
-  --line: #d6d8e6;
-  --ultra: #3a2be0;
-  --ultra-dark: #2c1fb8;
-  --ultra-soft: #e8e6fd;
-  --rail: #14123f;
-  --rail-text: #c9c7ee;
-  --good: #0a7a5c;
-  --good-soft: #dcf3ea;
-  --warn: #8f5a00;
-  --warn-soft: #fbedd0;
-  --bad: #b3261e;
-  --bad-soft: #fbe3e1;
-  --idle: #5d5b7c;
-  --idle-soft: #e7e7f0;
+  /* Jet Black, Smoke Grey and Cherry Red, from the Blackridge palette. */
+  --ink: #f2f2f3;
+  --ink-2: #b8bbc1;
+  --ink-3: #8a8d93;
+  --plane: #0b0b0c;
+  --plane-2: #19191c;
+  --surface: #121214;
+  --line: #26262b;
+  --ultra: #c8102e;
+  --ultra-dark: #a30c25;
+  --ultra-soft: #2a1016;
+  --rail: #070708;
+  --rail-text: #a9acb2;
+  --good: #46c08f;
+  --good-soft: #10261e;
+  --warn: #e7ad48;
+  --warn-soft: #2a2111;
+  --bad: #ff5c70;
+  --bad-soft: #2e1117;
+  --idle: #8a8d93;
+  --idle-soft: #1d1d21;
 }
 
 @theme inline {
@@ -44,25 +45,32 @@
   --color-bad-soft: var(--bad-soft);
   --color-idle: var(--idle);
   --color-idle-soft: var(--idle-soft);
-  --font-display: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  --font-display: "Inter Tight Variable", system-ui, sans-serif;
   --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
 }
 
-html { color-scheme: light; }
+html { color-scheme: dark; }
 body {
-  background: var(--plane);
+  /* A faint red glow at the top, like light catching the edge of a roof. */
+  background: radial-gradient(1100px 420px at 72% -140px, rgba(200, 16, 46, 0.13), transparent 70%), var(--plane);
+  background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.5;
   font-variant-numeric: tabular-nums;
 }
-h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; text-wrap: balance; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.1; text-wrap: balance; letter-spacing: -0.02em; }
+h1 { font-weight: 300; }
+::selection { background: rgba(200, 16, 46, 0.45); color: #fff; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #2a2a30; border-radius: 10px; border: 2px solid var(--plane); }
+::-webkit-scrollbar-track { background: transparent; }
 :focus-visible { outline: 2px solid var(--ultra); outline-offset: 2px; }
 .rail :focus-visible { outline-color: #fff; }
 
 /* A running agent token breathes, so live work is visible at a glance. */
-@keyframes relay-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(58, 43, 224, 0.45); } 50% { box-shadow: 0 0 0 7px rgba(58, 43, 224, 0); } }
+@keyframes relay-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(200, 16, 46, 0.55); } 50% { box-shadow: 0 0 0 7px rgba(200, 16, 46, 0); } }
 .token-running { animation: relay-pulse 1.6s ease-in-out infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .spinner { animation: spin 0.9s linear infinite; }
@@ -85,3 +93,10 @@ h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; text-wrap: bal
 .prose-output th, .prose-output td { border: 1px solid var(--line); padding: 0.3em 0.6em; text-align: left; }
 .prose-output blockquote { border-left: 3px solid var(--line); padding-left: 0.8em; color: var(--ink-2); }
 .prose-output > :first-child { margin-top: 0; }
+
+/* The agent's live status dot. */
+@keyframes agent-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(200, 16, 46, 0.6); } 50% { box-shadow: 0 0 0 8px rgba(200, 16, 46, 0); } }
+.agent-live { animation: agent-glow 1.8s ease-in-out infinite; }
+@keyframes feed-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.feed-in { animation: feed-in 0.35s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .agent-live, .feed-in { animation: none; } }

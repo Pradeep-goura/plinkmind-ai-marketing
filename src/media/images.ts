@@ -1,5 +1,6 @@
 // AI image providers. To add one, write a function returning image bytes and add it to the switch below.
 import { ApiError } from "@/lib/api";
+import sharp from "sharp";
 import { getImageConfig } from "@/lib/settings";
 
 type GeneratedImage = { data: Buffer; extension: string };
@@ -43,5 +44,61 @@ async function huggingFace(cfg: { apiKey: string | null; model: string }, prompt
 export async function generateAiImage(prompt: string, width: number, height: number): Promise<GeneratedImage> {
   const cfg = await getImageConfig();
   if (cfg.problem) throw new ApiError(400, cfg.problem, "IMAGE_NOT_CONFIGURED");
+  if (cfg.provider === "aihorde") return aiHorde(cfg, prompt, width, height);
   return cfg.provider === "huggingface" ? huggingFace(cfg, prompt) : openAiCompatible(cfg, prompt, width, height);
+}
+
+/**
+ * AI Horde: a free, volunteer-run GPU network. A job is queued, checked until done, then downloaded.
+ * Without an account it waits behind registered users, so a picture can take a few minutes.
+ */
+export async function aiHorde(cfg: { baseUrl: string; apiKey: string | null; model: string }, prompt: string, width: number, height: number): Promise<GeneratedImage> {
+  const headers = { "content-type": "application/json", apikey: cfg.apiKey ?? "0000000000", "Client-Agent": "plinkmind-ai-marketing:1.0:github" };
+  // Anonymous jobs must stay small. The shape is kept, and the picture is enlarged afterwards.
+  const scale = Math.min(1, Math.sqrt((512 * 768) / (width * height)));
+  const w = Math.max(64, Math.floor((width * scale) / 64) * 64);
+  const h = Math.max(64, Math.floor((height * scale) / 64) * 64);
+  const fail = (message: string): never => {
+    throw new ApiError(502, `AI Horde: ${message}`, "IMAGE_PROVIDER_ERROR");
+  };
+  let res: Response;
+  try {
+    res = await fetch(`${cfg.baseUrl}/generate/async`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ prompt: prompt.slice(0, 1000), params: { width: w, height: h, steps: 20, n: 1, sampler_name: "k_euler_a", cfg_scale: 7 }, nsfw: false, censor_nsfw: true, r2: true, ...(cfg.model ? { models: [cfg.model] } : {}) }),
+      signal: AbortSignal.timeout(60000),
+    });
+  } catch {
+    return fail("could not be reached.");
+  }
+  if (res.status === 401) fail("the API key was not accepted. Leave it empty to use AI Horde anonymously.");
+  if (res.status === 429) fail("too many requests. Wait a minute, then try again.");
+  if (!res.ok) fail(`returned an error (${res.status}): ${(await res.text()).slice(0, 200)}`);
+  const { id } = (await res.json()) as { id?: string };
+  if (!id) fail("did not return a job id.");
+  const pollMs = Number(process.env.HORDE_POLL_MS) || 5000;
+  const until = Date.now() + 15 * 60000;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, pollMs));
+    const check = await fetch(`${cfg.baseUrl}/generate/check/${id}`, { headers, signal: AbortSignal.timeout(30000) }).then((r) => r.json()).catch(() => null) as { done?: boolean; faulted?: boolean; is_possible?: boolean } | null;
+    if (check?.faulted) fail("the job failed on the volunteer's computer. Try again.");
+    if (check?.is_possible === false) fail("no volunteer can run this job right now. Try a smaller picture or another model.");
+    if (check?.done) break;
+    if (Date.now() > until) fail("the queue took more than 15 minutes. Try again later.");
+  }
+  const status = (await fetch(`${cfg.baseUrl}/generate/status/${id}`, { headers, signal: AbortSignal.timeout(30000) }).then((r) => r.json())) as { generations?: { img?: string; censored?: boolean }[] };
+  const gen = status.generations?.[0];
+  if (!gen?.img) fail("finished without a picture.");
+  if (gen!.censored) fail("the picture was filtered by its safety check. Try a different prompt.");
+  let data: Buffer;
+  if (/^https?:\/\//.test(gen!.img!)) {
+    const file = await fetch(gen!.img!, { signal: AbortSignal.timeout(60000) });
+    if (!file.ok) fail(`the picture could not be downloaded (${file.status}).`);
+    data = Buffer.from(await file.arrayBuffer());
+  } else {
+    data = Buffer.from(gen!.img!, "base64");
+  }
+  const png = await sharp(data).resize(width, height, { fit: "cover" }).png().toBuffer();
+  return { data: png, extension: "png" };
 }

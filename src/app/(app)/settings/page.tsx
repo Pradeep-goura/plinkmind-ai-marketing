@@ -13,7 +13,10 @@ export default function SettingsPage() {
   const [tab, setTab] = useState("ai");
   const [llm, setLlm] = useState({ provider: "gemini", model: "", baseUrl: "", useTools: true, apiKey: "" });
   const [image, setImage] = useState({ provider: "", model: "", baseUrl: "", apiKey: "" });
+  const [meta, setMeta] = useState({ apiVersion: "", adAccountId: "", pageId: "", instagramUserId: "", adLibraryCountries: "", accessToken: "" });
   const [tavily, setTavily] = useState("");
+  const [pexels, setPexels] = useState("");
+  const [pixabay, setPixabay] = useState("");
   const [webhook, setWebhook] = useState("");
   const [limits, setLimits] = useState<any>(null);
   const [brand, setBrand] = useState({ primary: "", ink: "" });
@@ -26,6 +29,7 @@ export default function SettingsPage() {
     const e = data.llm.effective;
     setLlm({ provider: e.provider ?? "gemini", model: e.model || data.presets[e.provider ?? "gemini"].model, baseUrl: e.baseUrl || data.presets[e.provider ?? "gemini"].baseUrl, useTools: e.useTools, apiKey: "" });
     setImage({ provider: data.image.effective.provider ?? "", model: data.image.effective.model, baseUrl: data.image.effective.baseUrl, apiKey: "" });
+    setMeta({ apiVersion: data.meta.apiVersion, adAccountId: data.meta.adAccountId, pageId: data.meta.pageId, instagramUserId: data.meta.instagramUserId, adLibraryCountries: data.meta.adLibraryCountries.join(", "), accessToken: "" });
     setLimits(data.limits);
     setBrand({ primary: data.brand.primary ?? "", ink: data.brand.ink ?? "" });
     // Refill only on first load, so that saving one section does not clear another.
@@ -58,7 +62,7 @@ export default function SettingsPage() {
     <>
       {toastNode}
       <PageHeader title="Settings" description="API keys stay on the server. They are encrypted when saved, and never sent back to your browser." />
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: "ai", label: "AI provider" }, { id: "media", label: "Images, search and publishing" }, { id: "limits", label: "Usage and approval" }, { id: "brand", label: "Brand" }, { id: "audit", label: "Audit log" }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ id: "ai", label: "AI provider" }, { id: "cmo", label: "AI CMO and WhatsApp" }, { id: "media", label: "Images, video, search and publishing" }, { id: "limits", label: "Usage and approval" }, { id: "brand", label: "Brand" }, { id: "audit", label: "Audit log" }]} />
       <div className="mb-3"><ErrorBanner error={saveError} /></div>
 
       {tab === "ai" && (
@@ -88,6 +92,7 @@ export default function SettingsPage() {
         </Panel>
       )}
 
+      {tab === "cmo" && <CmoSettings data={data} busy={busy} save={save} />}
       {tab === "media" && (
         <div className="grid lg:grid-cols-2 gap-4 items-start">
           <Panel title="AI image provider">
@@ -98,12 +103,14 @@ export default function SettingsPage() {
                   <option value="">None</option>
                   <option value="openai-compatible">OpenAI-compatible images API</option>
                   <option value="huggingface">Hugging Face Inference</option>
+                  <option value="aihorde">AI Horde (free, no key needed, slower)</option>
                 </Select>
               </Field>
+              {image.provider === "aihorde" && <Notice>Free and run by volunteers. It works without a key, but anonymous pictures can take a few minutes. A free key from <a className="underline font-semibold" href="https://aihorde.net/register" target="_blank" rel="noreferrer">aihorde.net/register</a> gives a shorter queue. Leave the model empty to use whatever is fastest.</Notice>}
               {image.provider && (
                 <>
-                  <Field label="API key" hint={<KeyState has={data.image.hasKey} env={data.image.hasKey && !data.image.keySavedHere} />}><Input type="password" autoComplete="off" value={image.apiKey} onChange={(e) => setImage({ ...image, apiKey: e.target.value })} /></Field>
-                  <Field label="Model"><Input value={image.model} onChange={(e) => setImage({ ...image, model: e.target.value })} placeholder={image.provider === "huggingface" ? "black-forest-labs/FLUX.1-schnell" : "Model name from your provider"} /></Field>
+                  <Field label={image.provider === "aihorde" ? "API key (optional)" : "API key"} hint={<KeyState has={data.image.hasKey} env={data.image.hasKey && !data.image.keySavedHere} />}><Input type="password" autoComplete="off" value={image.apiKey} onChange={(e) => setImage({ ...image, apiKey: e.target.value })} /></Field>
+                  <Field label="Model"><Input value={image.model} onChange={(e) => setImage({ ...image, model: e.target.value })} placeholder={image.provider === "huggingface" ? "black-forest-labs/FLUX.1-schnell" : image.provider === "aihorde" ? "Optional, for example Juggernaut XL" : "Model name from your provider"} /></Field>
                   {image.provider === "openai-compatible" && <Field label="Service address (base URL)"><Input value={image.baseUrl} onChange={(e) => setImage({ ...image, baseUrl: e.target.value })} placeholder="https://api.openai.com/v1" /></Field>}
                 </>
               )}
@@ -111,6 +118,65 @@ export default function SettingsPage() {
             </form>
           </Panel>
           <div className="space-y-4">
+            <VideoProviderPanel
+              title="AI video provider"
+              intro="Optional. Makes short AI clips for storyboard scenes and video ads. Clips are only made when you ask for one, and a daily limit applies. Zhipu CogVideoX-Flash is free. The others charge per clip."
+              info={data.video}
+              presets={data.videoPresets}
+              busy={busy === "video"}
+              onSave={(v, extra) => save("video", { video: { ...v, apiKey: v.apiKey || undefined, ...extra } }, extra ? "Key removed" : "Video provider saved")}
+            />
+            <VideoProviderPanel
+              title="Backup video provider"
+              intro="Optional. When the main provider fails or blocks a clip, the same clip is tried once with this one. Google Gemini often blocks videos of realistic people, so a second provider such as the free Zhipu one or a fal.ai model helps."
+              info={data.videoBackup}
+              presets={data.videoPresets}
+              busy={busy === "videoBackup"}
+              onSave={(v, extra) => save("videoBackup", { videoBackup: { ...v, apiKey: v.apiKey || undefined, ...extra } }, extra ? "Key removed" : "Backup provider saved")}
+            />
+            <Panel title="Meta Ads (Ads Studio)">
+              <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("meta", { meta: { ...meta, accessToken: meta.accessToken || undefined } }, "Meta Ads saved"); setMeta({ ...meta, accessToken: "" }); }}>
+                <Notice>Lets Ads Studio launch ads, read results and search competitor ads. Ads are always created paused. Nothing spends money until you select Go live and confirm the budget.</Notice>
+                <details className="text-sm">
+                  <summary className="cursor-pointer font-semibold text-ultra">How to get these values</summary>
+                  <ol className="list-decimal pl-5 mt-2 space-y-1">
+                    <li>In Meta Business Settings, open Users, then System users, and add a system user with the Admin role.</li>
+                    <li>Assign it your ad account (Manage campaigns) and your Facebook Page.</li>
+                    <li>At developers.facebook.com, create an app of the Business type, and connect it to the same business.</li>
+                    <li>Back in System users, select Generate new token, choose that app, and tick ads_management, ads_read, pages_read_engagement, pages_manage_ads and business_management. Paste the token below.</li>
+                    <li>The ad account ID is in Ads Manager, next to the account name. The Page ID is under the Page's About, then Page transparency.</li>
+                    <li>For competitor ads, your Facebook account must also confirm its identity at facebook.com/ID.</li>
+                  </ol>
+                </details>
+                <Field label="Access token" hint={<KeyState has={data.meta.hasToken} env={data.meta.hasToken && !data.meta.tokenSavedHere} />}><Input type="password" autoComplete="off" value={meta.accessToken} onChange={(e) => setMeta({ ...meta, accessToken: e.target.value })} /></Field>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <Field label="Ad account ID"><Input value={meta.adAccountId} onChange={(e) => setMeta({ ...meta, adAccountId: e.target.value })} placeholder="act_1234567890" /></Field>
+                  <Field label="Facebook Page ID"><Input value={meta.pageId} onChange={(e) => setMeta({ ...meta, pageId: e.target.value })} /></Field>
+                  <Field label="Instagram account ID (optional)" hint="Shows ads from your Instagram account. Without it, Meta uses the Page."><Input value={meta.instagramUserId} onChange={(e) => setMeta({ ...meta, instagramUserId: e.target.value })} /></Field>
+                  <Field label="Graph API version" hint="Change only if Meta says this version is no longer supported."><Input value={meta.apiVersion} onChange={(e) => setMeta({ ...meta, apiVersion: e.target.value })} placeholder="v26.0" /></Field>
+                </div>
+                <Field label="Countries for competitor ad search" hint="Meta's Ad Library API only lists ordinary ads that ran in the EU, so use EU countries."><Input value={meta.adLibraryCountries} onChange={(e) => setMeta({ ...meta, adLibraryCountries: e.target.value })} /></Field>
+                {data.meta.problem && <Notice tone="warn">{data.meta.problem}</Notice>}
+                <div className="flex gap-2 flex-wrap">
+                  <Button type="submit" busy={busy === "meta"}>Save Meta Ads</Button>
+                  {data.meta.tokenSavedHere && <Button variant="ghost" onClick={() => save("meta", { meta: { ...meta, accessToken: undefined, clearToken: true } }, "Token removed")}>Remove saved token</Button>}
+                </div>
+                <p className="text-[13px] text-ink-3">After saving, test the connection on the Integrations page.</p>
+              </form>
+            </Panel>
+            <Panel title="Free stock video">
+              <div className="space-y-4">
+                <Notice>Free, real video footage for storyboard scenes, with no queue and no AI. Add a key from either site. If both are set, Pexels is used, because it can find vertical footage.</Notice>
+                <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); save("pixabay", { pixabayKey: pixabay }, pixabay ? "Pixabay key saved" : "Pixabay key removed"); setPixabay(""); }}>
+                  <Field label="Pixabay API key" hint={data.hasPixabayKey ? "A key is set. Save an empty value to remove it." : <>Sign up free at pixabay.com, then copy your key from <a className="underline font-semibold" href="https://pixabay.com/api/docs/" target="_blank" rel="noreferrer">pixabay.com/api/docs</a>.</>}><Input type="password" autoComplete="off" value={pixabay} onChange={(e) => setPixabay(e.target.value)} /></Field>
+                  <Button type="submit" variant="secondary" busy={busy === "pixabay"}>Save Pixabay key</Button>
+                </form>
+                <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); save("pexels", { pexelsKey: pexels }, pexels ? "Pexels key saved" : "Pexels key removed"); setPexels(""); }}>
+                  <Field label="Pexels API key" hint={data.hasPexelsKey ? "A key is set. Save an empty value to remove it." : "Optional. Pexels has paused new keys for now; add one if you already have it."}><Input type="password" autoComplete="off" value={pexels} onChange={(e) => setPexels(e.target.value)} /></Field>
+                  <Button type="submit" variant="secondary" busy={busy === "pexels"}>Save Pexels key</Button>
+                </form>
+              </div>
+            </Panel>
             <Panel title="Web search for research">
               <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("search", { tavilyKey: tavily }, tavily ? "Search key saved" : "Search key removed"); setTavily(""); }}>
                 <Field label="Tavily API key" hint={data.hasTavilyKey ? "A key is set. Save an empty value to remove it." : "Optional. Tavily has a free monthly allowance."}><Input type="password" autoComplete="off" value={tavily} onChange={(e) => setTavily(e.target.value)} /></Field>
@@ -137,6 +203,8 @@ export default function SettingsPage() {
                 {limitField("maxTasksPerWorkflow", "Maximum tasks per workflow")}
                 {limitField("maxConcurrentTasks", "Tasks running at once", "Use 1 on free plans")}
                 {limitField("maxOutputTokens", "Longest answer per AI call, in tokens")}
+                {limitField("maxAiClipsPerDay", "AI video clips per 24 hours", "Paid providers charge per clip. 0 turns clips off")}
+                {limitField("maxDailyAdBudget", "Highest daily ad budget", "In your Meta ad account's currency. Ads Studio refuses a higher budget")}
                 {limitField("taskTimeoutSec", "Task time limit in seconds")}
                 {limitField("maxToolIterations", "Tool rounds per task")}
                 {limitField("maxRevisions", "Revision rounds per task")}
@@ -171,8 +239,8 @@ export default function SettingsPage() {
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("brand", { brand }, "Brand colors saved"); }}>
             <Notice>Used in branded images and videos. The current defaults are placeholders, so enter Plinkmind&apos;s real colors. Upload logos and guidelines to the Shared Resource Library.</Notice>
             <div className="grid sm:grid-cols-2 gap-3">
-              <Field label="Main color" hint="Example: #3A2BE0"><Input value={brand.primary} onChange={(e) => setBrand({ ...brand, primary: e.target.value })} /></Field>
-              <Field label="Dark background color" hint="Example: #14123F"><Input value={brand.ink} onChange={(e) => setBrand({ ...brand, ink: e.target.value })} /></Field>
+              <Field label="Main color" hint="Example: #C8102E"><Input value={brand.primary} onChange={(e) => setBrand({ ...brand, primary: e.target.value })} /></Field>
+              <Field label="Dark background color" hint="Example: #0B0B0C"><Input value={brand.ink} onChange={(e) => setBrand({ ...brand, ink: e.target.value })} /></Field>
             </div>
             <Button type="submit" busy={busy === "brand"}>Save brand colors</Button>
           </form>
@@ -189,5 +257,133 @@ export default function SettingsPage() {
         </Panel>
       )}
     </>
+  );
+}
+
+/** One video provider form. Used for the main provider and for the backup. */
+function VideoProviderPanel({ title, intro, info, presets, busy, onSave }: { title: string; intro: string; info: any; presets: any; busy: boolean; onSave: (v: any, extra?: object) => Promise<void> | void }) {
+  const fromSaved = () => ({ provider: info.effective.provider ?? "", model: info.effective.model, baseUrl: info.effective.baseUrl, extraInput: Object.keys(info.effective.extraInput ?? {}).length ? JSON.stringify(info.effective.extraInput) : "", apiKey: "" });
+  const [video, setVideo] = useState(fromSaved);
+  const preset = video.provider ? presets[video.provider] : null;
+  return (
+    <Panel title={title}>
+      {info.fromEnv && <div className="mb-3"><Notice tone="warn">This provider is set in the server environment, and environment values override this form.</Notice></div>}
+      <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); await onSave(video); setVideo({ ...video, apiKey: "" }); }}>
+        <Notice>{intro}</Notice>
+        <Field label="Provider">
+          <Select value={video.provider} onChange={(e) => { const p = presets[e.target.value]; setVideo({ ...video, provider: e.target.value, model: p?.model ?? "", baseUrl: p?.baseUrl ?? "", extraInput: "" }); }}>
+            <option value="">None</option>
+            {Object.entries<any>(presets).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}
+          </Select>
+        </Field>
+        {preset && (
+          <>
+            <Notice><strong>Cost:</strong> {preset.cost} <a className="underline font-semibold" href={preset.keyUrl} target="_blank" rel="noreferrer">Get a key</a></Notice>
+            <Field label="API key" hint={<KeyState has={info.hasKey} env={info.hasKey && !info.keySavedHere} />}><Input type="password" autoComplete="off" value={video.apiKey} onChange={(e) => setVideo({ ...video, apiKey: e.target.value })} /></Field>
+            <Field label="Model" hint={preset.modelHint}><Input value={video.model} onChange={(e) => setVideo({ ...video, model: e.target.value })} /></Field>
+            {video.provider !== "gemini" && (
+              <Field label="Extra model inputs (optional)" hint={'Each model names its options differently. Copy them from the model\'s page as JSON, for example {"duration": "5"}. The prompt is always sent.'}>
+                <Input value={video.extraInput} onChange={(e) => setVideo({ ...video, extraInput: e.target.value })} placeholder="{}" />
+              </Field>
+            )}
+            <Field label="Service address (base URL)"><Input value={video.baseUrl} onChange={(e) => setVideo({ ...video, baseUrl: e.target.value })} /></Field>
+          </>
+        )}
+        <div className="flex gap-2 flex-wrap">
+          <Button type="submit" busy={busy}>Save</Button>
+          {info.keySavedHere && <Button variant="ghost" onClick={() => onSave({ ...video, apiKey: undefined }, { clearKey: true })}>Remove saved key</Button>}
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+/** The AI CMO, its public address, WhatsApp and LinkedIn. */
+function CmoSettings({ data, busy, save }: { data: any; busy: string | null; save: (key: string, body: object, done?: string) => Promise<void> }) {
+  const [cmo, setCmo] = useState({ ...data.cmo });
+  const [publicUrl, setPublicUrl] = useState(data.publicUrl ?? "");
+  const [wa, setWa] = useState({ phoneNumberId: data.whatsapp.phoneNumberId, ownerPhone: data.whatsapp.ownerPhone, templateName: data.whatsapp.templateName, templateLang: data.whatsapp.templateLang, token: "", appSecret: "", verifyToken: "" });
+  const [li, setLi] = useState({ author: data.linkedin.author, version: data.linkedin.version, token: "" });
+  const toggle = (c: string) => setCmo({ ...cmo, channels: cmo.channels.includes(c) ? cmo.channels.filter((x: string) => x !== c) : [...cmo.channels, c] });
+  const webhook = publicUrl ? `${publicUrl.replace(/\/+$/, "")}/api/whatsapp/webhook` : "";
+  return (
+    <div className="grid lg:grid-cols-2 gap-4 items-start">
+      <div className="space-y-4">
+        <Panel title="How the AI CMO works">
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("cmo", { cmo }, "AI CMO settings saved"); }}>
+            <Field label="How much it asks you">
+              <Select value={cmo.autonomy} onChange={(e) => setCmo({ ...cmo, autonomy: e.target.value })}>
+                <option value="approve_plan">Approve the plan once, then it runs by itself</option>
+                <option value="approve_each">Approve every post</option>
+                <option value="full">Never ask, decide everything itself</option>
+              </Select>
+            </Field>
+            <Field label="How posts go out">
+              <Select value={cmo.publishMode} onChange={(e) => setCmo({ ...cmo, publishMode: e.target.value })}>
+                <option value="whatsapp">Send each post to me on WhatsApp to upload</option>
+                <option value="auto">Post to Instagram and LinkedIn by itself</option>
+              </Select>
+            </Field>
+            <fieldset className="text-sm"><legend className="font-semibold mb-1">Channels</legend>
+              <div className="flex gap-4">{["instagram", "linkedin"].map((c) => <label key={c} className="flex items-center gap-2"><input type="checkbox" checked={cmo.channels.includes(c)} onChange={() => toggle(c)} /> {c === "instagram" ? "Instagram" : "LinkedIn"}</label>)}</div>
+            </fieldset>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <Field label="Most posts per goal"><Input type="number" min={1} max={14} value={cmo.maxPostsPerMission} onChange={(e) => setCmo({ ...cmo, maxPostsPerMission: Number(e.target.value) })} /></Field>
+              <Field label="Time zone, minutes from UTC" hint="India is 330."><Input type="number" value={cmo.utcOffsetMinutes} onChange={(e) => setCmo({ ...cmo, utcOffsetMinutes: Number(e.target.value) })} /></Field>
+            </div>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cmo.freeImages} onChange={() => setCmo({ ...cmo, freeImages: !cmo.freeImages })} /> Use free AI Horde pictures when no image provider works</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cmo.autoFootage !== false} onChange={() => setCmo({ ...cmo, autoFootage: cmo.autoFootage === false })} /> Make footage for reels automatically: an AI clip for every scene, then free stock video for any scene still empty</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cmo.enabled} onChange={() => setCmo({ ...cmo, enabled: !cmo.enabled })} /> AI CMO is on</label>
+            <Notice>The CMO never spends money: it makes and posts organic content only. Paid ads stay in Ads Studio, where you confirm every budget.</Notice>
+            <Button type="submit" busy={busy === "cmo"}>Save</Button>
+          </form>
+        </Panel>
+        <Panel title="Public address of this app">
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("publicUrl", { publicUrl }, "Public address saved"); }}>
+            <Notice>WhatsApp sends messages to this address, and Instagram downloads posts from it. Use your domain, or the trycloudflare link while testing. A quick tunnel link changes every time it restarts, so update it here and in the WhatsApp dashboard when it does.</Notice>
+            <Field label="Public address"><Input value={publicUrl} onChange={(e) => setPublicUrl(e.target.value)} placeholder="https://example.trycloudflare.com" /></Field>
+            <Button type="submit" variant="secondary" busy={busy === "publicUrl"}>Save address</Button>
+          </form>
+        </Panel>
+        <Panel title="LinkedIn">
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("linkedin", { linkedin: { ...li, token: li.token || undefined } }, "LinkedIn saved"); setLi({ ...li, token: "" }); }}>
+            <Notice>Posting as yourself works with a token that has <code>w_member_social</code> (LinkedIn's "Share on LinkedIn" product). Posting as the Plinkmind page needs <code>w_organization_social</code>, which LinkedIn grants after reviewing your app. Tokens last 60 days.</Notice>
+            <Field label="Access token" hint={data.linkedin.hasToken ? "A token is saved." : "Not set."}><Input type="password" autoComplete="off" value={li.token} onChange={(e) => setLi({ ...li, token: e.target.value })} /></Field>
+            <Field label="Post as" hint="urn:li:organization:<page id> for the company page, or urn:li:person:<id> for your profile."><Input value={li.author} onChange={(e) => setLi({ ...li, author: e.target.value })} /></Field>
+            <Field label="API version" hint="YYYYMM. Change it if LinkedIn says the version is no longer supported."><Input value={li.version} onChange={(e) => setLi({ ...li, version: e.target.value })} /></Field>
+            {data.linkedin.problem && <Notice tone="warn">{data.linkedin.problem}</Notice>}
+            <Button type="submit" variant="secondary" busy={busy === "linkedin"}>Save LinkedIn</Button>
+          </form>
+        </Panel>
+      </div>
+      <Panel title="WhatsApp bot">
+        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("whatsapp", { whatsapp: { ...wa, token: wa.token || undefined, appSecret: wa.appSecret || undefined, verifyToken: wa.verifyToken || undefined } }, "WhatsApp saved"); setWa({ ...wa, token: "", appSecret: "", verifyToken: "" }); }}>
+          <Notice>Uses Meta&apos;s official WhatsApp Cloud API, so your number is safe from bans. The bot only talks to your number.</Notice>
+          <details className="text-sm">
+            <summary className="cursor-pointer font-semibold text-ultra">How to set it up</summary>
+            <ol className="list-decimal pl-5 mt-2 space-y-1">
+              <li>At developers.facebook.com, create an app of the Business type and add the WhatsApp product. Meta gives you a free test number.</li>
+              <li>In WhatsApp, then API Setup: copy the Phone number ID, add your own number as a recipient, and create a permanent token (a system user token with whatsapp_business_messaging).</li>
+              <li>In App settings, then Basic: copy the App secret.</li>
+              <li>Make up a verify token (any long random word) and enter it below.</li>
+              <li>In WhatsApp, then Configuration: set the callback URL to the webhook address below and the same verify token, then subscribe to <strong>messages</strong>.</li>
+              <li>Send any message to the bot&apos;s number, then test it on the Integrations page.</li>
+            </ol>
+          </details>
+          <Field label="Access token" hint={data.whatsapp.hasToken ? "A token is saved." : "Not set."}><Input type="password" autoComplete="off" value={wa.token} onChange={(e) => setWa({ ...wa, token: e.target.value })} /></Field>
+          <Field label="Phone number ID"><Input value={wa.phoneNumberId} onChange={(e) => setWa({ ...wa, phoneNumberId: e.target.value })} /></Field>
+          <Field label="Your WhatsApp number" hint="With the country code, such as 919876543210."><Input value={wa.ownerPhone} onChange={(e) => setWa({ ...wa, ownerPhone: e.target.value })} /></Field>
+          <Field label="App secret" hint={data.whatsapp.hasAppSecret ? "Saved. Used to check that messages really come from Meta." : "Needed to receive messages."}><Input type="password" autoComplete="off" value={wa.appSecret} onChange={(e) => setWa({ ...wa, appSecret: e.target.value })} /></Field>
+          <Field label="Verify token" hint={data.whatsapp.hasVerifyToken ? "Saved." : "Any long random word. Enter the same one in Meta's webhook settings."}><Input type="password" autoComplete="off" value={wa.verifyToken} onChange={(e) => setWa({ ...wa, verifyToken: e.target.value })} /></Field>
+          <Field label="Webhook address for Meta" hint="Copy this into WhatsApp, then Configuration."><Input readOnly value={webhook || "Save the public address first"} /></Field>
+          <div className="grid sm:grid-cols-2 gap-3">
+            <Field label="Reminder template (optional)" hint="An approved template that asks you to reply, used after 24 hours of silence."><Input value={wa.templateName} onChange={(e) => setWa({ ...wa, templateName: e.target.value })} placeholder="hello_world" /></Field>
+            <Field label="Template language"><Input value={wa.templateLang} onChange={(e) => setWa({ ...wa, templateLang: e.target.value })} /></Field>
+          </div>
+          {data.whatsapp.problem && <Notice tone="warn">{data.whatsapp.problem}</Notice>}
+          <Button type="submit" busy={busy === "whatsapp"}>Save WhatsApp</Button>
+        </form>
+      </Panel>
+    </div>
   );
 }

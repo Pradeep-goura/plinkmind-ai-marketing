@@ -25,6 +25,9 @@ export type Limits = {
   maxConcurrentTasks: number;
   maxInfoRequests: number;
   maxOutputTokens: number;
+  maxAiClipsPerDay: number;
+  /** The most a launched ad set may spend per day, in the ad account's currency. */
+  maxDailyAdBudget: number;
   automaticReview: boolean;
 };
 
@@ -38,6 +41,8 @@ export const DEFAULT_LIMITS: Limits = {
   maxConcurrentTasks: 1,
   maxInfoRequests: 3,
   maxOutputTokens: 16000,
+  maxAiClipsPerDay: 10,
+  maxDailyAdBudget: 1000,
   automaticReview: true,
 };
 
@@ -113,7 +118,10 @@ export async function getLlmConfig(): Promise<LlmConfig> {
   return { provider, model, baseUrl, apiKey, useTools: saved.useTools ?? true, fromEnv, problem };
 }
 
-export type ImageProviderId = "openai-compatible" | "huggingface";
+export type ImageProviderId = "openai-compatible" | "huggingface" | "aihorde";
+
+/** AI Horde works without an account. This public key is the anonymous one, with the lowest queue priority. */
+export const AI_HORDE_ANON_KEY = "0000000000";
 
 export async function getImageConfig() {
   const saved = await getSetting<{ provider?: ImageProviderId; model?: string; baseUrl?: string }>("image", {});
@@ -121,12 +129,214 @@ export async function getImageConfig() {
   const model = process.env.IMAGE_MODEL?.trim() || saved.model || "";
   const baseUrl = (process.env.IMAGE_BASE_URL?.trim() || saved.baseUrl || "").replace(/\/+$/, "");
   const apiKey = process.env.IMAGE_API_KEY?.trim() || (await getSecret("image.apiKey"));
+  // AI Horde needs no key or model. Without them it runs anonymously on its default models.
+  if (provider === "aihorde") return { provider, model, baseUrl: baseUrl || "https://aihorde.net/api/v2", apiKey: apiKey || AI_HORDE_ANON_KEY, problem: null as string | null };
   let problem: string | null = null;
   if (!provider) problem = "No AI image provider is set up. Add one in Settings, or use a branded template, which needs no API.";
   else if (!apiKey) problem = "Add the API key for your image provider in Settings.";
   else if (!model) problem = "Choose an image model in Settings.";
   else if (provider === "openai-compatible" && !baseUrl) problem = "Enter the image service address (base URL) in Settings.";
   return { provider, model, baseUrl, apiKey, problem };
+}
+
+export type VideoProviderId = "gemini" | "zhipu" | "fal" | "replicate";
+
+export const VIDEO_PRESETS: Record<VideoProviderId, { name: string; label: string; baseUrl: string; model: string; cost: string; keyUrl: string; modelHint: string }> = {
+  zhipu: {
+    name: "Zhipu BigModel",
+    label: "Zhipu BigModel (CogVideoX-Flash, free)",
+    baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+    model: "cogvideox-flash",
+    cost: "CogVideoX-Flash is free on BigModel. Signing up may need a phone number, and lower quality than paid models is expected.",
+    keyUrl: "https://bigmodel.cn/usercenter/proj-mgmt/apikeys",
+    modelHint: "cogvideox-flash is the free model. Paid ones such as cogvideox-3 also work with this provider.",
+  },
+  gemini: {
+    name: "Google Gemini",
+    label: "Google Gemini (Omni Flash)",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta",
+    model: "gemini-omni-1.2-flash",
+    cost: "Paid per second of video on Google's paid tier. Check ai.google.dev/pricing before generating.",
+    keyUrl: "https://aistudio.google.com/apikey",
+    modelHint: "Google retires video models often. If generation reports an unknown model, enter the current one from Google's model list.",
+  },
+  fal: {
+    name: "fal.ai",
+    label: "fal.ai (many video models)",
+    baseUrl: "https://queue.fal.run",
+    model: "",
+    cost: "Paid per clip or per second, depending on the model. Prices are on each model's page at fal.ai.",
+    keyUrl: "https://fal.ai/dashboard/keys",
+    modelHint: "The model's endpoint id from its fal.ai page. For reels, a Kling or Seedance text-to-video endpoint gives the most realistic people and products; a Wan endpoint is the cheapest. Copy the id exactly from the model's API tab.",
+  },
+  replicate: {
+    name: "Replicate",
+    label: "Replicate (many video models)",
+    baseUrl: "https://api.replicate.com/v1",
+    model: "",
+    cost: "Paid per run or per second, depending on the model. Prices are on each model's page at replicate.com.",
+    keyUrl: "https://replicate.com/account/api-tokens",
+    modelHint: "owner/model-name from the model's Replicate page. Add :version to pin one version.",
+  },
+};
+
+export type VideoConfig = {
+  provider: VideoProviderId | null;
+  model: string;
+  baseUrl: string;
+  apiKey: string | null;
+  /** Extra inputs sent to marketplace models, because each model names its options differently. */
+  extraInput: Record<string, unknown>;
+  problem: string | null;
+};
+
+/**
+ * "main" is the provider tried first. "backup" is tried automatically when the main one fails or blocks a clip,
+ * for example a second provider whose safety filter is less strict about people.
+ */
+export async function getVideoConfig(slot: "main" | "backup" = "main"): Promise<VideoConfig> {
+  const saved = await getSetting<{ provider?: VideoProviderId; model?: string; baseUrl?: string; extraInput?: Record<string, unknown> }>(slot === "main" ? "video" : "videoBackup", {});
+  const env = (name: string) => (slot === "main" ? process.env[name]?.trim() : process.env[`${name.replace("VIDEO_", "VIDEO_BACKUP_")}`]?.trim()) || undefined;
+  const envProvider = env("VIDEO_PROVIDER") as VideoProviderId | undefined;
+  const provider = (envProvider || saved.provider || null) as VideoProviderId | null;
+  if (!provider || !VIDEO_PRESETS[provider]) {
+    return { provider: null, model: "", baseUrl: "", apiKey: null, extraInput: {}, problem: slot === "main" ? "No AI video provider is set up. Add one in Settings to generate AI clips. Slide-style rendering works without one." : "No backup video provider is set up." };
+  }
+  const preset = VIDEO_PRESETS[provider];
+  const sameAsSaved = saved.provider === provider;
+  const model = env("VIDEO_MODEL") || (sameAsSaved ? saved.model : "") || preset.model;
+  const baseUrl = (env("VIDEO_BASE_URL") || (sameAsSaved ? saved.baseUrl : "") || preset.baseUrl).replace(/\/+$/, "");
+  const apiKey = env("VIDEO_API_KEY") || (await getSecret(slot === "main" ? "video.apiKey" : "video.backupKey"));
+  const extraInput = sameAsSaved && saved.extraInput && typeof saved.extraInput === "object" ? saved.extraInput : {};
+  let problem: string | null = null;
+  if (!apiKey) problem = `Add your ${preset.name} API key in Settings to generate AI clips.`;
+  else if (!model) problem = `Choose a video model for ${preset.name} in Settings.`;
+  return { provider, model, baseUrl, apiKey, extraInput, problem };
+}
+
+export type MetaConfig = {
+  graphUrl: string;
+  apiVersion: string;
+  accessToken: string | null;
+  adAccountId: string;
+  pageId: string;
+  instagramUserId: string;
+  /** Where competitor ads are searched. Meta's Ad Library API only returns ordinary ads that ran in the EU. */
+  adLibraryCountries: string[];
+  problem: string | null;
+};
+
+export const META_DEFAULT_VERSION = "v26.0";
+
+export async function getMetaConfig(): Promise<MetaConfig> {
+  const saved = await getSetting<{ apiVersion?: string; adAccountId?: string; pageId?: string; instagramUserId?: string; adLibraryCountries?: string[] }>("meta", {});
+  const accessToken = process.env.META_ACCESS_TOKEN?.trim() || (await getSecret("meta.accessToken"));
+  const rawAccount = (process.env.META_AD_ACCOUNT_ID?.trim() || saved.adAccountId || "").replace(/^act_/, "");
+  const adAccountId = rawAccount ? `act_${rawAccount}` : "";
+  const pageId = process.env.META_PAGE_ID?.trim() || saved.pageId || "";
+  let problem: string | null = null;
+  if (!accessToken) problem = "Add a Meta access token in Settings to launch ads and read results.";
+  else if (!adAccountId) problem = "Add your Meta ad account ID in Settings.";
+  else if (!pageId) problem = "Add the Facebook Page ID that ads run from in Settings.";
+  return {
+    graphUrl: (process.env.META_GRAPH_URL?.trim() || "https://graph.facebook.com").replace(/\/+$/, ""),
+    apiVersion: saved.apiVersion || META_DEFAULT_VERSION,
+    accessToken,
+    adAccountId,
+    pageId,
+    instagramUserId: saved.instagramUserId || "",
+    adLibraryCountries: saved.adLibraryCountries?.length ? saved.adLibraryCountries : ["DE", "FR", "IE", "NL"],
+    problem,
+  };
+}
+
+/** Free stock video from Pexels. A key is free at pexels.com/api. */
+export async function getPexelsKey() {
+  return process.env.PEXELS_API_KEY?.trim() || (await getSecret("stock.pexelsKey"));
+}
+
+/** Free stock video from Pixabay. A key is free with a Pixabay account, at pixabay.com/api/docs. */
+export async function getPixabayKey() {
+  return process.env.PIXABAY_API_KEY?.trim() || (await getSecret("stock.pixabayKey"));
+}
+
+export type CmoAutonomy = "approve_each" | "approve_plan" | "full";
+export type CmoPublishMode = "auto" | "whatsapp";
+
+export type CmoConfig = {
+  /** approve_each: every post is approved on WhatsApp. approve_plan: one approval for the plan. full: nothing waits for a person. */
+  autonomy: CmoAutonomy;
+  /** auto: posts go to Instagram and LinkedIn by themselves. whatsapp: posts are sent to you to upload. */
+  publishMode: CmoPublishMode;
+  channels: ("instagram" | "linkedin")[];
+  /** Minutes east of UTC, used for posting times. India is 330. */
+  utcOffsetMinutes: number;
+  maxPostsPerMission: number;
+  enabled: boolean;
+  /**
+   * Reels and Video Studio storyboards get footage by themselves: an AI clip per scene when a video provider
+   * is set up, then free stock video for any scene still empty. Manual buttons keep working either way.
+   */
+  autoFootage: boolean;
+};
+
+export async function getCmoConfig(): Promise<CmoConfig> {
+  const saved = await getSetting<Partial<CmoConfig>>("cmo", {});
+  return {
+    autonomy: saved.autonomy ?? "approve_plan",
+    publishMode: saved.publishMode ?? "whatsapp",
+    channels: saved.channels?.length ? saved.channels : ["instagram", "linkedin"],
+    utcOffsetMinutes: saved.utcOffsetMinutes ?? 330,
+    maxPostsPerMission: saved.maxPostsPerMission ?? 7,
+    enabled: saved.enabled ?? true,
+    autoFootage: saved.autoFootage ?? true,
+  };
+}
+
+export type WhatsAppConfig = { graphUrl: string; apiVersion: string; token: string | null; phoneNumberId: string; appSecret: string | null; verifyToken: string | null; ownerPhone: string; templateName: string; templateLang: string; problem: string | null };
+
+export async function getWhatsAppConfig(): Promise<WhatsAppConfig> {
+  const saved = await getSetting<{ phoneNumberId?: string; ownerPhone?: string; apiVersion?: string; templateName?: string; templateLang?: string }>("whatsapp", {});
+  const token = process.env.WHATSAPP_TOKEN?.trim() || (await getSecret("whatsapp.token"));
+  const appSecret = process.env.WHATSAPP_APP_SECRET?.trim() || (await getSecret("whatsapp.appSecret"));
+  const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN?.trim() || (await getSecret("whatsapp.verifyToken"));
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || saved.phoneNumberId || "";
+  const ownerPhone = (process.env.WHATSAPP_OWNER_PHONE?.trim() || saved.ownerPhone || "").replace(/\D/g, "");
+  let problem: string | null = null;
+  if (!token) problem = "Add the WhatsApp access token in Settings.";
+  else if (!phoneNumberId) problem = "Add the WhatsApp phone number ID in Settings.";
+  else if (!ownerPhone) problem = "Add your own WhatsApp number in Settings, so the bot knows who to talk to.";
+  else if (!appSecret) problem = "Add the Meta app secret in Settings, so incoming messages can be checked.";
+  return {
+    graphUrl: (process.env.WHATSAPP_GRAPH_URL?.trim() || "https://graph.facebook.com").replace(/\/+$/, ""),
+    apiVersion: saved.apiVersion || "v26.0",
+    token,
+    phoneNumberId,
+    appSecret,
+    verifyToken,
+    ownerPhone,
+    templateName: saved.templateName ?? "",
+    templateLang: saved.templateLang || "en",
+    problem,
+  };
+}
+
+export type LinkedInConfig = { baseUrl: string; version: string; token: string | null; author: string; problem: string | null };
+
+export async function getLinkedInConfig(): Promise<LinkedInConfig> {
+  const saved = await getSetting<{ author?: string; version?: string }>("linkedin", {});
+  const token = process.env.LINKEDIN_TOKEN?.trim() || (await getSecret("linkedin.token"));
+  const author = process.env.LINKEDIN_AUTHOR?.trim() || saved.author || "";
+  let problem: string | null = null;
+  if (!token) problem = "Add a LinkedIn access token in Settings.";
+  else if (!/^urn:li:(person|organization):[A-Za-z0-9_-]+$/.test(author)) problem = "Add who posts on LinkedIn in Settings: urn:li:organization:<id> for the company page, or urn:li:person:<id> for your profile.";
+  return { baseUrl: (process.env.LINKEDIN_BASE_URL?.trim() || "https://api.linkedin.com").replace(/\/+$/, ""), version: saved.version || "202610", token, author, problem };
+}
+
+/** The address the internet can reach this app at, such as the tunnel or domain. Instagram downloads posts from it. */
+export async function getPublicBaseUrl() {
+  const saved = await getSetting<{ url?: string }>("publicUrl", {});
+  return (process.env.PUBLIC_BASE_URL?.trim() || saved.url || "").replace(/\/+$/, "");
 }
 
 export async function getTavilyKey() {

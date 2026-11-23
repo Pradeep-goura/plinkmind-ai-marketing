@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import "@fontsource-variable/bricolage-grotesque";
+import "@fontsource-variable/inter-tight";
 import "@fontsource-variable/instrument-sans";
 import "./globals.css";
 

@@ -1,5 +1,5 @@
 // The Integrations page reads this list. Status values come from real configuration and real test results.
-import { getImageConfig, getLlmConfig, getPublishWebhook, getSetting, getTavilyKey, LLM_PRESETS, setSetting } from "@/lib/settings";
+import { getImageConfig, getLlmConfig, getMetaConfig, getWhatsAppConfig, getLinkedInConfig, getPublicBaseUrl, getPublishWebhook, getSetting, getTavilyKey, getVideoConfig, LLM_PRESETS, setSetting, VIDEO_PRESETS } from "@/lib/settings";
 import { findFfmpeg } from "@/media/video";
 
 export type IntegrationStatus = "connected" | "ready" | "not_configured" | "not_built";
@@ -21,14 +21,17 @@ export async function saveTestResult(id: string, ok: boolean, message: string) {
 }
 
 export async function listIntegrations(): Promise<Integration[]> {
-  const [llm, image, tavily, webhook, ffmpeg, tests] = await Promise.all([
+  const [llm, image, video, tavily, webhook, ffmpeg, tests, meta] = await Promise.all([
     getLlmConfig(),
     getImageConfig(),
+    getVideoConfig(),
     getTavilyKey(),
     getPublishWebhook(),
     findFfmpeg(),
     getSetting<Record<string, Integration["lastTest"]>>("integration_tests", {}),
+    getMetaConfig(),
   ]);
+  const [wa, li, publicUrl] = await Promise.all([getWhatsAppConfig(), getLinkedInConfig(), getPublicBaseUrl()]);
   const preset = llm.provider ? LLM_PRESETS[llm.provider] : null;
   const notBuilt = (id: string, group: string, name: string, detail: string): Integration => ({ id, group, name, status: "not_built", detail, cost: "Free API access, approval or sign-in may be required", testable: false });
 
@@ -70,7 +73,15 @@ export async function listIntegrations(): Promise<Integration[]> {
       cost: "Free",
       testable: false,
     },
-    notBuilt("video-ai", "Video", "AI video generation", "No provider is connected. Rendering uses ffmpeg. The renderer in src/media/video.ts is where a provider can be added."),
+    {
+      id: "video-ai",
+      group: "Video",
+      name: video.provider ? `AI video generation: ${VIDEO_PRESETS[video.provider].label}` : "AI video generation",
+      status: video.problem ? "not_configured" : "ready",
+      detail: video.problem ?? `Model: ${video.model}. Generate a clip for one scene in Video and Reels Studio to test it.`,
+      cost: video.provider ? VIDEO_PRESETS[video.provider].cost : "Zhipu CogVideoX-Flash is free. Google Gemini, fal.ai and Replicate are paid.",
+      testable: false,
+    },
     {
       id: "search",
       group: "Research",
@@ -89,8 +100,54 @@ export async function listIntegrations(): Promise<Integration[]> {
       cost: "n8n can be self-hosted for free",
       testable: false,
     },
-    notBuilt("instagram", "Publishing", "Instagram direct publishing", "Not built. Needs Meta's official API and app review. Use the webhook, or publish manually and record the link."),
-    notBuilt("linkedin", "Publishing", "LinkedIn direct publishing", "Not built. Needs LinkedIn's official API and app approval. Use the webhook, or publish manually and record the link."),
+    {
+      id: "meta-ads",
+      group: "Ads",
+      name: "Meta Ads (launch and results)",
+      status: meta.problem ? "not_configured" : tests["meta-ads"]?.ok ? "connected" : "ready",
+      detail: meta.problem ?? `Ad account ${meta.adAccountId}, Page ${meta.pageId}. Ads are created paused, and only go live when you confirm the budget in Ads Studio.`,
+      cost: "The API is free. Ads spend money only after you select Go live, up to the daily limit in Settings.",
+      testable: !meta.problem,
+      lastTest: tests["meta-ads"],
+    },
+    {
+      id: "whatsapp",
+      group: "AI CMO",
+      name: "WhatsApp bot (WhatsApp Cloud API)",
+      status: wa.problem ? "not_configured" : tests["whatsapp"]?.ok ? "connected" : "ready",
+      detail: wa.problem ?? `Talks to +${wa.ownerPhone}. Webhook address: ${publicUrl ? `${publicUrl}/api/whatsapp/webhook` : "add the public address in Settings first"}.`,
+      cost: "Replies within 24 hours of your last message are free. Messages the bot starts after that need an approved template and may be charged by Meta.",
+      testable: !wa.problem,
+      lastTest: tests["whatsapp"],
+    },
+    {
+      id: "instagram",
+      group: "AI CMO",
+      name: "Instagram publishing",
+      status: !meta.accessToken || !meta.instagramUserId || !publicUrl ? "not_configured" : tests["instagram"]?.ok ? "connected" : "ready",
+      detail: !meta.accessToken ? "Uses the Meta token from Meta Ads. Add it in Settings." : !meta.instagramUserId ? "Add the Instagram account ID in Settings, under Meta Ads." : !publicUrl ? "Instagram downloads posts from the app, so add its public address in Settings, under AI CMO." : `Posts to Instagram account ${meta.instagramUserId}. Up to 100 posts a day through the API.`,
+      cost: "Free",
+      testable: Boolean(meta.accessToken && meta.instagramUserId),
+      lastTest: tests["instagram"],
+    },
+    {
+      id: "linkedin",
+      group: "AI CMO",
+      name: "LinkedIn publishing",
+      status: li.problem ? "not_configured" : "ready",
+      detail: li.problem ?? `Posts as ${li.author}. Company pages need LinkedIn's Community Management API approval; tokens last 60 days.`,
+      cost: "Free",
+      testable: false,
+    },
+    {
+      id: "meta-ad-library",
+      group: "Ads",
+      name: "Meta Ad Library (competitor ads)",
+      status: meta.accessToken ? "ready" : "not_configured",
+      detail: meta.accessToken ? `Searches ads that ran in ${meta.adLibraryCountries.join(", ")}. Meta's API only lists ordinary ads that ran in the EU.` : "Uses the same Meta access token. Your Meta account must have confirmed its identity for Ad Library API access.",
+      cost: "Free",
+      testable: false,
+    },
     notBuilt("ga4", "Analytics", "Google Analytics 4", "Not built. Export a report as CSV and import it on the Marketing Analytics page."),
     notBuilt("gsc", "Analytics", "Google Search Console", "Not built. Export performance data as CSV and import it on the Marketing Analytics page."),
     notBuilt("email", "Email", "Email marketing platform", "Not built. Emails can be written and exported. Send them from your own platform to people who gave permission."),

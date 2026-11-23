@@ -1,0 +1,451 @@
+// The AI CMO's engine. A mission moves through steps, each saved in the database so a restart loses nothing:
+// planning → (plan approval) → producing → running (publishing on schedule) → reporting → done.
+// The scheduler calls tick() every half minute; each call does at most one step per mission.
+import { and, asc, eq, inArray, lte } from "drizzle-orm";
+import { getDb, schema } from "@/db";
+import type { CmoLogEntry, CmoPlan } from "@/db/schema";
+import { logActivity } from "@/lib/activity";
+import { ApiError } from "@/lib/api";
+import { getCmoConfig, getImageConfig, getSetting, setSetting } from "@/lib/settings";
+import { getStorage } from "@/lib/storage";
+import { makeFootage } from "@/media/auto-footage";
+import { aiHorde, generateAiImage } from "@/media/images";
+import { stockPhoto } from "@/media/stock";
+import { IMAGE_PROMPT_SUFFIX } from "@/media/visual-prompts";
+import { renderCreative } from "@/media/template-creative";
+import { startRender, waitForRender } from "@/media/video";
+import { createFileResource } from "@/services/resources";
+import { analystReport, copywriterDraft, reviewerCheck, strategistPlan, TEAM, type Draft } from "./agents";
+import { instagramInsights, publishInstagram, publishLinkedIn } from "./social";
+import { sendButtons, sendFile, sendText } from "./whatsapp";
+
+type Mission = typeof schema.cmoMissions.$inferSelect;
+type Post = typeof schema.cmoPosts.$inferSelect;
+
+export const ACTIVE = ["planning", "replanning", "producing", "running", "reporting"];
+const DONE_POST = ["published", "sent_manual", "skipped", "failed"];
+const MAX_REVISIONS = 2;
+
+export async function say(missionId: string, agent: string, text: string, opts: { to?: string; kind?: CmoLogEntry["kind"] } = {}) {
+  const db = await getDb();
+  const [m] = await db.select({ log: schema.cmoMissions.log }).from(schema.cmoMissions).where(eq(schema.cmoMissions.id, missionId));
+  if (!m) return;
+  const entry: CmoLogEntry = { at: new Date().toISOString(), agent, text: text.slice(0, 800), ...(opts.to ? { to: opts.to } : {}), ...(opts.kind ? { kind: opts.kind } : {}) };
+  await db.update(schema.cmoMissions).set({ log: [...m.log, entry].slice(-300), updatedAt: new Date() }).where(eq(schema.cmoMissions.id, missionId));
+}
+
+async function setMission(id: string, fields: Partial<Mission>) {
+  const db = await getDb();
+  const [row] = await db.update(schema.cmoMissions).set({ ...fields, updatedAt: new Date() }).where(eq(schema.cmoMissions.id, id)).returning();
+  return row;
+}
+
+async function setPost(id: string, fields: Partial<Post>) {
+  const db = await getDb();
+  const [row] = await db.update(schema.cmoPosts).set({ ...fields, updatedAt: new Date() }).where(eq(schema.cmoPosts.id, id)).returning();
+  return row;
+}
+
+/** WhatsApp is a convenience: if it is not set up, the work goes on and everything is visible in the app. */
+const notify = (fn: () => Promise<unknown>) => fn().catch(() => {});
+
+const short = (id: string) => id.slice(0, 8);
+const fullCaption = (p: Pick<Post, "caption" | "hashtags">) => `${p.caption}\n\n${p.hashtags.map((h) => `#${h}`).join(" ")}`.trim();
+
+export async function createMission(goal: string, source: "app" | "whatsapp" = "app") {
+  const cfg = await getCmoConfig();
+  if (!cfg.enabled) throw new ApiError(400, "The AI CMO is turned off in Settings.", "CMO_OFF");
+  const db = await getDb();
+  const [m] = await db.insert(schema.cmoMissions).values({ goal: goal.trim().slice(0, 1000), source, status: "planning" }).returning();
+  await say(m.id, TEAM.cmo, `New goal: "${m.goal}". I'll have the Strategist draft a plan.`, { kind: "human" });
+  await logActivity({ action: "CMO mission started", detail: m.goal.slice(0, 200), actor: source === "whatsapp" ? "whatsapp" : "user" });
+  return m;
+}
+
+/** Local date and time for posting, using the offset in Settings (India by default). */
+export function scheduleTime(base: Date, day: number, time: string, utcOffsetMinutes: number) {
+  const local = new Date(base.getTime() + utcOffsetMinutes * 60000);
+  const [h, m] = time.split(":").map(Number);
+  const utc = Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + day, h, m) - utcOffsetMinutes * 60000;
+  return new Date(utc);
+}
+
+async function plan(m: Mission, now: Date) {
+  const cfg = await getCmoConfig();
+  const db = await getDb();
+  await say(m.id, TEAM.strategist, m.status === "replanning" ? `Reworking the plan with your changes: "${m.feedback}"` : "Studying the brand, past lessons and the goal to draft a plan.", { to: TEAM.cmo });
+  const p: CmoPlan = await strategistPlan({ goal: m.goal, feedback: m.status === "replanning" ? m.feedback : null, previous: m.plan, channels: cfg.channels, maxPosts: cfg.maxPostsPerMission, today: now.toISOString().slice(0, 10) });
+  await db.delete(schema.cmoPosts).where(and(eq(schema.cmoPosts.missionId, m.id), eq(schema.cmoPosts.status, "planned")));
+  for (const post of p.posts) {
+    await db.insert(schema.cmoPosts).values({ missionId: m.id, ref: post.ref, title: post.title, format: post.format, channels: post.channels, brief: post.brief, pillar: post.pillar, status: "planned" });
+  }
+  if (p.needs.length) {
+    await db.update(schema.cmoRequests).set({ status: "closed" }).where(and(eq(schema.cmoRequests.missionId, m.id), eq(schema.cmoRequests.status, "open")));
+    await db.insert(schema.cmoRequests).values({ missionId: m.id, kind: "file", question: p.needs.join("\n") });
+  }
+  await say(m.id, TEAM.strategist, `Plan ready: ${p.posts.length} posts (${p.posts.filter((x) => x.format === "reel").length} reels). ${p.summary}`, { to: TEAM.cmo, kind: "done" });
+  const postsList = p.posts.map((x) => `${x.ref}. Day ${x.day + 1}, ${x.time}: ${x.format === "reel" ? "Reel" : "Post"} on ${x.channels.join(" + ")}: ${x.title}`).join("\n");
+  const message = `*New plan for:* ${m.goal}\n\n${p.summary}\n\n*Objective:* ${p.objective}\n*KPIs:* ${p.kpis.join(", ")}\n\n${postsList}`;
+  if (cfg.autonomy === "full") {
+    await setMission(m.id, { plan: p, status: "producing", feedback: null, startsAt: now });
+    await say(m.id, TEAM.cmo, "Approved the plan myself, as Settings allow. Team, start producing.", { kind: "done" });
+    await notify(() => sendText(`${message}\n\nI've started producing it.`));
+  } else {
+    await setMission(m.id, { plan: p, status: "awaiting_plan", feedback: null });
+    await say(m.id, TEAM.cmo, "Sent the plan to you for approval on WhatsApp.");
+    await notify(() => sendButtons(`${message}`.slice(0, 1000), [{ id: `plan_ok:${m.id}`, title: "Approve plan" }, { id: `plan_change:${m.id}`, title: "Change it" }]));
+  }
+  if (p.needs.length) await notify(() => sendText(`To make this better, could you send me:\n${p.needs.map((n) => `• ${n}`).join("\n")}\n\nSend photos or files right here. I'll carry on in the meantime.`));
+}
+
+export async function approvePlan(missionId: string, now = new Date()) {
+  const db = await getDb();
+  const [m] = await db.select().from(schema.cmoMissions).where(eq(schema.cmoMissions.id, missionId));
+  if (!m) throw new ApiError(404, "Mission not found.", "NOT_FOUND");
+  if (m.status !== "awaiting_plan") throw new ApiError(400, "This plan is not waiting for approval.", "VALIDATION");
+  await setMission(m.id, { status: "producing", startsAt: now });
+  await say(m.id, TEAM.cmo, "You approved the plan. Team, start producing.", { kind: "human" });
+}
+
+export async function changePlan(missionId: string, feedback: string) {
+  const db = await getDb();
+  const [m] = await db.select().from(schema.cmoMissions).where(eq(schema.cmoMissions.id, missionId));
+  if (!m) throw new ApiError(404, "Mission not found.", "NOT_FOUND");
+  await setMission(m.id, { status: "replanning", feedback: feedback.slice(0, 1000) });
+  await say(m.id, TEAM.cmo, `You asked for changes: "${feedback}"`, { kind: "human" });
+}
+
+/** Pictures the owner sent for this mission. They are used before AI pictures, because real photos work better. */
+async function ownerPhotos(missionId: string) {
+  const db = await getDb();
+  const reqs = await db.select().from(schema.cmoRequests).where(eq(schema.cmoRequests.missionId, missionId));
+  const ids = reqs.flatMap((r) => r.resourceIds);
+  if (!ids.length) return [];
+  const files = await db.select().from(schema.resources).where(inArray(schema.resources.id, ids));
+  return files.filter((f) => f.mimeType?.startsWith("image/") && f.storageKey);
+}
+
+/**
+ * A picture for a post: the owner's photos first, then the AI image provider, then a free stock photo,
+ * then free AI Horde. Never fails: the brand design is the last resort.
+ */
+async function picture(missionId: string, index: number, prompt: string, width: number, height: number, stockQuery?: string): Promise<{ data: Buffer | null; source: string }> {
+  const photos = await ownerPhotos(missionId);
+  if (photos.length) return { data: await getStorage().read(photos[index % photos.length].storageKey!), source: "your photo" };
+  const full = `${prompt}. ${IMAGE_PROMPT_SUFFIX}`;
+  const cfg = await getImageConfig();
+  if (!cfg.problem && cfg.provider !== "aihorde") {
+    try {
+      return { data: (await generateAiImage(full, width, height)).data, source: "the AI image provider" };
+    } catch {
+      /* falls through to a stock photo */
+    }
+  }
+  try {
+    const photo = await stockPhoto(stockQuery || prompt, height > width ? "vertical" : width > height ? "horizontal" : "square", index);
+    if (photo) return { data: photo.data, source: photo.credit };
+  } catch {
+    /* falls through to free AI Horde */
+  }
+  if (cfg.provider === "aihorde") {
+    try {
+      return { data: (await generateAiImage(full, width, height)).data, source: "AI Horde" };
+    } catch {
+      /* the brand design is used */
+    }
+    return { data: null, source: "the brand design" };
+  }
+  if ((await getSetting<{ freeImages?: boolean }>("cmo", {})).freeImages !== false) {
+    try {
+      const base = process.env.AI_HORDE_URL || "https://aihorde.net/api/v2";
+      return { data: (await aiHorde({ baseUrl: base, apiKey: null, model: "" }, full, width, height)).data, source: "AI Horde" };
+    } catch {
+      /* the brand design is used */
+    }
+  }
+  return { data: null, source: "the brand design" };
+}
+
+async function produceImage(m: Mission, post: Post, d: Draft, index: number) {
+  await say(m.id, TEAM.designer, `Making the picture for "${post.title}".`, { to: TEAM.copywriter });
+  const pic = await picture(m.id, index, d.imagePrompt, 1080, 1350, d.stockQuery);
+  const brand = await getSetting<{ primary?: string; ink?: string }>("brand", {});
+  const png = await renderCreative({ width: 1080, height: 1350, heading: d.onImageText || post.title, footer: "plinkmind.world", background: pic.data, primaryColor: brand.primary, inkColor: brand.ink, showLogo: true });
+  const file = await createFileResource({ title: `CMO post: ${post.title}`, description: `Made by the AI CMO for: ${m.goal}. Picture from ${pic.source}.`, category: "campaign", trustLevel: "ai_draft", fileName: "post.png", data: png, createdBy: "cmo" });
+  await say(m.id, TEAM.designer, `Picture ready, using ${pic.source}.`, { kind: "done" });
+  return file.id;
+}
+
+async function produceReel(m: Mission, post: Post, d: Draft, index: number) {
+  const db = await getDb();
+  const scenes = (d.scenes?.length ? d.scenes : [{ onScreenText: d.onImageText || post.title, aiPrompt: d.imagePrompt, durationSec: 4, stockQuery: d.stockQuery }]).slice(0, 5);
+  await say(m.id, TEAM.producer, `Producing a ${scenes.length}-scene reel for "${post.title}".`, { to: TEAM.designer });
+  const planScenes = [];
+  for (const [i, s] of scenes.entries()) {
+    // Every scene gets a still first, so the reel can always render even if no footage arrives.
+    const pic = await picture(m.id, index * 5 + i, s.aiPrompt, 1080, 1920, s.stockQuery);
+    let imageResourceId: string | null = null;
+    if (pic.data) imageResourceId = (await createFileResource({ title: `CMO reel scene: ${post.title} ${i + 1}`, description: `Scene picture from ${pic.source}.`, category: "content", trustLevel: "ai_draft", fileName: "scene.png", data: pic.data, createdBy: "cmo" })).id;
+    planScenes.push({ durationSec: Math.round(s.durationSec), voiceover: "", onScreenText: s.onScreenText, visual: s.aiPrompt, aiPrompt: s.aiPrompt, stockQuery: s.stockQuery, imageResourceId });
+  }
+  const plan = { objective: post.brief, audience: m.plan?.audience ?? "", concept: post.title, hook: scenes[0].onScreenText, scenes: planScenes, shotList: [], editingInstructions: "", musicSuggestion: "", socialCaption: d.caption, callToAction: "Visit plinkmind.world", alternativeHooks: [], performanceMetrics: [] };
+  const [vp] = await db.insert(schema.videoProjects).values({ title: `CMO reel: ${post.title}`, brief: post.brief, format: "vertical", status: "planned", plan: plan as never }).returning();
+  await setPost(post.id, { videoProjectId: vp.id });
+  let footage = "";
+  if ((await getCmoConfig()).autoFootage) {
+    const f = await makeFootage(vp.id, { say: (text) => say(m.id, TEAM.producer, text) });
+    footage = [f.ai.length ? `${f.ai.length} AI clip${f.ai.length > 1 ? "s" : ""}` : "", f.stock.length ? `${f.stock.length} stock clip${f.stock.length > 1 ? "s" : ""}` : "", f.empty.length ? `${f.empty.length} moving still${f.empty.length > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
+    if (f.notes.length) await say(m.id, TEAM.producer, f.notes.join(" "));
+  }
+  await startRender(vp.id);
+  await waitForRender(vp.id);
+  const [done] = await db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, vp.id));
+  if (!done?.outputResourceId) throw new Error(done?.error ?? "The reel could not be rendered.");
+  await say(m.id, TEAM.producer, `Reel rendered${footage ? ` with ${footage}` : " with moving pictures"} and captions. Open it in Video Studio to swap any scene by hand.`, { kind: "done" });
+  return done.outputResourceId;
+}
+
+/** Writes, reviews (the Reviewer can send it back twice) and makes the media for one post. */
+async function produce(m: Mission, post: Post, cfgAutonomy: string, index: number) {
+  const p = m.plan!;
+  const info = { title: post.title, format: post.format, channels: post.channels, brief: post.brief, pillar: post.pillar };
+  await setPost(post.id, { status: "drafting" });
+  await say(m.id, TEAM.cmo, `${post.ref} "${post.title}": Copywriter, you're up.`, { to: TEAM.copywriter });
+  let draft = await copywriterDraft({ post: info, plan: p });
+  let revisions = 0;
+  for (;;) {
+    await say(m.id, TEAM.copywriter, `Draft for ${post.ref}: "${draft.caption.split("\n")[0]}"`, { to: TEAM.reviewer });
+    const review = await reviewerCheck({ post: info, draft });
+    if (review.verdict === "approve" || revisions >= MAX_REVISIONS) {
+      await say(m.id, TEAM.reviewer, review.verdict === "approve" ? `Approved (${review.score}/10).${review.notes.length ? ` Small notes: ${review.notes.join("; ")}` : ""}` : `Still not perfect after ${revisions} rewrites, but good enough to go (${review.score}/10). ${review.notes.join("; ")}`, { to: TEAM.copywriter, kind: "done" });
+      await setPost(post.id, { reviewNotes: review.notes.join("\n") || null, revisions });
+      break;
+    }
+    revisions++;
+    await say(m.id, TEAM.reviewer, `Sending it back (${review.score}/10): ${review.notes.join("; ")}`, { to: TEAM.copywriter });
+    draft = await copywriterDraft({ post: info, plan: p, notes: review.notes.join("\n"), previous: draft });
+  }
+  await setPost(post.id, { caption: draft.caption, linkedinText: draft.linkedinText || draft.caption, hashtags: draft.hashtags, onImageText: draft.onImageText, imagePrompt: draft.imagePrompt, scenes: draft.scenes ?? [] });
+  const resourceId = post.format === "reel" ? await produceReel(m, post, draft, index) : await produceImage(m, post, draft, index);
+  const planPost = p.posts.find((x) => x.ref === post.ref);
+  const cfg = await getCmoConfig();
+  const at = scheduleTime(m.startsAt ?? new Date(), planPost?.day ?? 0, planPost?.time ?? "18:00", cfg.utcOffsetMinutes);
+  const earliest = new Date(Date.now() + 10 * 60000);
+  const scheduledAt = at < earliest ? new Date(earliest.getTime() + index * 20 * 60000) : at;
+  if (cfgAutonomy === "approve_each") {
+    const ready = await setPost(post.id, { resourceId, status: "awaiting_approval", scheduledAt });
+    await say(m.id, TEAM.cmo, `${post.ref} is ready. Sent to you on WhatsApp for approval.`);
+    await notify(async () => {
+      await sendFile(resourceId, `${post.ref}: ${post.title}`);
+      await sendButtons(`${fullCaption(ready)}`.slice(0, 1000), [{ id: `post_ok:${post.id}`, title: "Approve" }, { id: `post_skip:${post.id}`, title: "Skip" }]);
+    });
+  } else {
+    await setPost(post.id, { resourceId, status: "scheduled", scheduledAt });
+    await say(m.id, TEAM.cmo, `${post.ref} is scheduled for ${scheduledAt.toISOString().slice(0, 16).replace("T", " ")} UTC.`, { kind: "done" });
+  }
+}
+
+export async function decidePost(postId: string, approve: boolean) {
+  const db = await getDb();
+  const [post] = await db.select().from(schema.cmoPosts).where(eq(schema.cmoPosts.id, postId));
+  if (!post) throw new ApiError(404, "Post not found.", "NOT_FOUND");
+  if (["published", "sent_manual"].includes(post.status)) throw new ApiError(400, "This post has already gone out.", "VALIDATION");
+  if (approve && !post.resourceId) throw new ApiError(400, "This post is not finished yet.", "NOT_READY");
+  await setPost(post.id, { status: approve ? "scheduled" : "skipped" });
+  await say(post.missionId, TEAM.cmo, `You ${approve ? "approved" : "skipped"} ${post.ref} "${post.title}".`, { kind: "human" });
+}
+
+/** Posts it to each channel, or sends it to the owner to upload, depending on Settings. */
+export async function publish(m: Mission, post: Post, opts: { forceAuto?: boolean } = {}) {
+  const cfg = await getCmoConfig();
+  const db = await getDb();
+  const [file] = await db.select().from(schema.resources).where(eq(schema.resources.id, post.resourceId!));
+  if (!file) return setPost(post.id, { status: "failed", error: "The post's file is missing." });
+  if (cfg.publishMode === "whatsapp" && !opts.forceAuto) {
+    await say(m.id, TEAM.publisher, `${post.ref} is due. Sent it to you on WhatsApp to upload.`, { to: TEAM.cmo });
+    await notify(async () => {
+      await sendFile(post.resourceId!, `Time to post ${post.ref}: ${post.title}`);
+      if (post.channels.includes("instagram")) await sendText(`*Instagram caption* (copy and paste):\n\n${fullCaption(post)}`);
+      if (post.channels.includes("linkedin")) await sendText(`*LinkedIn text* (copy and paste):\n\n${post.linkedinText}\n\n${post.hashtags.slice(0, 5).map((h) => `#${h}`).join(" ")}`);
+    });
+    return setPost(post.id, { status: "sent_manual", publishedAt: new Date() });
+  }
+  const results = { ...post.results };
+  const errors: string[] = [];
+  for (const channel of post.channels) {
+    if (channel === "instagram" && !results.instagram?.mediaId) {
+      try {
+        results.instagram = await publishInstagram(file.id, file.mimeType ?? "image/png", fullCaption(post).slice(0, 2200));
+        await say(m.id, TEAM.publisher, `Posted ${post.ref} on Instagram.${results.instagram.permalink ? ` ${results.instagram.permalink}` : ""}`, { kind: "done" });
+      } catch (err) {
+        errors.push(`Instagram: ${(err as Error).message}`);
+      }
+    }
+    if (channel === "linkedin" && !results.linkedin?.postUrn) {
+      try {
+        results.linkedin = await publishLinkedIn(file.id, `${post.linkedinText}\n\n${post.hashtags.slice(0, 5).map((h) => `#${h}`).join(" ")}`);
+        await say(m.id, TEAM.publisher, `Posted ${post.ref} on LinkedIn.`, { kind: "done" });
+      } catch (err) {
+        errors.push(`LinkedIn: ${(err as Error).message}`);
+      }
+    }
+  }
+  const anyPosted = Boolean(results.instagram?.mediaId || results.linkedin?.postUrn);
+  if (errors.length) {
+    await say(m.id, TEAM.publisher, `Could not post ${post.ref}: ${errors.join(" | ")}`, { kind: "error" });
+    // Rather than lose the post, the owner gets it to upload by hand.
+    await notify(async () => {
+      await sendText(`I couldn't post ${post.ref} "${post.title}" myself:\n${errors.join("\n")}\n\nHere it is to upload yourself:`);
+      await sendFile(post.resourceId!, post.title);
+      await sendText(fullCaption(post));
+    });
+  } else {
+    const links = [results.instagram?.permalink].filter(Boolean).join("\n");
+    await notify(() => sendText(`✅ Posted ${post.ref} "${post.title}" on ${post.channels.join(" and ")}.${links ? `\n${links}` : ""}`));
+  }
+  return setPost(post.id, { results, status: anyPosted ? "published" : "failed", publishedAt: anyPosted ? new Date() : null, error: errors.join("\n") || null });
+}
+
+async function readMetrics(post: Post) {
+  if (!post.results.instagram?.mediaId) return;
+  try {
+    const m = await instagramInsights(post.results.instagram.mediaId, post.format === "reel");
+    await setPost(post.id, { metrics: { ...m, updatedAt: new Date().toISOString() } });
+  } catch (err) {
+    await setPost(post.id, { metrics: { updatedAt: new Date().toISOString() }, error: `Results: ${(err as Error).message}`.slice(0, 500) });
+  }
+}
+
+async function report(m: Mission) {
+  const db = await getDb();
+  const posts = await db.select().from(schema.cmoPosts).where(eq(schema.cmoPosts.missionId, m.id)).orderBy(asc(schema.cmoPosts.ref));
+  await say(m.id, TEAM.analyst, "All posts are out. Reading the results.", { to: TEAM.cmo });
+  const r = await analystReport({ goal: m.goal, posts: posts.map((p) => ({ title: p.title, format: p.format, channels: p.channels, status: p.status, metrics: p.metrics, pillar: p.pillar })) });
+  const learnings = await getSetting<string[]>("cmo.learnings", []);
+  await setSetting("cmo.learnings", [...learnings, ...r.learnings].slice(-30));
+  await setMission(m.id, { status: "done", report: r.report });
+  await say(m.id, TEAM.analyst, r.report, { kind: "done" });
+  await notify(() => sendText(`📊 *Report: ${m.goal}*\n\n${r.report}\n\nSend me the next goal whenever you're ready.`));
+}
+
+const store = globalThis as unknown as { __pmCmoBusy?: Set<string> };
+const busyMissions = (store.__pmCmoBusy ??= new Set());
+
+/** One step for one mission. Returns true if something was done. Two steps never run at once for the same mission. */
+export async function stepMission(missionId: string, now = new Date()): Promise<boolean> {
+  if (busyMissions.has(missionId)) return false;
+  busyMissions.add(missionId);
+  try {
+    return await step(missionId, now);
+  } finally {
+    busyMissions.delete(missionId);
+  }
+}
+
+async function step(missionId: string, now: Date): Promise<boolean> {
+  const db = await getDb();
+  const [m] = await db.select().from(schema.cmoMissions).where(eq(schema.cmoMissions.id, missionId));
+  if (!m || !ACTIVE.includes(m.status)) return false;
+  const cfg = await getCmoConfig();
+  try {
+    if (m.status === "planning" || m.status === "replanning") {
+      await plan(m, now);
+      return true;
+    }
+    const posts = await db.select().from(schema.cmoPosts).where(eq(schema.cmoPosts.missionId, m.id)).orderBy(asc(schema.cmoPosts.ref));
+    if (m.status === "producing") {
+      const next = posts.find((p) => p.status === "planned");
+      if (next) {
+        try {
+          await produce(m, next, cfg.autonomy, posts.indexOf(next));
+        } catch (err) {
+          const message = err instanceof Error ? err.message : "Production failed.";
+          await setPost(next.id, { status: "failed", error: message.slice(0, 500) });
+          await say(m.id, TEAM.cmo, `${next.ref} failed: ${message}. Moving on to the next one.`, { kind: "error" });
+        }
+        return true;
+      }
+      await setMission(m.id, { status: "running" });
+      await say(m.id, TEAM.cmo, "Everything is produced. Publisher, take it from here.", { to: TEAM.publisher });
+      return true;
+    }
+    if (m.status === "running") {
+      const due = posts.find((p) => p.status === "scheduled" && p.scheduledAt && p.scheduledAt <= now);
+      if (due) {
+        await publish(m, due);
+        return true;
+      }
+      // Instagram results are read once, a day after posting.
+      const measurable = posts.find((p) => p.status === "published" && !p.metrics && p.publishedAt && now.getTime() - p.publishedAt.getTime() > 24 * 3600 * 1000);
+      if (measurable) {
+        await readMetrics(measurable);
+        return true;
+      }
+      const open = posts.filter((p) => !DONE_POST.includes(p.status));
+      const waitingForMetrics = posts.some((p) => p.status === "published" && !p.metrics && p.results.instagram?.mediaId);
+      if (!open.length && !waitingForMetrics) {
+        await setMission(m.id, { status: "reporting" });
+        return true;
+      }
+      return false;
+    }
+    if (m.status === "reporting") {
+      await report(m);
+      return true;
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Something went wrong.";
+    await setMission(m.id, { status: "failed", error: message.slice(0, 500) });
+    await say(m.id, TEAM.cmo, `I had to stop: ${message}`, { kind: "error" });
+    await notify(() => sendText(`⚠️ The CMO had to stop "${m.goal}": ${message}\nReply "resume" to try again.`));
+    return true;
+  }
+  return false;
+}
+
+let ticking = false;
+
+/** Runs one step for every active mission. Called by the scheduler; overlapping calls are skipped. */
+export async function tick(now = new Date()) {
+  if (ticking) return;
+  ticking = true;
+  try {
+    const db = await getDb();
+    const missions = await db.select({ id: schema.cmoMissions.id }).from(schema.cmoMissions).where(inArray(schema.cmoMissions.status, ACTIVE)).orderBy(asc(schema.cmoMissions.createdAt));
+    for (const m of missions) await stepMission(m.id, now);
+  } finally {
+    ticking = false;
+  }
+}
+
+export async function setMissionState(missionId: string, action: "pause" | "resume" | "stop") {
+  const db = await getDb();
+  const [m] = await db.select().from(schema.cmoMissions).where(eq(schema.cmoMissions.id, missionId));
+  if (!m) throw new ApiError(404, "Mission not found.", "NOT_FOUND");
+  if (action === "pause" && ACTIVE.includes(m.status)) {
+    await setMission(m.id, { status: "paused", feedback: m.status });
+  } else if (action === "resume" && (m.status === "paused" || m.status === "failed")) {
+    const posts = await db.select().from(schema.cmoPosts).where(eq(schema.cmoPosts.missionId, m.id));
+    const back = m.status === "paused" && m.feedback && ACTIVE.includes(m.feedback) ? m.feedback : !m.plan ? "planning" : posts.some((p) => p.status === "planned" || p.status === "drafting") ? "producing" : "running";
+    await db.update(schema.cmoPosts).set({ status: "planned" }).where(and(eq(schema.cmoPosts.missionId, m.id), eq(schema.cmoPosts.status, "drafting")));
+    await setMission(m.id, { status: back, feedback: null, error: null });
+  } else if (action === "stop") {
+    await setMission(m.id, { status: "stopped" });
+  } else {
+    throw new ApiError(400, `This mission cannot ${action} now.`, "VALIDATION");
+  }
+  await say(m.id, TEAM.cmo, `You chose to ${action} this mission.`, { kind: "human" });
+}
+
+/** Marks posts that were mid-way through production when the server stopped, so they are made again. */
+export async function recoverCmo() {
+  const db = await getDb();
+  await db.update(schema.cmoPosts).set({ status: "planned" }).where(eq(schema.cmoPosts.status, "drafting"));
+}
+
+export async function dueCount(now = new Date()) {
+  const db = await getDb();
+  return (await db.select({ id: schema.cmoPosts.id }).from(schema.cmoPosts).where(and(eq(schema.cmoPosts.status, "scheduled"), lte(schema.cmoPosts.scheduledAt, now)))).length;
+}
+
+export { short };

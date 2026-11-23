@@ -18,6 +18,8 @@ export function proxy(req: NextRequest) {
   }
 
   if (PUBLIC_PATHS.has(pathname)) return NextResponse.next();
+  // Signed single-file links for Instagram, and the WhatsApp webhook, which checks Meta's signature itself.
+  if (pathname.startsWith("/api/public/media/") || pathname === "/api/whatsapp/webhook") return NextResponse.next();
   if (isValidSessionToken(req.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
 
   if (isApi) return NextResponse.json({ error: "Log in to continue.", code: "UNAUTHORIZED" }, { status: 401 });

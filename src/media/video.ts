@@ -1,3 +1,4 @@
+import sharp from "sharp";
 // Real video assembly with ffmpeg. A provider takes a finished plan and produces an MP4 file.
 // To add an AI video service later, implement VideoRenderer for it and register it here.
 import { execFile } from "node:child_process";
@@ -58,10 +59,29 @@ export function buildSrt(scenes: { durationSec: number; voiceover: string; onScr
   return lines.join("");
 }
 
+/**
+ * Gives a still picture movement: a slow zoom in or out with a gentle pan, different for each scene.
+ * Everything runs in ffmpeg on this server, so it needs no API and has no limits.
+ */
+export function motionFilter(i: number, width: number, height: number, durationSec: number) {
+  const zoomIn = i % 2 === 0;
+  const z = (expr: string) => `trunc(${expr}*(${zoomIn ? "1" : "1.12"}${zoomIn ? "+" : "-"}0.12*t/${durationSec})/2)*2`;
+  const pan = [0.7, -0.7, 0, 0.5][i % 4];
+  return [
+    `scale=w='${z(String(width))}':h='${z(String(height))}':eval=frame`,
+    `crop=${width}:${height}:x='(iw-${width})/2*(1+${pan}*t/${durationSec})':y='(ih-${height})/2*(1-${pan / 2}*t/${durationSec})'`,
+  ].join(",");
+}
+
+/** Text and logo fade in and rise into place over the first half second. */
+const TEXT_IN = `format=rgba,fade=t=in:st=0.1:d=0.45:alpha=1`;
+const TEXT_RISE = `y='70*pow(max(0,1-t/0.6),2)'`;
+
 export async function renderVideoFile(opts: {
-  scenes: { durationSec: number; onScreenText: string; visual?: string; background?: Buffer | null }[];
+  scenes: { durationSec: number; onScreenText: string; visual?: string; background?: Buffer | null; clipPath?: string | null }[];
   format: string;
   audioPath?: string | null;
+  badge?: string;
   primaryColor?: string;
   inkColor?: string;
 }): Promise<Buffer> {
@@ -72,25 +92,55 @@ export async function renderVideoFile(opts: {
   try {
     const args: string[] = ["-y"];
     let total = 0;
+    // Inputs are numbered in the order they are added. A clip scene adds two: the footage, then its text layer.
+    let input = 0;
+    const filters: string[] = [];
     for (const [i, scene] of opts.scenes.entries()) {
-      const png = await renderCreative({ width, height, heading: scene.onScreenText || " ", background: scene.background, primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo: true });
-      const file = path.join(dir, `scene-${i}.png`);
-      await writeFile(file, png);
-      args.push("-loop", "1", "-framerate", "30", "-t", String(scene.durationSec), "-i", file);
+      const fade = Math.min(0.3, scene.durationSec / 4);
+      const fades = `fade=t=in:st=0:d=${fade},fade=t=out:st=${(scene.durationSec - fade).toFixed(2)}:d=${fade}`;
+      if (scene.clipPath) {
+        const overlay = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo: true, overlayOnly: true, badge: opts.badge });
+        const overlayFile = path.join(dir, `overlay-${i}.png`);
+        await writeFile(overlayFile, overlay);
+        // A short clip loops to fill its scene. Footage of another shape is cropped to fill the frame.
+        args.push("-stream_loop", "-1", "-t", String(scene.durationSec), "-i", scene.clipPath);
+        args.push("-loop", "1", "-framerate", "30", "-t", String(scene.durationSec), "-i", overlayFile);
+        filters.push(
+          `[${input}:v]scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height},fps=30,setsar=1[base${i}]`,
+          `[${input + 1}:v]${TEXT_IN}[text${i}]`,
+          `[base${i}][text${i}]overlay=x=0:${TEXT_RISE}:shortest=1,${fades},format=yuv420p,setsar=1[v${i}]`,
+        );
+        input += 2;
+      } else {
+        // A still scene is two layers: the picture, which slowly moves, and the text, which animates in on top.
+        const picture = scene.background
+          ? await sharp(scene.background).resize(width, height, { fit: "cover" }).png().toBuffer()
+          : await renderCreative({ width, height, heading: "", primaryColor: opts.primaryColor, inkColor: opts.inkColor });
+        const text = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo: true, overlayOnly: true, badge: opts.badge });
+        const pictureFile = path.join(dir, `scene-${i}.png`);
+        const textFile = path.join(dir, `text-${i}.png`);
+        await writeFile(pictureFile, picture);
+        await writeFile(textFile, text);
+        args.push("-loop", "1", "-framerate", "30", "-t", String(scene.durationSec), "-i", pictureFile);
+        args.push("-loop", "1", "-framerate", "30", "-t", String(scene.durationSec), "-i", textFile);
+        filters.push(
+          `[${input}:v]${motionFilter(i, width, height, scene.durationSec)},fps=30,setsar=1[base${i}]`,
+          `[${input + 1}:v]${TEXT_IN}[text${i}]`,
+          `[base${i}][text${i}]overlay=x=0:${TEXT_RISE}:shortest=1,${fades},format=yuv420p,setsar=1[v${i}]`,
+        );
+        input += 2;
+      }
       total += scene.durationSec;
     }
     const n = opts.scenes.length;
+    const audioInput = input;
     if (opts.audioPath) args.push("-i", opts.audioPath);
     else args.push("-f", "lavfi", "-t", String(total), "-i", "anullsrc=channel_layout=stereo:sample_rate=44100");
-    const filters = opts.scenes.map((s, i) => {
-      const fade = Math.min(0.3, s.durationSec / 4);
-      return `[${i}:v]fade=t=in:st=0:d=${fade},fade=t=out:st=${(s.durationSec - fade).toFixed(2)}:d=${fade},format=yuv420p,setsar=1[v${i}]`;
-    });
     const concat = `${opts.scenes.map((_, i) => `[v${i}]`).join("")}concat=n=${n}:v=1:a=0[video]`;
     const output = path.join(dir, "output.mp4");
     args.push(
       "-filter_complex", [...filters, concat].join(";"),
-      "-map", "[video]", "-map", `${n}:a`,
+      "-map", "[video]", "-map", `${audioInput}:a`,
       "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
       "-c:a", "aac", "-b:a", "128k",
       "-t", String(total), "-movflags", "+faststart", output,
@@ -124,15 +174,18 @@ export async function startRender(projectId: string) {
     const storage = getStorage();
     const scenes = await Promise.all(
       project.plan.scenes.map(async (scene) => {
+        // Footage wins over a still image. A missing or non-video file falls back to the still.
+        const clip = await resourceFile(scene.clipResourceId);
+        if (clip?.mimeType?.startsWith("video/")) return { ...scene, background: null, clipPath: storage.localPath(clip.storageKey!) };
         const image = await resourceFile(scene.imageResourceId);
-        return { ...scene, background: image ? await storage.read(image.storageKey!) : null };
+        return { ...scene, background: image ? await storage.read(image.storageKey!) : null, clipPath: null };
       }),
     );
     const audio = await resourceFile(project.audioResourceId);
-    const data = await renderVideoFile({ scenes, format: project.format, audioPath: audio ? storage.localPath(audio.storageKey!) : null, primaryColor: brand.primary, inkColor: brand.ink });
+    const data = await renderVideoFile({ scenes, format: project.format, audioPath: audio ? storage.localPath(audio.storageKey!) : null, primaryColor: brand.primary, inkColor: brand.ink, badge: project.plan.aiDisclosure ? "AI-generated" : undefined });
     const resource = await createFileResource({
       title: `${project.title} (rendered video)`,
-      description: audio ? "Rendered from the storyboard with the selected audio." : "Rendered from the storyboard. Silent: no voice-over audio was selected.",
+      description: `${audio ? "Rendered from the storyboard with the selected audio." : "Rendered from the storyboard. Silent: no voice-over audio was selected."}${scenes.some((s) => s.clipPath) ? " Includes video clips." : ""}`,
       category: "content",
       trustLevel: "ai_draft",
       fileName: `${project.title.replace(/[^\w-]+/g, "-").slice(0, 60) || "video"}.mp4`,

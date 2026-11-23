@@ -282,7 +282,11 @@ export type VideoScene = {
   onScreenText: string;
   visual: string;
   aiPrompt?: string;
+  /** A few words for finding real stock footage of this scene. */
+  stockQuery?: string;
   imageResourceId?: string | null;
+  /** A video from the library, such as an AI clip, played instead of the still image. */
+  clipResourceId?: string | null;
 };
 
 export type VideoPlan = {
@@ -298,6 +302,8 @@ export type VideoPlan = {
   callToAction: string;
   alternativeHooks: string[];
   performanceMetrics: string[];
+  /** Burns an "AI-generated" label into every frame, for videos fronted by an AI creator. */
+  aiDisclosure?: boolean;
 };
 
 export const videoProjects = pgTable("video_projects", {
@@ -316,6 +322,30 @@ export const videoProjects = pgTable("video_projects", {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
+
+/** One AI clip request. The provider's job id is saved, so a clip that is still generating survives a restart. */
+export const videoClips = pgTable(
+  "video_clips",
+  {
+    id: id(),
+    projectId: uuid("project_id").notNull().references(() => videoProjects.id, { onDelete: "cascade" }),
+    sceneIndex: integer("scene_index").notNull(),
+    prompt: text("prompt").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    durationSec: integer("duration_sec").notNull(),
+    aspectRatio: text("aspect_ratio").notNull(),
+    status: text("status").notNull().default("generating"),
+    externalId: text("external_id"),
+    pollUrl: text("poll_url"),
+    resultUrl: text("result_url"),
+    resourceId: uuid("resource_id"),
+    error: text("error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("video_clips_project_idx").on(t.projectId), index("video_clips_status_idx").on(t.status)],
+);
 
 export const metricImports = pgTable("metric_imports", {
   id: id(),
@@ -339,3 +369,198 @@ export const metrics = pgTable(
   },
   (t) => [index("metrics_date_idx").on(t.date), index("metrics_metric_idx").on(t.metric)],
 );
+
+/** What a brand scan learns from a website. */
+export type BrandProfile = {
+  name: string;
+  url: string;
+  oneLiner: string;
+  products: string[];
+  audience: string;
+  tone: string[];
+  valueProps: string[];
+  proofPoints: string[];
+  offers: string[];
+  avoid: string[];
+  palette: { primary: string; ink: string; accent?: string };
+  logoUrl?: string | null;
+};
+
+export type Persona = { name: string; summary: string; pains: string[]; desires: string[]; objections: string[]; hooks: string[]; underserved?: boolean };
+
+export type CompetitorAd = { competitor: string; text: string; headline?: string; startedAt?: string; daysRunning?: number; platforms?: string[]; link?: string; source: "meta_ad_library" | "web" | "manual" };
+
+export type AdResearch = {
+  competitors: { name: string; url?: string; positioning?: string }[];
+  personas: Persona[];
+  competitorAds: CompetitorAd[];
+  angles: { name: string; why: string }[];
+  gaps: string[];
+  sources: { title: string; url: string }[];
+  notes: string[];
+};
+
+/** One line in the agent's activity feed. "user" and "agent" lines are the command chat. */
+export type AgentLogEntry = { at: string; kind: "step" | "done" | "error" | "user" | "agent"; text: string };
+
+/** A fictional AI presenter for UGC-style ads. Always disclosed as AI-generated. */
+export type AiCreator = { id: string; name: string; persona: string; look: string; style: string; voice: string; portraitResourceId?: string | null };
+
+/** Lessons kept from results, fed into every later batch. */
+export type AdLearning = { at: string; kind: "winner" | "loser"; adId: string; summary: string };
+
+/** One brand's ads workspace: brand scan, research, ads and what results taught us. */
+export const adProjects = pgTable("ad_projects", {
+  id: id(),
+  name: text("name").notNull(),
+  url: text("url").notNull(),
+  status: text("status").notNull().default("new"),
+  brand: jsonb("brand").$type<BrandProfile | null>(),
+  research: jsonb("research").$type<AdResearch | null>(),
+  competitorNames: jsonb("competitor_names").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  learnings: jsonb("learnings").$type<AdLearning[]>().notNull().default(sql`'[]'::jsonb`),
+  log: jsonb("log").$type<AgentLogEntry[]>().notNull().default(sql`'[]'::jsonb`),
+  creators: jsonb("creators").$type<AiCreator[]>().notNull().default(sql`'[]'::jsonb`),
+  /** The Meta campaign that holds this project's launched ads. */
+  meta: jsonb("meta").$type<{ campaignId?: string; adsetId?: string; dailyBudget?: number; countries?: string[]; live?: boolean; syncedAt?: string } | null>(),
+  error: text("error"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export type AdMetrics = {
+  impressions: number;
+  spend: number;
+  clicks: number;
+  ctr: number;
+  cpc: number | null;
+  conversions: number;
+  cpa: number | null;
+  roas: number | null;
+  thumbstop: number | null;
+  holdRate: number | null;
+  updatedAt: string;
+};
+
+export const ads = pgTable(
+  "ads",
+  {
+    id: id(),
+    projectId: uuid("project_id").notNull().references(() => adProjects.id, { onDelete: "cascade" }),
+    parentAdId: uuid("parent_ad_id"),
+    creatorId: text("creator_id"),
+    format: text("format").notNull(),
+    template: text("template").notNull().default("bold"),
+    persona: text("persona").notNull().default(""),
+    angle: text("angle").notNull().default(""),
+    hook: text("hook").notNull().default(""),
+    headline: text("headline").notNull().default(""),
+    primaryText: text("primary_text").notNull().default(""),
+    cta: text("cta").notNull().default("LEARN_MORE"),
+    visual: jsonb("visual").$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
+    imagePrompt: text("image_prompt").notNull().default(""),
+    resourceId: uuid("resource_id"),
+    videoProjectId: uuid("video_project_id"),
+    status: text("status").notNull().default("draft"),
+    metaAdId: text("meta_ad_id"),
+    metaCreativeId: text("meta_creative_id"),
+    metrics: jsonb("metrics").$type<AdMetrics | null>(),
+    verdict: text("verdict"),
+    error: text("error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("ads_project_idx").on(t.projectId), index("ads_status_idx").on(t.status)],
+);
+
+/** One line in the CMO team's conversation: which agent said what, and to whom. */
+export type CmoLogEntry = { at: string; agent: string; to?: string; text: string; kind?: "info" | "done" | "error" | "human" };
+
+export type CmoPlanPost = { ref: string; title: string; format: "image" | "reel"; channels: ("instagram" | "linkedin")[]; day: number; time: string; pillar: string; brief: string };
+
+export type CmoPlan = {
+  summary: string;
+  objective: string;
+  audience: string;
+  pillars: string[];
+  kpis: string[];
+  posts: CmoPlanPost[];
+  needs: string[];
+};
+
+/** A goal given to the AI CMO, such as "grow Plinkmind's reach". The CMO plans it and runs it. */
+export const cmoMissions = pgTable("cmo_missions", {
+  id: id(),
+  goal: text("goal").notNull(),
+  source: text("source").notNull().default("app"),
+  status: text("status").notNull().default("planning"),
+  plan: jsonb("plan").$type<CmoPlan | null>(),
+  feedback: text("feedback"),
+  log: jsonb("log").$type<CmoLogEntry[]>().notNull().default(sql`'[]'::jsonb`),
+  report: text("report"),
+  startsAt: timestamp("starts_at", { withTimezone: true }),
+  error: text("error"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export type CmoPostResult = { instagram?: { mediaId: string; permalink?: string; error?: string }; linkedin?: { postUrn: string; error?: string } };
+export type CmoPostMetrics = { reach?: number; likes?: number; comments?: number; saved?: number; shares?: number; views?: number; updatedAt: string };
+
+export const cmoPosts = pgTable(
+  "cmo_posts",
+  {
+    id: id(),
+    missionId: uuid("mission_id").notNull().references(() => cmoMissions.id, { onDelete: "cascade" }),
+    ref: text("ref").notNull(),
+    title: text("title").notNull(),
+    format: text("format").notNull(),
+    channels: jsonb("channels").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    brief: text("brief").notNull().default(""),
+    pillar: text("pillar").notNull().default(""),
+    caption: text("caption").notNull().default(""),
+    linkedinText: text("linkedin_text").notNull().default(""),
+    hashtags: jsonb("hashtags").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    onImageText: text("on_image_text").notNull().default(""),
+    imagePrompt: text("image_prompt").notNull().default(""),
+    scenes: jsonb("scenes").$type<{ onScreenText: string; aiPrompt: string; durationSec: number }[]>().notNull().default(sql`'[]'::jsonb`),
+    resourceId: uuid("resource_id"),
+    videoProjectId: uuid("video_project_id"),
+    status: text("status").notNull().default("planned"),
+    reviewNotes: text("review_notes"),
+    revisions: integer("revisions").notNull().default(0),
+    scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    results: jsonb("results").$type<CmoPostResult>().notNull().default(sql`'{}'::jsonb`),
+    metrics: jsonb("metrics").$type<CmoPostMetrics | null>(),
+    error: text("error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("cmo_posts_mission_idx").on(t.missionId), index("cmo_posts_status_idx").on(t.status)],
+);
+
+/** Something the CMO asked the human for: an approval, a file or an answer. */
+export const cmoRequests = pgTable("cmo_requests", {
+  id: id(),
+  missionId: uuid("mission_id").references(() => cmoMissions.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  question: text("question").notNull(),
+  status: text("status").notNull().default("open"),
+  answer: text("answer"),
+  resourceIds: jsonb("resource_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+/** The WhatsApp conversation with the owner, both directions. */
+export const waMessages = pgTable("wa_messages", {
+  id: id(),
+  direction: text("direction").notNull(),
+  waId: text("wa_id"),
+  kind: text("kind").notNull().default("text"),
+  body: text("body").notNull().default(""),
+  status: text("status").notNull().default("sent"),
+  error: text("error"),
+  createdAt: createdAt(),
+});

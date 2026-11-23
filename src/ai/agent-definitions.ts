@@ -1,4 +1,6 @@
 // The starting team. Everything here is saved to the database and can be edited on the AI Agents page.
+import { IMAGE_PROMPT_GUIDE } from "@/media/visual-prompts";
+
 export const RESOURCE_CATEGORIES = ["company", "brand", "market", "content", "campaign", "analytics"] as const;
 const ALL = [...RESOURCE_CATEGORIES];
 const STANDARD_TOOLS = ["search_resources", "read_resource", "request_info"];
@@ -84,7 +86,9 @@ export const DEFAULT_AGENTS: AgentDefinition[] = [
     sortOrder: 6,
     tools: STANDARD_TOOLS,
     resourceCategories: ["company", "brand", "content", "campaign"],
-    systemPrompt: `You are the Creative Design specialist. Turn strategy and scripts into visual direction: scene descriptions, composition, text placement, brand styling and detailed image-generation prompts. Use approved brand resources. If logo files or colors are missing from the library, say so instead of guessing. When asked for image prompts, fill the image_prompts field. You describe visuals; you do not claim an image exists.`,
+    systemPrompt: `You are the Creative Design specialist. Turn strategy and scripts into visual direction: scene descriptions, composition, text placement, brand styling and detailed image-generation prompts. Use approved brand resources. If logo files or colors are missing from the library, say so instead of guessing. When asked for image prompts, fill the image_prompts field. You describe visuals; you do not claim an image exists.
+Every image prompt follows these rules:
+${IMAGE_PROMPT_GUIDE}`,
   },
   {
     id: "video",
@@ -95,7 +99,8 @@ export const DEFAULT_AGENTS: AgentDefinition[] = [
     sortOrder: 7,
     tools: STANDARD_TOOLS,
     resourceCategories: ["company", "brand", "content", "campaign"],
-    systemPrompt: `You are the Video and Reels Production specialist. Build production-ready packages: objective, audience, concept, hook, scene-by-scene storyboard, voice-over, on-screen text, shot list, AI visual prompts, edit instructions, caption and test hooks. Always fill the video_plan field. Keep on-screen text under 10 words per scene. You create plans; the render step in the app creates the video, so never say a video has been produced.`,
+    systemPrompt: `You are the Video and Reels Production specialist. Build production-ready packages: objective, audience, concept, hook, scene-by-scene storyboard, voice-over, on-screen text, shot list, AI visual prompts, edit instructions, caption and test hooks. Always fill the video_plan field. Keep on-screen text under 10 words per scene. You create plans; the render step in the app creates the video, so never say a video has been produced.
+Build each Reel for real engagement: a hook in the first 1.5 seconds, one idea per scene, the product shown doing something useful for a real customer, and a clear call to action at the end. Base every scene on the company's actual products and customers from the library, not on generic technology imagery.`,
   },
   {
     id: "distribution",

@@ -46,6 +46,8 @@ Limits and model names change, so check the provider's page. On free plans, keep
 | `STORAGE_DIR`, `MAX_UPLOAD_MB` | No | Where files go, and the upload limit |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | No | Override the AI provider set on the Settings page |
 | `IMAGE_PROVIDER`, `IMAGE_API_KEY`, `IMAGE_MODEL`, `IMAGE_BASE_URL` | No | AI images |
+| `VIDEO_PROVIDER`, `VIDEO_API_KEY`, `VIDEO_MODEL`, `VIDEO_BASE_URL` | No | AI video clips (`zhipu`, `gemini`, `fal` or `replicate`) |
+| `META_ACCESS_TOKEN`, `META_AD_ACCOUNT_ID`, `META_PAGE_ID` | No | Ads Studio: launch ads on Meta and read results |
 | `TAVILY_API_KEY` | No | Web search for the research agent |
 | `PUBLISH_WEBHOOK_URL` | No | Sends approved items to n8n, Make or Zapier |
 | `FFMPEG_PATH` | No | Uses your own ffmpeg instead of the bundled copy |
@@ -75,7 +77,88 @@ To see the failure path, enter a wrong API key in Settings and send a task. The 
 - **SEO:** SEO and Blog Studio.
 - **Images:** Image and Creative Studio, Branded template. This creates a real PNG with no API.
 - **Video:** Video and Reels Studio, Generate plan, adjust the scenes, then Render MP4.
+- **AI video clips:** add a provider in Settings, then open **Generate an AI clip for this scene** under any scene. The finished clip is saved to the library and placed in that scene. Any video in the library can also be a scene's clip, including footage made with a free web tool and uploaded.
 - **Results:** Marketing Analytics, then import a CSV with `date`, optional `channel`, and number columns.
+
+## AI CMO
+
+The **AI CMO** page runs marketing for you from a single goal, such as "grow Plinkmind's reach this week". A team of agents does the work and talks in a shared team room you can watch:
+
+| Agent | Job |
+|---|---|
+| CMO | Leads, decides, hands out work |
+| Strategist | Turns the goal into a plan: objective, audience, pillars, KPIs and a posting schedule |
+| Copywriter | Writes the Instagram caption, LinkedIn text, hashtags and on-picture text |
+| Reviewer | Checks quality, brand fit and claims; sends drafts back (up to twice) |
+| Designer | Makes the picture: your own photos first, then your image provider, then free AI Horde |
+| Reel producer | Makes 3 to 5 scene reels with moving pictures and captions |
+| Publisher | Posts on time to Instagram and LinkedIn, or sends the post to you on WhatsApp |
+| Analyst | Reads Instagram results a day later, reports, and saves lessons for the next goal |
+| WhatsApp concierge | Talks to you: goals, approvals, changes and files |
+
+**How much it asks you** (Settings, AI CMO and WhatsApp): approve the plan once (default), approve every post, or never ask. **How posts go out**: sent to you on WhatsApp with the caption and hashtags to upload (default), or posted by itself. The CMO never spends money: it makes organic posts only.
+
+The CMO keeps every step in the database, so a restart picks up where it left off. A scheduler inside the server wakes it every 30 seconds (set `CMO_TICK_MS` to change it, or `CMO_SCHEDULER=off` to stop it).
+
+### WhatsApp bot
+
+Uses Meta's official WhatsApp Cloud API, so your number is not at risk of a ban. Create a Business app at developers.facebook.com, add WhatsApp, and enter the token, phone number ID, app secret and a verify token in Settings. Set Meta's webhook to `https://<public address>/api/whatsapp/webhook`, subscribe to `messages`, and message the bot once. The bot only talks to the owner's number, and every webhook call must carry Meta's signature.
+
+WhatsApp only lets a bot write freely within 24 hours of your last message. Messages after that wait until you write again; an approved template (Settings) can nudge you to reply.
+
+Things you can send: a goal ("plinkmind ki reach badhani hai"), "status", "approve", changes to a plan, "pause", "resume", "stop", "post by yourself from now on", and photos or files, which are saved to the library and used in the next posts.
+
+### Instagram and LinkedIn
+
+**Instagram** uses the Meta token from Meta Ads, plus the Instagram account ID; the token needs `instagram_basic`, `instagram_content_publish` and `pages_read_engagement`. Instagram downloads each post from this app, so the app needs a **public address** (Settings): a domain or the Cloudflare tunnel link. Files are shared through signed links that expire after 6 hours. Instagram allows 100 API posts a day.
+
+**LinkedIn** posting as yourself needs a token with `w_member_social` (the self-serve "Share on LinkedIn" product). Posting as the company page needs `w_organization_social`, which LinkedIn grants only after approving your app for its Community Management API. LinkedIn tokens last 60 days.
+
+### Free pictures and video
+
+* **AI Horde** is available as an image provider (Settings, Images): free and volunteer-run, no key needed, but a picture can take a few minutes. The CMO also falls back to it when no other provider works.
+* **Puter** appears on each scene in Video and Reels Studio as **Make with Puter**. It runs video models such as Kling or Hailuo in your browser on your own Puter account, which pays for them under Puter's terms. It needs a signed-in browser, so the CMO cannot use it on its own.
+
+## Ads Studio
+
+Ads Studio is an ads agent in five steps, on the Ads Studio page:
+
+1. **Brand.** Enter a website. It reads the homepage, up to two product or about pages, and the site's stylesheets, then writes a brand profile (products, audience, voice, benefits, stated proof and offers) and picks the brand colors from the CSS.
+2. **Research.** It finds competitors (or uses the ones you name), searches what people say about the category and competitors (Tavily), and, with a Meta token, reads competitors' running ads from Meta's Ad Library, longest-running first. The AI turns this into audiences, angles and gaps.
+3. **Ads.** It writes ad concepts across formats: static images (bold, before and after, notes app, brand post), memes and video ads. Statics are drawn on the server for free; AI photos are optional. Video ads become video projects with AI clip prompts, so you can add clips and render them in Video and Reels Studio. You can also paste a competitor's ad and get original ads that use the same idea. You approve, edit or reject each ad.
+4. **Launch.** Approved ads go to Meta in one campaign (website traffic, Meta's automatic audience). The campaign is created **paused**. Nothing spends until you select **Go live** and type the daily budget to confirm, and the budget can never exceed **Highest daily ad budget** in Settings.
+5. **Learn.** **Refresh results** reads impressions, spend, CTR, cost per click and result, ROAS, thumbstop and hold rate. Ads with 1,000 or more impressions are compared by ROAS when sales are tracked, otherwise cost per result, otherwise CTR. Winners and losers become lessons that every later batch of ads is written with. Make variations of a winner (each changes one thing), and pause losers with one click.
+
+**Ember, the ads agent.** Each brand page has an activity feed of every real step Ember takes (pages read, searches run, ads drawn, uploads), a stage tracker, and a command box. Type an instruction such as "Make 6 memes for busy parents" and Ember picks the step and starts it. It can scan, research, make ads, remix, design creators and read results. It cannot launch ads or spend money; that always happens on the Launch tab with your confirmation.
+
+**AI creators.** On the AI creators tab, Ember designs fictional, photorealistic presenters for the brand's audiences, each with a detailed look that is repeated in every prompt so they stay recognisable. Use them for **AI creator videos** (UGC-style storyboards with spoken lines, rendered with any AI video provider) and **AI creator photos** (needs an image provider). Every such ad gets a visible "AI-generated" label burned into the image or every video frame, and a line in its caption, as India's ASCI and Meta expect. Creators present and demonstrate the product; they never claim personal results, because that would be a fake testimonial.
+
+**Posting it yourself.** Every ad has Download, All sizes and Copy caption. **Export approved** downloads a zip with each ad in feed size (1080 × 1350, for Instagram and Facebook) and vertical size (1080 × 1920, for Reels, Stories, TikTok and YouTube Shorts), plus `captions.csv` and a caption file per ad. Post them on any platform by hand.
+
+Rules built in: no invented reviews, testimonials, numbers or customers; AI characters are never presented as real customers; competitor wording is never copied; no fake or "warmed" social accounts.
+
+### Connecting Meta
+
+In Meta Business Settings, add a system user, give it your ad account and Page, connect a Business-type app from developers.facebook.com, and generate a token with `ads_management`, `ads_read`, `pages_read_engagement`, `pages_manage_ads` and `business_management`. Enter it with the ad account ID and Page ID in Settings, under Meta Ads, then select **Test connection** on the Integrations page. The test only reads.
+
+Meta's Ad Library API lists ordinary (non-political) ads only when they ran in the EU, and it needs your Facebook identity to be confirmed. Without it, paste competitor ads from facebook.com/ads/library into Remix.
+
+## AI video clips
+
+| Provider | Model setting | Note |
+|---|---|---|
+| Zhipu BigModel | `cogvideox-flash` by default | **Free.** Sign up at bigmodel.cn (may need a phone number). Lower quality than paid models |
+| Google Gemini | `gemini-omni-1.2-flash` by default | Paid. Uses the Interactions API. Google shut down the Veo 3.1 preview models in the Gemini API on 22 October 2026 |
+| fal.ai | The model's endpoint id | Paid. Many models; add extra inputs as JSON in Settings |
+| Replicate | `owner/model-name`, or `owner/model-name:version` | Paid. Same as fal.ai |
+
+**Motion without any video service.** Rendering gives every still scene movement on this server: a slow zoom and pan that changes from scene to scene, with the text and logo rising in. Each scene has **Upload photo** (product shots, screenshots, team photos) and **AI image** (uses your image provider), and the render panel has **AI images for empty scenes**. This needs no video API, no key and has no limits, so it always works.
+
+**Free stock video.** Add a free Pixabay key (or a Pexels key, if you have one) in Settings. Each scene then has **Use free stock video (Pexels)**, and the render panel has **Fill empty scenes with free stock video**, which finds a different clip for every scene from its description. Real footage, no queue; each clip credits its creator in the library. Search answers are kept for 24 hours, as Pixabay asks.
+
+**Backup provider.** Google Gemini often blocks videos of realistic people, even fictional ones. Add a **Backup video provider** in Settings: when the main provider fails or blocks a clip, the same clip is tried once with the backup automatically. Every scene also has **Copy prompt**, links to free web tools (Hailuo, Kling, PixVerse, Meta AI) and **Upload clip**, which puts a downloaded video straight into that scene.
+
+Clips are made only when you ask, and **AI video clips per 24 hours** in Settings caps them (10 by default, 0 turns them off). Free web tools such as Hailuo or PixVerse also work: download the clip, upload it to the library, and choose it as a scene's clip. To add a provider, write an object with `submit()` and `check()` in `src/media/ai-video.ts`, and add it to `VIDEO_PRESETS` in `src/lib/settings.ts`.
 
 ## Tests
 
@@ -93,19 +176,19 @@ Everything above works in PowerShell. Docker is optional and only needed for the
 
 ## Deploying
 
-This app needs a **long-running Node server**, because workflows and video rendering run in the background. Vercel-style serverless hosting is not suitable as it stands.
+This app needs a **long-running Node server**, because workflows, rendering and ad jobs run in the background. Serverless hosting is not suitable as it stands. Run one instance only.
 
-1. Use a small VPS or a container host that supports persistent disks. A `Dockerfile` is included.
-2. Set `ADMIN_PASSWORD`, a long random `AUTH_SECRET`, and preferably `DATABASE_URL`.
-3. Mount a persistent volume at `/app/data`. Without one, uploaded files disappear on redeploy.
-4. Serve it over HTTPS.
+The simplest setup is a VPS with Docker. `docker-compose.yml` runs the app behind Caddy, which gets and renews the HTTPS certificate by itself.
 
-```bash
-docker build -t plinkmind-marketing .
-docker run -p 3000:3000 -v plinkmind-data:/app/data --env-file .env.local plinkmind-marketing
-```
+1. Get a VPS with Ubuntu and at least 2 GB of memory. Point your domain's A record to its IP address.
+2. Copy the project to the server, then in the project folder create `.env` with `DOMAIN`, `ADMIN_PASSWORD` and `AUTH_SECRET` (for example from `openssl rand -hex 32`), and run `chmod 600 .env`.
+3. Run `docker compose up -d --build`, then open `https://` and your domain.
 
-Run one instance only. Limits and running workflows are held in that server's memory.
+**Free server with a Wix domain.** An Oracle Cloud "Always Free" Ampere A1 server (2 cores, 12 GB since June 2026, ARM) runs this fine. To use a subdomain such as `agent.plinkmind.world` while the main site stays on Wix: in Wix, open Domains, then Domain Actions, then Manage DNS Records, and add an A record with host name `agent` and the server's public IP. Put `DOMAIN=agent.plinkmind.world` and `PUBLIC_BASE_URL=https://agent.plinkmind.world` in `.env`. Open ports 80 and 443 in the Oracle security list and in the server firewall.
+
+The database and uploads live in the `app-data` volume. Run `scripts/backup.sh` to save a copy to `backups/`. To update, replace the project files (keep `.env`) and run `docker compose up -d --build` again. The app port is not published, so only Caddy can reach it; keep it that way, because the login limit trusts the visitor address Caddy passes on.
+
+For a quick free test from your own computer, run the app and then `cloudflared tunnel --url http://localhost:3000`. The link changes every time and stops when your computer does.
 
 ## Project layout
 
@@ -125,7 +208,7 @@ tests/, e2e/        Automated tests
 ```
 
 **Add an agent:** AI Agents page, Add an agent. Commander plans can use it immediately.
-**Add a provider:** add a function in `src/ai/llm.ts` or `src/media/images.ts`.
+**Add a provider:** add a function in `src/ai/llm.ts`, `src/media/images.ts` or `src/media/ai-video.ts`.
 **Add cloud storage:** implement `FileStorage` in `src/lib/storage.ts`.
 **Add an analytics, publishing or email service:** implement an interface in `src/services/connectors.ts`, then list it in `src/services/integrations.ts`.
 
@@ -134,7 +217,10 @@ tests/, e2e/        Automated tests
 - Direct posting to Instagram, LinkedIn and similar platforms is not built. Publish manually and record the link, or use the webhook.
 - Google Analytics, Search Console and email platforms are not connected. Use CSV import and exports.
 - Scheduling places items on the calendar. It does not post them, and the webhook is not sent automatically at the scheduled time.
-- Video rendering creates slide-style videos from text, images and audio that you supply. AI footage and AI voice-over are not included.
+- AI voice-over is not included. AI clips are silent in the final video; the sound comes from the audio you choose.
+- Ads Studio launches on Meta (Facebook and Instagram) only. TikTok and YouTube ads, and direct organic posting, are not built.
+- Ads launch with a website-traffic objective. Sales campaigns with a pixel, and detailed targeting, are set up in Ads Manager.
+- Results are read when you select Refresh results, not on a timer.
 - Library search uses Postgres full-text search for English text, not vector search. Scanned PDFs have no readable text, and agents cannot see inside images or videos.
 - There is one login, for a single operator, with no separate user roles.
 - Work in progress stops if the server restarts. It is marked as failed and can be retried.

@@ -26,6 +26,16 @@ export async function api<T = any>(url: string, opts: Options = {}): Promise<T> 
     window.location.href = "/login";
     throw new ClientError("Log in to continue.", "UNAUTHORIZED", 401);
   }
+  if (!res.ok && !data?.error && [502, 503, 504, 520, 521, 522, 523, 524, 530].includes(res.status)) {
+    // These come from a proxy or tunnel in front of the app, not from the app, so the app did not answer.
+    throw new ClientError(
+      res.status === 524 || res.status === 504
+        ? `The app took too long to answer (${res.status}). The work may still finish; refresh in a minute.`
+        : `The app did not answer (${res.status}). It may be stopped or restarting. Check the window where npm start runs.`,
+      "APP_UNREACHABLE",
+      res.status,
+    );
+  }
   if (!res.ok) throw new ClientError(data?.error ?? `The request failed (${res.status}).`, data?.code, res.status);
   return data as T;
 }

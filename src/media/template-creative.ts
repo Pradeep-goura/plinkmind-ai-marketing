@@ -49,7 +49,23 @@ export type CreativeInput = {
   inkColor?: string;
   background?: Buffer | null;
   showLogo?: boolean;
+  /** A see-through layer with only the text and logo, to lay over moving footage. */
+  overlayOnly?: boolean;
+  /** A small label in the top right corner, such as "AI-generated". */
+  badge?: string;
 };
+
+/** Draws a rounded label in the top right corner, sized to the frame. */
+export function badgeSvg(width: number, height: number, text: string) {
+  const size = Math.round(Math.min(width, height) * 0.03);
+  const padX = Math.round(size * 0.8);
+  const w = Math.round(text.length * size * 0.6 + padX * 2);
+  const h = Math.round(size * 1.9);
+  const x = width - w - Math.round(width * 0.04);
+  const y = Math.round(height * 0.03);
+  const safe = text.replace(/[<>&'"]/g, "");
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="#000000" fill-opacity="0.62" stroke="#FFFFFF" stroke-opacity="0.5"/><text x="${x + w / 2}" y="${y + h * 0.66}" font-family="Inter, Helvetica, Arial, DejaVu Sans, sans-serif" font-size="${size}" font-weight="700" fill="#FFFFFF" text-anchor="middle">${safe}</text>`;
+}
 
 /** Returns the white logo as a PNG at the requested height, or null if the file is missing. */
 async function logoLayer(height: number) {
@@ -94,7 +110,12 @@ export async function renderCreative(input: CreativeInput): Promise<Buffer> {
     : "";
 
   // A photo gets a dark gradient so the text stays readable. Without one, two offset planes add depth.
-  const backdrop = input.background
+  const hasText = Boolean(input.heading.trim() || input.body?.trim() || input.footer);
+  const backdrop = input.overlayOnly
+    ? hasText
+      ? `<defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0.45" stop-color="${ink}" stop-opacity="0"/><stop offset="0.85" stop-color="${ink}" stop-opacity="0.8"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#fade)"/>`
+      : ""
+    : input.background
     ? `<defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0.2" stop-color="${ink}" stop-opacity="0.05"/><stop offset="0.75" stop-color="${ink}" stop-opacity="0.9"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#fade)"/>`
     : `<rect width="${width}" height="${height}" fill="${ink}"/>
        <polygon points="${width * 0.42},0 ${width},0 ${width},${height * 0.62}" fill="${primary}"/>
@@ -104,9 +125,13 @@ export async function renderCreative(input: CreativeInput): Promise<Buffer> {
   const logo = input.showLogo ? await logoLayer(logoHeight) : null;
   const logoLayers = logo ? [{ input: logo, left: margin, top: Math.round(margin * 0.8) }] : [];
   // The logo sits at the top, so a photo also needs a dark band there to keep it visible.
-  const topShade = input.background && logo ? `<defs><linearGradient id="top" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ink}" stop-opacity="0.75"/><stop offset="1" stop-color="${ink}" stop-opacity="0"/></linearGradient></defs><rect width="${width}" height="${margin * 3}" fill="url(#top)"/>` : "";
+  const topShade = (input.background || input.overlayOnly) && logo ? `<defs><linearGradient id="top" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ink}" stop-opacity="0.75"/><stop offset="1" stop-color="${ink}" stop-opacity="0"/></linearGradient></defs><rect width="${width}" height="${margin * 3}" fill="url(#top)"/>` : "";
 
-  const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${backdrop}${topShade}${headingSvg}${bodySvg}${footerSvg}</svg>`);
+  const svg = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">${backdrop}${topShade}${headingSvg}${bodySvg}${footerSvg}${input.badge ? badgeSvg(width, height, input.badge) : ""}</svg>`);
+  if (input.overlayOnly) {
+    const clear = { create: { width, height, channels: 4 as const, background: { r: 0, g: 0, b: 0, alpha: 0 } } };
+    return sharp(clear).composite([{ input: svg }, ...logoLayers]).png().toBuffer();
+  }
   if (input.background) {
     return sharp(input.background).resize(width, height, { fit: "cover" }).composite([{ input: svg }, ...logoLayers]).png().toBuffer();
   }

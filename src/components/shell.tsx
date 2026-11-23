@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { BarChart3, Bot, CalendarDays, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Network, PenLine, Plug, Search, Settings, Target, X } from "lucide-react";
+import { BarChart3, Bot, CalendarDays, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Network, PenLine, Plug, Search, Settings, Target, X, Rocket, Crown } from "lucide-react";
 import { api } from "@/lib/client";
 
 const GROUPS = [
   { label: "Command", items: [
+    { href: "/cmo", label: "AI CMO", icon: Crown },
     { href: "/", label: "Dashboard", icon: LayoutDashboard },
     { href: "/commander", label: "Marketing Commander", icon: Megaphone },
     { href: "/agents", label: "AI Agents", icon: Bot },
@@ -19,6 +20,7 @@ const GROUPS = [
     { href: "/seo", label: "SEO and Blog Studio", icon: Search },
     { href: "/images", label: "Image and Creative Studio", icon: ImageIcon },
     { href: "/video", label: "Video and Reels Studio", icon: Clapperboard },
+    { href: "/ads", label: "Ads Studio", icon: Rocket },
   ]},
   { label: "Plan", items: [
     { href: "/campaigns", label: "Campaign Manager", icon: Target },
@@ -50,14 +52,14 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
     <nav aria-label="Main" className="space-y-4 mt-5">
       {GROUPS.map((group) => (
         <div key={group.label}>
-          <p className="px-3 text-xs font-semibold text-[#8f8dc4] mb-1">{group.label}</p>
+          <p className="px-3 text-xs font-semibold text-ink-3 uppercase tracking-[0.12em] text-[11px] mb-1">{group.label}</p>
           <ul>
             {group.items.map((item) => {
               const active = item.href === "/" ? path === "/" : path.startsWith(item.href);
               const Icon = item.icon;
               return (
                 <li key={item.href}>
-                  <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className={`flex items-center gap-2.5 rounded-lg px-3 py-[7px] text-[14px] leading-tight transition-colors ${active ? "bg-ultra text-white font-semibold" : "text-rail-text hover:bg-white/10 hover:text-white"}`}>
+                  <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className={`flex items-center gap-2.5 rounded-lg px-3 py-[7px] text-[14px] leading-tight transition-colors ${active ? "bg-ultra-soft text-white font-semibold shadow-[inset_3px_0_0_var(--ultra)]" : "text-rail-text hover:bg-white/5 hover:text-white"}`}>
                     <Icon size={16} className="shrink-0" aria-hidden />
                     {item.label}
                   </Link>
@@ -89,7 +91,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="min-h-dvh lg:pl-[248px]">
-      <aside className="rail hidden lg:flex fixed inset-y-0 left-0 w-[248px] bg-rail flex-col p-3 overflow-y-auto">
+      <aside className="rail hidden lg:flex fixed inset-y-0 left-0 w-[248px] bg-rail border-r border-line flex-col p-3 overflow-y-auto">
         <Brand />
         <Nav />
         <div className="mt-auto pt-4"><LogoutButton /></div>

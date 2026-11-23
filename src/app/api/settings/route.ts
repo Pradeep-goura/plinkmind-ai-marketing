@@ -11,7 +11,16 @@ import {
   getSecret,
   getSetting,
   getTavilyKey,
+  getMetaConfig,
+  getCmoConfig,
+  getWhatsAppConfig,
+  getLinkedInConfig,
+  getPublicBaseUrl,
+  getPexelsKey,
+  getPixabayKey,
+  getVideoConfig,
   LLM_PRESETS,
+  VIDEO_PRESETS,
   saveSecret,
   setSetting,
 } from "@/lib/settings";
@@ -19,9 +28,10 @@ import { getImageConfig, getLlmConfig } from "@/lib/settings";
 
 export const GET = route(async () => {
   const db = await getDb();
-  const [llm, image, limits, brand, savedLlm, savedImage, tavily, webhook, llmSecret, imageSecret] = await Promise.all([
+  const [llm, image, video, limits, brand, savedLlm, savedImage, tavily, webhook, llmSecret, imageSecret, videoSecret] = await Promise.all([
     getLlmConfig(),
     getImageConfig(),
+    getVideoConfig(),
     getLimits(),
     getSetting<{ primary?: string; ink?: string }>("brand", {}),
     getSetting<Record<string, unknown>>("llm", {}),
@@ -30,7 +40,9 @@ export const GET = route(async () => {
     getPublishWebhook(),
     getSecret("llm.apiKey"),
     getSecret("image.apiKey"),
+    getSecret("video.apiKey"),
   ]);
+  const [meta, metaSecret] = await Promise.all([getMetaConfig(), getSecret("meta.accessToken")]);
   const since = new Date(Date.now() - 7 * 86400000);
   const usage = await db
     .select({ day: sql<string>`to_char(${schema.usageLog.createdAt}, 'YYYY-MM-DD')`, purpose: schema.usageLog.purpose, tokens: sql<number>`sum(${schema.usageLog.inputTokens} + ${schema.usageLog.outputTokens})::int`, calls: sql<number>`count(*)::int` })
@@ -43,7 +55,27 @@ export const GET = route(async () => {
   return {
     llm: { saved: savedLlm, effective: { provider: llm.provider, model: llm.model, baseUrl: llm.baseUrl, useTools: llm.useTools, fromEnv: llm.fromEnv, problem: llm.problem }, hasKey: Boolean(llm.apiKey), keySavedHere: Boolean(llmSecret) },
     image: { saved: savedImage, effective: { provider: image.provider, model: image.model, baseUrl: image.baseUrl, problem: image.problem }, hasKey: Boolean(image.apiKey), keySavedHere: Boolean(imageSecret) },
+    video: { effective: { provider: video.provider, model: video.model, baseUrl: video.baseUrl, extraInput: video.extraInput, problem: video.problem }, hasKey: Boolean(video.apiKey), keySavedHere: Boolean(videoSecret), fromEnv: Boolean(process.env.VIDEO_PROVIDER?.trim()) },
+    videoBackup: await (async () => {
+      const b = await getVideoConfig("backup");
+      const secret = await getSecret("video.backupKey");
+      return { effective: { provider: b.provider, model: b.model, baseUrl: b.baseUrl, extraInput: b.extraInput, problem: b.problem }, hasKey: Boolean(b.apiKey), keySavedHere: Boolean(secret), fromEnv: Boolean(process.env.VIDEO_BACKUP_PROVIDER?.trim()) };
+    })(),
+    videoPresets: VIDEO_PRESETS,
+    meta: { apiVersion: meta.apiVersion, adAccountId: meta.adAccountId, pageId: meta.pageId, instagramUserId: meta.instagramUserId, adLibraryCountries: meta.adLibraryCountries, problem: meta.problem, hasToken: Boolean(meta.accessToken), tokenSavedHere: Boolean(metaSecret) },
     hasTavilyKey: Boolean(tavily),
+    hasPexelsKey: Boolean(await getPexelsKey()),
+    hasPixabayKey: Boolean(await getPixabayKey()),
+    cmo: { ...(await getCmoConfig()), freeImages: (await getSetting<{ freeImages?: boolean }>("cmo", {})).freeImages !== false },
+    publicUrl: await getPublicBaseUrl(),
+    whatsapp: await (async () => {
+      const w = await getWhatsAppConfig();
+      return { phoneNumberId: w.phoneNumberId, ownerPhone: w.ownerPhone, apiVersion: w.apiVersion, templateName: w.templateName, templateLang: w.templateLang, hasToken: Boolean(w.token), hasAppSecret: Boolean(w.appSecret), hasVerifyToken: Boolean(w.verifyToken), problem: w.problem };
+    })(),
+    linkedin: await (async () => {
+      const l = await getLinkedInConfig();
+      return { author: l.author, version: l.version, hasToken: Boolean(l.token), problem: l.problem };
+    })(),
     hasWebhook: Boolean(webhook),
     limits,
     defaultLimits: DEFAULT_LIMITS,
@@ -60,8 +92,92 @@ const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Use a color such as #3A2BE0."
 
 const inputSchema = z.object({
   llm: z.object({ provider: z.enum(Object.keys(LLM_PRESETS) as [string, ...string[]]), model: z.string().trim().max(200), baseUrl: z.string().trim().max(500), useTools: z.boolean(), apiKey: optionalSecret, clearKey: z.boolean().optional() }).optional(),
-  image: z.object({ provider: z.enum(["", "openai-compatible", "huggingface"]), model: z.string().trim().max(200), baseUrl: z.string().trim().max(500), apiKey: optionalSecret, clearKey: z.boolean().optional() }).optional(),
+  image: z.object({ provider: z.enum(["", "openai-compatible", "huggingface", "aihorde"]), model: z.string().trim().max(200), baseUrl: z.string().trim().max(500), apiKey: optionalSecret, clearKey: z.boolean().optional() }).optional(),
+  video: z
+    .object({
+      provider: z.enum(["", ...Object.keys(VIDEO_PRESETS)] as [string, ...string[]]),
+      model: z.string().trim().max(200),
+      baseUrl: z.string().trim().max(500).refine((v) => !v || /^https?:\/\//.test(v), "Enter a full address starting with https://"),
+      extraInput: z.string().trim().max(4000).transform((v, ctx) => {
+        if (!v) return {};
+        try {
+          const parsed = JSON.parse(v);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+        } catch {
+          /* reported below */
+        }
+        ctx.addIssue({ code: "custom", message: 'Extra model inputs must be a JSON object, such as {"duration": "5"}.' });
+        return z.NEVER;
+      }),
+      apiKey: optionalSecret,
+      clearKey: z.boolean().optional(),
+    })
+    .optional(),
+  videoBackup: z
+    .object({
+      provider: z.enum(["", ...Object.keys(VIDEO_PRESETS)] as [string, ...string[]]),
+      model: z.string().trim().max(200),
+      baseUrl: z.string().trim().max(500).refine((v) => !v || /^https?:\/\//.test(v), "Enter a full address starting with https://"),
+      extraInput: z.string().trim().max(4000).transform((v, ctx) => {
+        if (!v) return {};
+        try {
+          const parsed = JSON.parse(v);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
+        } catch {
+          /* reported below */
+        }
+        ctx.addIssue({ code: "custom", message: 'Extra model inputs must be a JSON object, such as {"duration": "5"}.' });
+        return z.NEVER;
+      }),
+      apiKey: optionalSecret,
+      clearKey: z.boolean().optional(),
+    })
+    .optional(),
+  meta: z
+    .object({
+      apiVersion: z.string().trim().regex(/^v\d{2}\.\d$/, "Enter a version such as v26.0").or(z.literal("")),
+      adAccountId: z.string().trim().regex(/^(act_)?\d{5,25}$/, "The ad account ID is a number, such as act_1234567890").or(z.literal("")),
+      pageId: z.string().trim().regex(/^\d{5,25}$/, "The Page ID is a number").or(z.literal("")),
+      instagramUserId: z.string().trim().regex(/^\d{5,25}$/, "The Instagram account ID is a number").or(z.literal("")),
+      adLibraryCountries: z.string().trim().max(100).transform((v) => v.split(/[\s,]+/).map((c) => c.toUpperCase()).filter((c) => /^[A-Z]{2}$/.test(c))),
+      accessToken: optionalSecret,
+      clearToken: z.boolean().optional(),
+    })
+    .optional(),
   tavilyKey: optionalSecret,
+  pexelsKey: optionalSecret,
+  pixabayKey: optionalSecret,
+  cmo: z
+    .object({
+      autonomy: z.enum(["approve_each", "approve_plan", "full"]),
+      publishMode: z.enum(["auto", "whatsapp"]),
+      channels: z.array(z.enum(["instagram", "linkedin"])).min(1, "Choose at least one channel."),
+      utcOffsetMinutes: z.coerce.number().int().min(-720).max(840),
+      maxPostsPerMission: z.coerce.number().int().min(1).max(14),
+      enabled: z.boolean(),
+      freeImages: z.boolean(),
+      autoFootage: z.boolean().default(true),
+    })
+    .optional(),
+  publicUrl: z.string().trim().max(300).refine((v) => !v || /^https:\/\/[^\s/]+/.test(v), "Enter the full public address, starting with https://").optional(),
+  whatsapp: z
+    .object({
+      phoneNumberId: z.string().trim().regex(/^\d{5,25}$/, "The phone number ID is a number from the WhatsApp dashboard").or(z.literal("")),
+      ownerPhone: z.string().trim().max(20).transform((v) => v.replace(/\D/g, "")).refine((v) => !v || v.length >= 8, "Enter your number with the country code, such as 919876543210"),
+      templateName: z.string().trim().max(100).regex(/^[a-z0-9_]*$/, "Template names use lowercase letters, numbers and _").or(z.literal("")),
+      templateLang: z.string().trim().max(10),
+      token: optionalSecret,
+      appSecret: optionalSecret,
+      verifyToken: optionalSecret,
+    })
+    .optional(),
+  linkedin: z
+    .object({
+      author: z.string().trim().regex(/^urn:li:(person|organization):[A-Za-z0-9_-]+$/, "Use urn:li:organization:<id> or urn:li:person:<id>").or(z.literal("")),
+      version: z.string().trim().regex(/^\d{6}$/, "Use a version such as 202610").or(z.literal("")),
+      token: optionalSecret,
+    })
+    .optional(),
   webhookUrl: z.string().trim().url("Enter a full webhook link.").optional().or(z.literal("")),
   limits: z
     .object({
@@ -74,6 +190,8 @@ const inputSchema = z.object({
       maxConcurrentTasks: z.coerce.number().int().min(1).max(5),
       maxInfoRequests: z.coerce.number().int().min(0).max(10),
       maxOutputTokens: z.coerce.number().int().min(1000).max(64000),
+      maxAiClipsPerDay: z.coerce.number().int().min(0).max(200),
+      maxDailyAdBudget: z.coerce.number().min(0).max(10000000),
       automaticReview: z.boolean(),
     })
     .optional(),
@@ -82,7 +200,7 @@ const inputSchema = z.object({
 
 export const PUT = route(async (req) => {
   const input = await parseBody(req, inputSchema);
-  const needsEncryption = input.llm?.apiKey || input.image?.apiKey || input.tavilyKey || input.webhookUrl;
+  const needsEncryption = input.llm?.apiKey || input.image?.apiKey || input.video?.apiKey || input.videoBackup?.apiKey || input.meta?.accessToken || input.tavilyKey || input.pexelsKey || input.pixabayKey || input.whatsapp?.token || input.whatsapp?.appSecret || input.whatsapp?.verifyToken || input.linkedin?.token || input.webhookUrl;
   if (needsEncryption && !getAuthSecret()) throw new ApiError(400, "AUTH_SECRET is missing, so keys cannot be stored safely. Run npm run setup.", "NO_ENCRYPTION");
   const changed: string[] = [];
   if (input.llm) {
@@ -99,6 +217,57 @@ export const PUT = route(async (req) => {
     if (apiKey) await saveSecret("image.apiKey", apiKey);
     if (clearKey) await saveSecret("image.apiKey", null);
     changed.push("image provider");
+  }
+  if (input.video) {
+    const { apiKey, clearKey, ...rest } = input.video;
+    await setSetting("video", rest.provider ? rest : {});
+    if (apiKey) await saveSecret("video.apiKey", apiKey);
+    if (clearKey) await saveSecret("video.apiKey", null);
+    changed.push("video provider");
+  }
+  if (input.videoBackup) {
+    const { apiKey, clearKey, ...rest } = input.videoBackup;
+    await setSetting("videoBackup", rest.provider ? rest : {});
+    if (apiKey) await saveSecret("video.backupKey", apiKey);
+    if (clearKey) await saveSecret("video.backupKey", null);
+    changed.push("backup video provider");
+  }
+  if (input.meta) {
+    const { accessToken, clearToken, ...rest } = input.meta;
+    await setSetting("meta", rest);
+    if (accessToken) await saveSecret("meta.accessToken", accessToken);
+    if (clearToken) await saveSecret("meta.accessToken", null);
+    changed.push("Meta Ads");
+  }
+  if (input.cmo) {
+    await setSetting("cmo", input.cmo);
+    changed.push("AI CMO");
+  }
+  if (input.publicUrl !== undefined) {
+    await setSetting("publicUrl", { url: input.publicUrl.replace(/\/+$/, "") });
+    changed.push("public address");
+  }
+  if (input.whatsapp) {
+    const { token, appSecret, verifyToken, ...rest } = input.whatsapp;
+    await setSetting("whatsapp", rest);
+    if (token) await saveSecret("whatsapp.token", token);
+    if (appSecret) await saveSecret("whatsapp.appSecret", appSecret);
+    if (verifyToken) await saveSecret("whatsapp.verifyToken", verifyToken);
+    changed.push("WhatsApp");
+  }
+  if (input.linkedin) {
+    const { token, ...rest } = input.linkedin;
+    await setSetting("linkedin", { author: rest.author, ...(rest.version ? { version: rest.version } : {}) });
+    if (token) await saveSecret("linkedin.token", token);
+    changed.push("LinkedIn");
+  }
+  if (input.pixabayKey !== undefined) {
+    await saveSecret("stock.pixabayKey", input.pixabayKey || null);
+    changed.push("Pixabay key");
+  }
+  if (input.pexelsKey !== undefined) {
+    await saveSecret("stock.pexelsKey", input.pexelsKey || null);
+    changed.push("Pexels key");
   }
   if (input.tavilyKey !== undefined) {
     await saveSecret("search.tavilyKey", input.tavilyKey || null);

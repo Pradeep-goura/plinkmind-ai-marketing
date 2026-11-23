@@ -1,0 +1,34 @@
+# Runs the app behind Caddy, which gets and renews the HTTPS certificate by itself.
+# Settings come from the .env file next to this one. DOMAIN must point to this server.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - app-data:/app/data
+    # Not published to the internet. Only Caddy can reach it, so login limits see real visitor addresses.
+    expose:
+      - "3000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in the .env file}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+
+volumes:
+  # The database and uploaded files. Back this up.
+  app-data:
+  caddy-data:
+  caddy-config:

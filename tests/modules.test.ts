@@ -304,8 +304,11 @@ describe("settings and integrations", () => {
   it("reports honest integration statuses", async () => {
     const list = await listIntegrations();
     expect(list.find((i) => i.id === "video-local")!.status).toBe("connected");
-    expect(list.find((i) => i.id === "instagram")!.status).toBe("not_built");
+    // Instagram publishing is built now, and stays unset until a Meta token and account are added.
+    expect(list.filter((i) => i.id === "instagram")).toHaveLength(1);
+    expect(list.find((i) => i.id === "instagram")!.status).toBe("not_configured");
+    expect(list.find((i) => i.id === "ga4")!.status).toBe("not_built");
     expect(list.find((i) => i.id === "image")!.status).toBe("not_configured");
-    expect(list.every((i) => i.id !== "instagram" || !i.testable)).toBe(true);
+    expect(new Set(list.map((i) => i.id)).size).toBe(list.length);
   });
 });

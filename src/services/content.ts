@@ -125,11 +125,20 @@ export async function saveWorkflowDeliverables(wf: WorkflowRow, tasks: TaskRow[]
         taskId: task.id,
         generationPrompt: prompt,
       });
+      let projectId: string;
       if (videoProjectId) {
         await db.update(schema.videoProjects).set({ plan, status: "planned", contentId: content.id, updatedAt: new Date() }).where(eq(schema.videoProjects.id, videoProjectId));
+        projectId = videoProjectId;
         videoProjectId = undefined;
       } else {
-        await db.insert(schema.videoProjects).values({ title: wf.title, brief: wf.objective, plan, status: "planned", contentId: content.id, workflowId: wf.id, campaignId: wf.campaignId });
+        const [row] = await db.insert(schema.videoProjects).values({ title: wf.title, brief: wf.objective, plan, status: "planned", contentId: content.id, workflowId: wf.id, campaignId: wf.campaignId }).returning();
+        projectId = row.id;
+      }
+      // The storyboard gets its footage straight away, in the background, when Settings allow.
+      const { getCmoConfig } = await import("@/lib/settings");
+      if ((await getCmoConfig()).autoFootage) {
+        const { startFootage } = await import("@/media/auto-footage");
+        void startFootage(projectId);
       }
       if (spec || tasks.length === 1) continue;
     }
