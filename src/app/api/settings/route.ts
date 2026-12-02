@@ -15,6 +15,8 @@ import {
   getCmoConfig,
   getWhatsAppConfig,
   getLinkedInConfig,
+  getDevtoConfig,
+  getBlogConfig,
   getPublicBaseUrl,
   getPexelsKey,
   getPixabayKey,
@@ -75,6 +77,15 @@ export const GET = route(async () => {
     linkedin: await (async () => {
       const l = await getLinkedInConfig();
       return { author: l.author, version: l.version, hasToken: Boolean(l.token), problem: l.problem };
+    })(),
+    devto: await (async () => {
+      const d = await getDevtoConfig();
+      return { publish: d.publish, hasKey: Boolean(d.apiKey), problem: d.problem };
+    })(),
+    blog: await (async () => {
+      const b = await getBlogConfig();
+      const saved = await getSetting<{ siteUrl?: string; folder?: string; branch?: string }>("blog", {});
+      return { repo: b.repo, branch: saved.branch ?? "", folder: saved.folder ?? "", siteUrl: saved.siteUrl ?? "", effectiveSiteUrl: b.siteUrl, hasToken: Boolean(b.token), problem: b.problem };
     })(),
     hasWebhook: Boolean(webhook),
     limits,
@@ -151,7 +162,7 @@ const inputSchema = z.object({
     .object({
       autonomy: z.enum(["approve_each", "approve_plan", "full"]),
       publishMode: z.enum(["auto", "whatsapp"]),
-      channels: z.array(z.enum(["instagram", "linkedin"])).min(1, "Choose at least one channel."),
+      channels: z.array(z.enum(["instagram", "linkedin", "devto", "blog"])).min(1, "Choose at least one channel."),
       utcOffsetMinutes: z.coerce.number().int().min(-720).max(840),
       maxPostsPerMission: z.coerce.number().int().min(1).max(14),
       enabled: z.boolean(),
@@ -178,6 +189,16 @@ const inputSchema = z.object({
       token: optionalSecret,
     })
     .optional(),
+  devto: z.object({ publish: z.boolean(), apiKey: optionalSecret }).optional(),
+  blog: z
+    .object({
+      repo: z.string().trim().max(200).transform((v) => v.replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "")).refine((v) => !v || /^[\w.-]+\/[\w.-]+$/.test(v), "Enter the repository as owner/name"),
+      branch: z.string().trim().max(100),
+      folder: z.string().trim().max(100),
+      siteUrl: z.string().trim().max(300).refine((v) => !v || /^https:\/\//.test(v), "The blog address starts with https://"),
+      token: optionalSecret,
+    })
+    .optional(),
   webhookUrl: z.string().trim().url("Enter a full webhook link.").optional().or(z.literal("")),
   limits: z
     .object({
@@ -200,7 +221,7 @@ const inputSchema = z.object({
 
 export const PUT = route(async (req) => {
   const input = await parseBody(req, inputSchema);
-  const needsEncryption = input.llm?.apiKey || input.image?.apiKey || input.video?.apiKey || input.videoBackup?.apiKey || input.meta?.accessToken || input.tavilyKey || input.pexelsKey || input.pixabayKey || input.whatsapp?.token || input.whatsapp?.appSecret || input.whatsapp?.verifyToken || input.linkedin?.token || input.webhookUrl;
+  const needsEncryption = input.llm?.apiKey || input.image?.apiKey || input.video?.apiKey || input.videoBackup?.apiKey || input.meta?.accessToken || input.tavilyKey || input.pexelsKey || input.pixabayKey || input.whatsapp?.token || input.whatsapp?.appSecret || input.whatsapp?.verifyToken || input.linkedin?.token || input.devto?.apiKey || input.blog?.token || input.webhookUrl;
   if (needsEncryption && !getAuthSecret()) throw new ApiError(400, "AUTH_SECRET is missing, so keys cannot be stored safely. Run npm run setup.", "NO_ENCRYPTION");
   const changed: string[] = [];
   if (input.llm) {
@@ -260,6 +281,17 @@ export const PUT = route(async (req) => {
     await setSetting("linkedin", { author: rest.author, ...(rest.version ? { version: rest.version } : {}) });
     if (token) await saveSecret("linkedin.token", token);
     changed.push("LinkedIn");
+  }
+  if (input.devto) {
+    await setSetting("devto", { publish: input.devto.publish });
+    if (input.devto.apiKey) await saveSecret("devto.apiKey", input.devto.apiKey);
+    changed.push("dev.to");
+  }
+  if (input.blog) {
+    const { token, ...rest } = input.blog;
+    await setSetting("blog", rest);
+    if (token) await saveSecret("blog.githubToken", token);
+    changed.push("blog");
   }
   if (input.pixabayKey !== undefined) {
     await saveSecret("stock.pixabayKey", input.pixabayKey || null);

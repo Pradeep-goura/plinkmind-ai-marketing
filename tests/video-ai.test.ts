@@ -275,6 +275,38 @@ describe("free Zhipu clips", () => {
   });
 });
 
+describe("Agnes AI clips", () => {
+  it("defaults to the free Flash model and sends a text job in the scene's shape", async () => {
+    await setSetting("video", { provider: "agnes", model: "", baseUrl: "", extraInput: {} });
+    await saveSecret("video.apiKey", "ag-key");
+    expect(await getVideoConfig()).toMatchObject({ provider: "agnes", model: "agnes-video-2.5-flash", baseUrl: "https://apihub.agnes-ai.com/v1", problem: null });
+    await saveSecret("video.apiKey", null);
+    await setSetting("video", {});
+    useProvider("agnes", "agnes-video-2.5-flash", "agnes/v1");
+    const p = await project();
+    const clip = await startClip({ projectId: p.id, sceneIndex: 0 });
+    await waitForClip(clip.id);
+    expect((await listClips(p.id))[0].status).toBe("done");
+    const sent = stub.requests.find((r) => r.method === "POST" && r.path === "/agnes/v1/videos")!;
+    expect(sent.body).toMatchObject({ model: "agnes-video-2.5-flash", mode: "text", size: "720P", aspect_ratio: "9:16", prompt: "Slow dolly shot of Scene one" });
+    expect(Number(sent.body.seconds)).toBeGreaterThanOrEqual(4);
+    const poll = stub.requests.find((r) => r.path === "/agnes/agnesapi")!;
+    expect(poll.query).toMatch(/video_id=video_\d+&model_name=agnes-video-2.5-flash/);
+  });
+
+  it("falls back to the task lookup when the video id is unknown, and reports a refused prompt", async () => {
+    useProvider("agnes", "agnes-video-2.5-flash", "agnes/v1");
+    const p = await project();
+    const clip = await startClip({ projectId: p.id, sceneIndex: 0, prompt: "Ocean waves LOSTID" });
+    await waitForClip(clip.id);
+    expect((await listClips(p.id))[0].status).toBe("done");
+    expect(stub.requests.some((r) => /^\/agnes\/v1\/videos\/task_\d+$/.test(r.path))).toBe(true);
+    const blocked = await startClip({ projectId: p.id, sceneIndex: 1, prompt: "Something BLOCKED here" });
+    await waitForClip(blocked.id);
+    expect((await listClips(p.id)).find((c) => c.id === blocked.id)!.error).toMatch(/Agnes AI could not make this clip\. Prompt rejected/);
+  });
+});
+
 describe("marketplace clips", () => {
   it("fal.ai: sends the prompt, shape and extra inputs, then saves the result", async () => {
     await setSetting("video", { provider: "fal", model: "fal-ai/test-video", baseUrl: `${stub.url}/fal`, extraInput: { duration: "5" } });

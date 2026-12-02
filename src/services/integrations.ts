@@ -1,5 +1,6 @@
 // The Integrations page reads this list. Status values come from real configuration and real test results.
-import { getImageConfig, getLlmConfig, getMetaConfig, getWhatsAppConfig, getLinkedInConfig, getPublicBaseUrl, getPublishWebhook, getSetting, getTavilyKey, getVideoConfig, LLM_PRESETS, setSetting, VIDEO_PRESETS } from "@/lib/settings";
+import { getMailConfig } from "@/growth/config";
+import { getImageConfig, getLlmConfig, getMetaConfig, getWhatsAppConfig, getLinkedInConfig, getDevtoConfig, getBlogConfig, getPublicBaseUrl, getPublishWebhook, getSetting, getTavilyKey, getVideoConfig, LLM_PRESETS, setSetting, VIDEO_PRESETS } from "@/lib/settings";
 import { findFfmpeg } from "@/media/video";
 
 export type IntegrationStatus = "connected" | "ready" | "not_configured" | "not_built";
@@ -31,7 +32,7 @@ export async function listIntegrations(): Promise<Integration[]> {
     getSetting<Record<string, Integration["lastTest"]>>("integration_tests", {}),
     getMetaConfig(),
   ]);
-  const [wa, li, publicUrl] = await Promise.all([getWhatsAppConfig(), getLinkedInConfig(), getPublicBaseUrl()]);
+  const [wa, li, publicUrl, mail, devto, blog] = await Promise.all([getWhatsAppConfig(), getLinkedInConfig(), getPublicBaseUrl(), getMailConfig(), getDevtoConfig(), getBlogConfig()]);
   const preset = llm.provider ? LLM_PRESETS[llm.provider] : null;
   const notBuilt = (id: string, group: string, name: string, detail: string): Integration => ({ id, group, name, status: "not_built", detail, cost: "Free API access, approval or sign-in may be required", testable: false });
 
@@ -79,7 +80,7 @@ export async function listIntegrations(): Promise<Integration[]> {
       name: video.provider ? `AI video generation: ${VIDEO_PRESETS[video.provider].label}` : "AI video generation",
       status: video.problem ? "not_configured" : "ready",
       detail: video.problem ?? `Model: ${video.model}. Generate a clip for one scene in Video and Reels Studio to test it.`,
-      cost: video.provider ? VIDEO_PRESETS[video.provider].cost : "Zhipu CogVideoX-Flash is free. Google Gemini, fal.ai and Replicate are paid.",
+      cost: video.provider ? VIDEO_PRESETS[video.provider].cost : "Agnes Video 2.5 Flash (free for now) and Zhipu CogVideoX-Flash are free. Google Gemini, fal.ai and Replicate are paid.",
       testable: false,
     },
     {
@@ -140,6 +141,42 @@ export async function listIntegrations(): Promise<Integration[]> {
       testable: false,
     },
     {
+      id: "devto",
+      group: "AI CMO",
+      name: "dev.to articles",
+      status: devto.problem ? "not_configured" : "ready",
+      detail: devto.problem ?? `SEO articles are ${devto.publish ? "published" : "saved as drafts"} on dev.to.`,
+      cost: "Free",
+      testable: false,
+    },
+    {
+      id: "blog",
+      group: "AI CMO",
+      name: "Blog on GitHub Pages",
+      status: blog.problem ? "not_configured" : "ready",
+      detail: blog.problem ?? `Articles are committed to ${blog.repo} and appear at ${blog.siteUrl}.`,
+      cost: "Free",
+      testable: false,
+    },
+    {
+      id: "outreach-mail",
+      group: "Leads and Outreach",
+      name: "Your mailbox (SMTP and IMAP)",
+      status: mail.problem ? "not_configured" : "ready",
+      detail: mail.problem ?? `Sends outreach from ${mail.fromEmail} and reads replies from ${mail.imap.host || "the inbox"}. Test it on the Leads and Outreach page, under Setup.`,
+      cost: "Free with your own mailbox. Gmail allows about 500 emails a day; the team's daily limit keeps far below that.",
+      testable: false,
+    },
+    {
+      id: "openstreetmap",
+      group: "Leads and Outreach",
+      name: "OpenStreetMap (local businesses)",
+      status: "connected",
+      detail: "Finds named local businesses by place and category. No key needed; please keep runs modest, as it is a free community service.",
+      cost: "Free",
+      testable: false,
+    },
+    {
       id: "meta-ad-library",
       group: "Ads",
       name: "Meta Ad Library (competitor ads)",
@@ -150,6 +187,6 @@ export async function listIntegrations(): Promise<Integration[]> {
     },
     notBuilt("ga4", "Analytics", "Google Analytics 4", "Not built. Export a report as CSV and import it on the Marketing Analytics page."),
     notBuilt("gsc", "Analytics", "Google Search Console", "Not built. Export performance data as CSV and import it on the Marketing Analytics page."),
-    notBuilt("email", "Email", "Email marketing platform", "Not built. Emails can be written and exported. Send them from your own platform to people who gave permission."),
+    notBuilt("email", "Email", "Email marketing platform (newsletters)", "Not built. One-to-one outreach goes from your own mailbox through Leads and Outreach. For newsletters to subscribers, use your own platform."),
   ];
 }

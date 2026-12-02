@@ -46,7 +46,7 @@ Limits and model names change, so check the provider's page. On free plans, keep
 | `STORAGE_DIR`, `MAX_UPLOAD_MB` | No | Where files go, and the upload limit |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | No | Override the AI provider set on the Settings page |
 | `IMAGE_PROVIDER`, `IMAGE_API_KEY`, `IMAGE_MODEL`, `IMAGE_BASE_URL` | No | AI images |
-| `VIDEO_PROVIDER`, `VIDEO_API_KEY`, `VIDEO_MODEL`, `VIDEO_BASE_URL` | No | AI video clips (`zhipu`, `gemini`, `fal` or `replicate`) |
+| `VIDEO_PROVIDER`, `VIDEO_API_KEY`, `VIDEO_MODEL`, `VIDEO_BASE_URL` | No | AI video clips (`agnes`, `zhipu`, `gemini`, `fal` or `replicate`) |
 | `META_ACCESS_TOKEN`, `META_AD_ACCOUNT_ID`, `META_PAGE_ID` | No | Ads Studio: launch ads on Meta and read results |
 | `TAVILY_API_KEY` | No | Web search for the research agent |
 | `PUBLISH_WEBHOOK_URL` | No | Sends approved items to n8n, Make or Zapier |
@@ -119,6 +119,29 @@ Things you can send: a goal ("plinkmind ki reach badhani hai"), "status", "appro
 * **AI Horde** is available as an image provider (Settings, Images): free and volunteer-run, no key needed, but a picture can take a few minutes. The CMO also falls back to it when no other provider works.
 * **Puter** appears on each scene in Video and Reels Studio as **Make with Puter**. It runs video models such as Kling or Hailuo in your browser on your own Puter account, which pays for them under Puter's terms. It needs a signed-in browser, so the CMO cannot use it on its own.
 
+### Formats and channels
+
+Besides pictures and reels, the CMO makes **stories** (one vertical picture for Instagram stories), **carousels** (3 to 6 slides, posted as an Instagram carousel and a multi-picture LinkedIn post) and **SEO articles** with a cover picture. Articles are committed to a GitHub Pages (Jekyll) blog and then posted on dev.to with the blog as the original (canonical) link. Connect both under Settings, AI CMO and WhatsApp, then tick them under Channels. Articles go out by themselves whatever the publishing setting; Instagram and LinkedIn follow it.
+
+## Leads and Outreach
+
+The growth team runs the loop *find, record, act, verify, follow up*. Each routine runs on its own schedule once you switch the team on, or by hand with **Run now**, and every run is kept in the run log.
+
+| Routine | What it does |
+|---|---|
+| Social posts | Web search (Tavily) for recent public posts on Threads, X, LinkedIn and Facebook from people asking for what you sell. The Lead scout keeps real buyers only, drafts a public reply in your voice, and sends hot ones to you on WhatsApp at once. You post the reply yourself: these sites do not allow automatic replies to strangers. |
+| Founders | Finds startup founders through web search and reads each company's website for a contact email. |
+| Local businesses | Lists businesses by place and category from OpenStreetMap (free), checks each website for real gaps (no https, not mobile-friendly, no WhatsApp button, slow, no search description) and drafts a message that names them. The first place in your list is covered fully before the next. Without an email you get a ready WhatsApp message to send from your phone. |
+| Brands | Finds brands with creator or partner programs, or add brands by hand. |
+| Sending | Sends approved emails from **your own mailbox** (SMTP), with your footer, the company profile attached if chosen, and a plain opt-out line, within the daily limit. |
+| Follow-ups | Follows up in the same thread after a set number of days, up to the limit, then closes the lead as no reply. |
+| Inbox | Reads new mail (IMAP, read-only). Replies get a drafted answer sent to you on WhatsApp to approve; anything on your "hand these to me" list always waits for you. Bounces and "unsubscribe" replies block the address for good. |
+| Daily report | The day in one table at the time you choose (midnight by default), on WhatsApp and in the run log, with hot leads, waiting replies, and everything stuck or failed with what unblocks it. A failing routine also tells you at once, once per failure. |
+
+**Voice and rules** (Setup tab): what you sell, the offer, your prices, samples of how you write, what never to say, and what to hand to you. Every agent, the CMO team included, reads these. On WhatsApp, tell the bot one thing to improve and the whole team keeps it.
+
+**Safety rules built in:** each person and (by default) each company is contacted once; bounced and opted-out addresses are never used again; first emails wait for your approval unless you switch to automatic; the daily cap keeps your mailbox trusted (start around 20 to 30). For Gmail, use an app password; Gmail allows about 500 emails a day. Follow your country's rules on business email (India's IT rules, and the CAN-SPAM and GDPR rules for contacts abroad): write only to business addresses with a relevant offer, and honour opt-outs, which the team does automatically.
+
 ## Ads Studio
 
 Ads Studio is an ads agent in five steps, on the Ads Studio page:
@@ -147,10 +170,13 @@ Meta's Ad Library API lists ordinary (non-political) ads only when they ran in t
 
 | Provider | Model setting | Note |
 |---|---|---|
+| Agnes AI | `agnes-video-2.5-flash` by default | **Free for a limited time** (list price about $0.025 a second at 720p). Key from platform.agnes-ai.com. 4 to 12 second clips, 9:16 for reels. Agnes can end the offer, so keep a backup |
 | Zhipu BigModel | `cogvideox-flash` by default | **Free.** Sign up at bigmodel.cn (may need a phone number). Lower quality than paid models |
 | Google Gemini | `gemini-omni-1.2-flash` by default | Paid. Uses the Interactions API. Google shut down the Veo 3.1 preview models in the Gemini API on 22 October 2026 |
 | fal.ai | The model's endpoint id | Paid. Many models; add extra inputs as JSON in Settings |
-| Replicate | `owner/model-name`, or `owner/model-name:version` | Paid. Same as fal.ai |
+| Replicate | `owner/model-name`, or `owner/model-name:version` | Paid. `wan-video/wan-2.2-t2v-fast` (Wan 2.2) costs about $0.05 a clip and is the cheapest good backup |
+
+**Open-source models** (Wan 2.2, LTX-Video, HunyuanVideo, CogVideoX through ComfyUI) need a graphics card with 12 to 80 GB of video memory; free servers such as Oracle's have none. Use them through Replicate or fal.ai, which run the same models per clip.
 
 **Motion without any video service.** Rendering gives every still scene movement on this server: a slow zoom and pan that changes from scene to scene, with the text and logo rising in. Each scene has **Upload photo** (product shots, screenshots, team photos) and **AI image** (uses your image provider), and the render panel has **AI images for empty scenes**. This needs no video API, no key and has no limits, so it always works.
 

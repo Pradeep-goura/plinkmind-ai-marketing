@@ -250,22 +250,45 @@ function Mission({ id, onChanged, toast }: { id: string; onChanged: () => void; 
   );
 }
 
+const FORMAT_LABEL: Record<string, string> = { reel: "Reel", image: "Post", story: "Story", carousel: "Carousel", article: "Article" };
+
 function PostCard({ post, busy, act }: { post: any; busy: string | null; act: (key: string, path: string, body?: object, done?: string) => Promise<void> }) {
   const [copied, setCopied] = useState(false);
   const caption = `${post.caption}\n\n${post.hashtags.map((h: string) => `#${h}`).join(" ")}`.trim();
   const isVideo = post.format === "reel";
   const out = ["published", "sent_manual"].includes(post.status);
+  const slides: string[] = post.format === "carousel" && post.resourceId ? [post.resourceId, ...(post.extraResourceIds ?? [])] : [];
+  const [slide, setSlide] = useState(0);
+  const shown = slides.length ? slides[slide % slides.length] : post.resourceId;
+  const frame = isVideo || post.format === "story" ? "aspect-[9/16] max-h-[420px]" : post.format === "article" ? "aspect-[1000/420]" : "aspect-[4/5]";
+  const links = [
+    post.results?.instagram?.permalink && { href: post.results.instagram.permalink, label: "View on Instagram" },
+    post.results?.blog?.url && { href: post.results.blog.url, label: "Read on the blog" },
+    post.results?.devto?.url && { href: post.results.devto.url, label: "Read on dev.to" },
+  ].filter(Boolean) as { href: string; label: string }[];
   return (
     <article className="rounded-2xl border border-line bg-surface overflow-hidden flex flex-col">
-      <div className={`relative bg-black ${isVideo ? "aspect-[9/16] max-h-[420px]" : "aspect-[4/5]"} flex items-center justify-center`}>
-        {post.resourceId ? (isVideo ? <video src={`/api/resources/${post.resourceId}/file`} controls muted playsInline className="h-full w-full object-contain" /> : <img src={`/api/resources/${post.resourceId}/file`} alt={post.title} className="h-full w-full object-cover" />) : <p className="p-4 text-center text-sm text-ink-3">{post.status === "drafting" ? "The team is making this one…" : "Not made yet."}</p>}
-        <div className="absolute left-2 top-2 flex gap-1"><Pill text={POST_LABEL[post.status] ?? post.status} tone={postTone(post.status)} /><Pill text={`${post.ref} · ${isVideo ? "Reel" : "Post"}`} /></div>
+      <div className={`relative bg-black ${frame} flex items-center justify-center`}>
+        {shown ? (isVideo ? <video src={`/api/resources/${shown}/file`} controls muted playsInline className="h-full w-full object-contain" /> : <img src={`/api/resources/${shown}/file`} alt={post.title} className="h-full w-full object-contain" />) : <p className="p-4 text-center text-sm text-ink-3">{post.status === "drafting" ? "The team is making this one…" : "Not made yet."}</p>}
+        <div className="absolute left-2 top-2 flex gap-1"><Pill text={POST_LABEL[post.status] ?? post.status} tone={postTone(post.status)} /><Pill text={`${post.ref} · ${FORMAT_LABEL[post.format] ?? "Post"}`} /></div>
+        {slides.length > 1 && (
+          <div className="absolute bottom-2 inset-x-0 flex justify-center gap-1.5">
+            {slides.map((id, i) => <button key={id} type="button" aria-label={`Slide ${i + 1}`} aria-current={i === slide % slides.length} onClick={() => setSlide(i)} className={`h-2.5 w-2.5 rounded-full ${i === slide % slides.length ? "bg-white" : "bg-white/40"}`} />)}
+          </div>
+        )}
       </div>
       <div className="p-3.5 text-sm space-y-2 flex-1 flex flex-col">
         <p className="font-semibold">{post.title}</p>
         <p className="text-[12px] text-ink-3">{post.channels.join(" + ")}{post.scheduledAt ? ` · ${new Date(post.scheduledAt).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}{post.revisions ? ` · reviewed, rewritten ${post.revisions}×` : ""}</p>
+        {post.article && (
+          <details className="rounded-lg bg-plane-2 px-3 py-2">
+            <summary className="cursor-pointer font-semibold text-[13px]">Article: {post.article.title} ({post.article.body.split(/\s+/).length} words)</summary>
+            <p className="mt-1 text-[12px] text-ink-3">{post.article.description}</p>
+            <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap text-[12px] text-ink-2 font-sans">{post.article.body}</pre>
+          </details>
+        )}
         {post.caption && <p className="whitespace-pre-line text-ink-2 line-clamp-6">{caption}</p>}
-        {post.results?.instagram?.permalink && <a className="text-ultra underline text-[13px]" href={post.results.instagram.permalink} target="_blank" rel="noreferrer">View on Instagram</a>}
+        {links.map((l) => <a key={l.href} className="text-ultra underline text-[13px] block" href={l.href} target="_blank" rel="noreferrer">{l.label}</a>)}
         {post.metrics && <p className="text-[12px] text-ink-3">{["reach", "likes", "comments", "saved", "shares", "views"].filter((k) => post.metrics[k] != null).map((k) => `${post.metrics[k]} ${k}`).join(" · ") || "No results yet"}</p>}
         {post.error && <p className="text-[13px] text-bad whitespace-pre-line">{post.error}</p>}
         <div className="flex flex-wrap gap-1.5 pt-2 mt-auto border-t border-line">

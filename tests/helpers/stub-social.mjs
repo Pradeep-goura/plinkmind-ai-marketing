@@ -5,10 +5,12 @@ import sharp from "sharp";
 export const WA_TOKEN = "wa-token";
 export const META_TOKEN = "meta-token";
 export const LI_TOKEN = "li-token";
+export const DEVTO_KEY = "devto-key";
+export const GH_TOKEN = "gh-token";
 
 export async function startStubSocial() {
   const requests = [];
-  const state = { waWindowClosed: false, igFail: false, hordeCensored: false, hordeChecks: 0, igStatusChecks: 0, nextId: 5000, waMedia: new Map() };
+  const state = { ghFiles: new Map(), waWindowClosed: false, igFail: false, hordeCensored: false, hordeChecks: 0, igStatusChecks: 0, nextId: 5000, waMedia: new Map() };
   let base = "";
   const send = (res, status, body, headers = {}) => {
     res.writeHead(status, { "content-type": "application/json", ...headers });
@@ -58,6 +60,7 @@ export async function startStubSocial() {
       if (auth !== META_TOKEN) return send(res, 400, { error: { message: "Invalid OAuth access token.", code: 190 } });
       if (path === "1789/media") {
         if (state.igFail) return send(res, 400, { error: { message: "Media download failed", code: 9004, error_user_msg: "The image could not be downloaded." } });
+        if (body.media_type === "CAROUSEL" && String(body.children ?? "").split(",").length < 2) return send(res, 400, { error: { message: "A carousel needs children", code: 100 } });
         return send(res, 200, { id: `container-${id()}` });
       }
       if (path.startsWith("container-")) return send(res, 200, { status_code: ++state.igStatusChecks % 2 === 0 ? "FINISHED" : "IN_PROGRESS" });
@@ -72,6 +75,25 @@ export async function startStubSocial() {
       const pic = await sharp({ create: { width: 300, height: 300, channels: 3, background: "#ffaa00" } }).jpeg().toBuffer();
       res.writeHead(200, { "content-type": "image/jpeg" });
       return res.end(pic);
+    }
+
+    // dev.to
+    if (url.pathname === "/devto/articles") {
+      if (req.headers["api-key"] !== DEVTO_KEY) return send(res, 401, { error: "unauthorized", status: 401 });
+      const n = id();
+      return send(res, 201, { id: Number(n), url: `https://dev.to/plinkmind/${body.article.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${n}` });
+    }
+
+    // GitHub contents API
+    const gh = /^\/github\/repos\/([^/]+\/[^/]+)\/contents\/(.+)$/.exec(url.pathname);
+    if (gh) {
+      if (req.headers.authorization !== `Bearer ${GH_TOKEN}`) return send(res, 401, { message: "Bad credentials" });
+      if (gh[1] !== "plinkmind/plinkmind.github.io") return send(res, 404, { message: "Not Found" });
+      const path = decodeURIComponent(gh[2]);
+      if (req.method === "GET") return state.ghFiles.has(path) ? send(res, 200, { sha: state.ghFiles.get(path).sha }) : send(res, 404, { message: "Not Found" });
+      if (state.ghFiles.has(path) && body.sha !== state.ghFiles.get(path).sha) return send(res, 409, { message: "sha mismatch" });
+      state.ghFiles.set(path, { sha: `sha-${id()}`, content: Buffer.from(body.content, "base64"), branch: body.branch, message: body.message });
+      return send(res, 201, { content: { path } });
     }
 
     // LinkedIn

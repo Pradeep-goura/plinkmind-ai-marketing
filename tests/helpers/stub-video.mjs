@@ -131,6 +131,26 @@ export async function startStubVideo(video) {
       return send(res, 200, { model: "cogvideox-flash", task_status: "SUCCESS", video_result: [{ url: `${base}/files/clip.mp4`, cover_image_url: `${base}/files/cover.png` }] });
     }
 
+    // Agnes AI: POST /agnes/v1/videos, then GET /agnes/agnesapi?video_id=..&model_name=.. (or /agnes/v1/videos/{task})
+    if (url.pathname.startsWith("/agnes/")) {
+      if (req.headers.authorization !== `Bearer ${STUB_VIDEO_KEY}`) return send(res, 401, { error: { message: "Invalid API key" } });
+      if (req.method === "POST" && url.pathname === "/agnes/v1/videos") {
+        const n = ++counter;
+        const prompt = promptOf(body);
+        // LOSTID imitates the known bug where the result endpoint does not know the video_id.
+        const videoId = prompt.includes("LOSTID") ? `lost-${n}` : `video_${n}`;
+        jobs.set(`task_${n}`, { checks: 0, prompt });
+        if (!prompt.includes("LOSTID")) jobs.set(videoId, jobs.get(`task_${n}`));
+        return send(res, 200, { id: `task_${n}`, task_id: `task_${n}`, video_id: videoId, object: "video", status: "queued" });
+      }
+      const key = url.pathname === "/agnes/agnesapi" ? url.searchParams.get("video_id") : url.pathname.split("/").pop();
+      const job = jobs.get(key);
+      if (!job) return send(res, 404, { error: { message: "video not found" } });
+      if (job.checks++ < 1) return send(res, 200, { id: key, status: "in_progress", progress: 40 });
+      if (job.prompt.includes("BLOCKED")) return send(res, 200, { id: key, status: "failed", error: { message: "Prompt rejected by safety review" } });
+      return send(res, 200, { id: key, status: "completed", progress: 100, url: `${base}/files/clip.mp4`, seconds: "5", size: "720x1280" });
+    }
+
     // fal.ai queue API
     if (url.pathname.startsWith("/fal/")) {
       if (req.headers.authorization !== `Key ${STUB_VIDEO_KEY}`) return send(res, 401, { detail: "Invalid key" });

@@ -26,8 +26,8 @@ export function readMediaToken(token: string, now = Date.now()): { resourceId: s
   }
 }
 
-export async function publicMediaUrl(resourceId: string, format: "original" | "jpg" = "original") {
+export async function publicMediaUrl(resourceId: string, format: "original" | "jpg" = "original", ttlMs?: number) {
   const base = await getPublicBaseUrl();
   if (!base) return null;
-  return `${base}/api/public/media/${mediaToken(resourceId, format)}${format === "jpg" ? "/post.jpg" : ""}`;
+  return `${base}/api/public/media/${mediaToken(resourceId, format, ttlMs)}${format === "jpg" ? "/post.jpg" : ""}`;
 }

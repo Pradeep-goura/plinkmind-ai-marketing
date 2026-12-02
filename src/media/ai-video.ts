@@ -253,7 +253,52 @@ const replicate: Provider = {
   },
 };
 
-const PROVIDERS: Record<VideoProviderId, Provider> = { gemini, zhipu, fal, replicate };
+/**
+ * Agnes AI (Singapore), through its OpenAI Videos-style API. Agnes Video 2.5 Flash is free for a limited time.
+ * A job is created with POST /v1/videos, then read from /agnesapi?video_id=...&model_name=...
+ * Some accounts get a video_id that the result endpoint does not know, so the older /v1/videos/{task_id} is the fallback.
+ */
+const AGNES_ASPECTS = new Set(["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]);
+const agnes: Provider = {
+  async submit(cfg, req) {
+    const seconds = String(Math.min(12, Math.max(4, Math.round(req.durationSec))));
+    const body = { model: cfg.model, prompt: req.prompt.slice(0, 2000), mode: "text", seconds, size: "720P", aspect_ratio: AGNES_ASPECTS.has(req.aspectRatio) ? req.aspectRatio : "9:16", ...cfg.extraInput };
+    const res = await request(`${cfg.baseUrl}/videos`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${cfg.apiKey}` }, body: JSON.stringify(body) }, "Agnes AI");
+    if (!res.ok) await failure(res, "Agnes AI");
+    const json = (await res.json()) as { id?: string; video_id?: string; task_id?: string; data?: { id?: string; video_id?: string; task_id?: string } };
+    const task = json.task_id ?? json.id ?? json.data?.task_id ?? json.data?.id;
+    const videoId = json.video_id ?? json.data?.video_id ?? task;
+    if (!videoId || !task) throw new VideoProviderError("Agnes AI did not return a job id.");
+    const root = cfg.baseUrl.replace(/\/v1$/, "");
+    return {
+      externalId: videoId,
+      pollUrl: `${root}/agnesapi?video_id=${encodeURIComponent(videoId)}&model_name=${encodeURIComponent(cfg.model)}`,
+      resultUrl: `${cfg.baseUrl}/videos/${encodeURIComponent(task)}`,
+    };
+  },
+  async check(cfg, job) {
+    const auth = { authorization: `Bearer ${cfg.apiKey}` };
+    let res = await request(job.pollUrl!, { headers: auth }, "Agnes AI");
+    // The recommended lookup sometimes does not know the id yet. The task lookup still works.
+    if ((res.status === 404 || res.status === 400) && job.resultUrl) res = await request(job.resultUrl, { headers: auth }, "Agnes AI");
+    if (!res.ok) await failure(res, "Agnes AI");
+    const raw = (await res.json()) as Record<string, unknown> & { data?: Record<string, unknown> };
+    const json = (raw.data && typeof raw.data === "object" && "status" in raw.data ? raw.data : raw) as { status?: string; url?: string; video_url?: string; error?: unknown };
+    const status = String(json.status ?? "").toLowerCase();
+    if (status === "completed" || status === "succeeded" || status === "success") {
+      const url = json.url || json.video_url || findVideoUrl(json);
+      if (!url) return { state: "failed", error: "Agnes AI finished without a video link." };
+      return { state: "done", video: await downloadVideo(url, {}, "Agnes AI") };
+    }
+    if (status === "failed" || status === "error" || status === "cancelled") {
+      const reason = typeof json.error === "string" ? json.error : (json.error as { message?: string } | null)?.message ?? "";
+      return { state: "failed", error: `Agnes AI could not make this clip. ${reason || "It may have been blocked by a content filter. Try a different prompt."}`.trim() };
+    }
+    return { state: "running" };
+  },
+};
+
+const PROVIDERS: Record<VideoProviderId, Provider> = { gemini, zhipu, fal, replicate, agnes };
 
 export function videoProvider(id: VideoProviderId): Provider {
   return PROVIDERS[id];

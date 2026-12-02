@@ -226,7 +226,7 @@ export default function VideoProjectPage({ params }: { params: Promise<{ id: str
                               <label className="flex items-center gap-2"><input type="checkbox" checked={Boolean(useImage[i])} onChange={() => setUseImage({ ...useImage, [i]: !useImage[i] })} /> Start from the background image</label>
                             )}
                             {clip?.status === "generating" ? (
-                              <Notice>{clip.error ? `Waiting: ${clip.error}` : `Generating with ${clip.provider === "zhipu" ? "Zhipu BigModel" : provider.label}. This usually takes 1 to 5 minutes, and you can leave this page.`}</Notice>
+                              <Notice>{clip.error ? `Waiting: ${clip.error}` : `Generating with ${clip.provider === "zhipu" ? "Zhipu BigModel" : clip.provider === "agnes" ? "Agnes AI" : provider.label}. This usually takes 1 to 5 minutes, and you can leave this page.`}</Notice>
                             ) : (
                               <Button small variant="secondary" busy={busy === `clip-${i}`} onClick={() => generateClip(i)}><Clapperboard size={14} aria-hidden /> {clip?.status === "done" ? "Generate another clip" : "Generate AI clip"}</Button>
                             )}

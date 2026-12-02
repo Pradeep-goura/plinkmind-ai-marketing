@@ -1,6 +1,6 @@
 // The complete database structure. Run `npm run db:generate` after changing this file.
 import { sql } from "drizzle-orm";
-import { boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -476,7 +476,9 @@ export const ads = pgTable(
 /** One line in the CMO team's conversation: which agent said what, and to whom. */
 export type CmoLogEntry = { at: string; agent: string; to?: string; text: string; kind?: "info" | "done" | "error" | "human" };
 
-export type CmoPlanPost = { ref: string; title: string; format: "image" | "reel"; channels: ("instagram" | "linkedin")[]; day: number; time: string; pillar: string; brief: string };
+export type CmoFormat = "image" | "reel" | "story" | "carousel" | "article";
+export type CmoChannel = "instagram" | "linkedin" | "devto" | "blog";
+export type CmoPlanPost = { ref: string; title: string; format: CmoFormat; channels: CmoChannel[]; day: number; time: string; pillar: string; brief: string };
 
 export type CmoPlan = {
   summary: string;
@@ -504,7 +506,14 @@ export const cmoMissions = pgTable("cmo_missions", {
   updatedAt: updatedAt(),
 });
 
-export type CmoPostResult = { instagram?: { mediaId: string; permalink?: string; error?: string }; linkedin?: { postUrn: string; error?: string } };
+export type CmoPostResult = {
+  instagram?: { mediaId: string; permalink?: string; error?: string };
+  linkedin?: { postUrn: string; error?: string };
+  devto?: { id: number; url: string };
+  blog?: { path: string; url: string };
+};
+/** A long article for dev.to and the blog: Markdown body, tags and a short description for search results. */
+export type CmoArticle = { title: string; description: string; body: string; tags: string[]; slug: string };
 export type CmoPostMetrics = { reach?: number; likes?: number; comments?: number; saved?: number; shares?: number; views?: number; updatedAt: string };
 
 export const cmoPosts = pgTable(
@@ -525,6 +534,9 @@ export const cmoPosts = pgTable(
     imagePrompt: text("image_prompt").notNull().default(""),
     scenes: jsonb("scenes").$type<{ onScreenText: string; aiPrompt: string; durationSec: number }[]>().notNull().default(sql`'[]'::jsonb`),
     resourceId: uuid("resource_id"),
+    /** Further slides of a carousel, after the first one in resourceId. */
+    extraResourceIds: jsonb("extra_resource_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    article: jsonb("article").$type<CmoArticle | null>(),
     videoProjectId: uuid("video_project_id"),
     status: text("status").notNull().default("planned"),
     reviewNotes: text("review_notes"),
@@ -564,3 +576,96 @@ export const waMessages = pgTable("wa_messages", {
   error: text("error"),
   createdAt: createdAt(),
 });
+
+/** What the website audit found for a local business. */
+export type LeadGap = { key: string; text: string };
+export type LeadLogEntry = { at: string; who: string; text: string };
+
+/**
+ * Anyone the growth team might reach: a person asking for help on social media, a startup founder,
+ * a local business or a brand to pitch. One row per person or business, so nobody is contacted twice.
+ */
+export const leads = pgTable(
+  "leads",
+  {
+    id: id(),
+    kind: text("kind").notNull(),
+    source: text("source").notNull(),
+    dedupeKey: text("dedupe_key").notNull(),
+    name: text("name").notNull().default(""),
+    company: text("company").notNull().default(""),
+    role: text("role").notNull().default(""),
+    email: text("email"),
+    phone: text("phone"),
+    website: text("website"),
+    city: text("city").notNull().default(""),
+    region: text("region").notNull().default(""),
+    category: text("category").notNull().default(""),
+    postUrl: text("post_url"),
+    postText: text("post_text").notNull().default(""),
+    gaps: jsonb("gaps").$type<LeadGap[]>().notNull().default(sql`'[]'::jsonb`),
+    heat: text("heat").notNull().default("cold"),
+    score: integer("score").notNull().default(0),
+    reason: text("reason").notNull().default(""),
+    status: text("status").notNull().default("new"),
+    channel: text("channel").notNull().default("email"),
+    subject: text("subject").notNull().default(""),
+    draft: text("draft").notNull().default(""),
+    shortDraft: text("short_draft").notNull().default(""),
+    attachmentId: uuid("attachment_id"),
+    followUps: integer("follow_ups").notNull().default(0),
+    lastContactAt: timestamp("last_contact_at", { withTimezone: true }),
+    followUpAt: timestamp("follow_up_at", { withTimezone: true }),
+    repliedAt: timestamp("replied_at", { withTimezone: true }),
+    notes: text("notes").notNull().default(""),
+    log: jsonb("log").$type<LeadLogEntry[]>().notNull().default(sql`'[]'::jsonb`),
+    error: text("error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("leads_dedupe_idx").on(t.dedupeKey), index("leads_status_idx").on(t.status), index("leads_kind_idx").on(t.kind)],
+);
+
+/** Every email sent to or received from a lead, so threads, follow-ups and bounces are traceable. */
+export const outreachMessages = pgTable(
+  "outreach_messages",
+  {
+    id: id(),
+    leadId: uuid("lead_id").references(() => leads.id, { onDelete: "cascade" }),
+    direction: text("direction").notNull(),
+    channel: text("channel").notNull().default("email"),
+    address: text("address").notNull().default(""),
+    subject: text("subject").notNull().default(""),
+    body: text("body").notNull().default(""),
+    messageId: text("message_id"),
+    inReplyTo: text("in_reply_to"),
+    status: text("status").notNull().default("sent"),
+    error: text("error"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("outreach_lead_idx").on(t.leadId), uniqueIndex("outreach_message_id_idx").on(t.messageId)],
+);
+
+/** Addresses and domains never to contact again: bounces, unsubscribes and the owner's own list. */
+export const suppressions = pgTable("suppressions", {
+  value: text("value").primaryKey(),
+  reason: text("reason").notNull(),
+  createdAt: createdAt(),
+});
+
+/** One run of a routine (a lead scan, the inbox check, follow-ups, the daily report), for the run log and the stuck-work monitor. */
+export const growthRuns = pgTable(
+  "growth_runs",
+  {
+    id: id(),
+    routine: text("routine").notNull(),
+    status: text("status").notNull().default("running"),
+    summary: text("summary").notNull().default(""),
+    counts: jsonb("counts").$type<Record<string, number>>().notNull().default(sql`'{}'::jsonb`),
+    report: text("report"),
+    error: text("error"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("growth_runs_routine_idx").on(t.routine, t.startedAt)],
+);

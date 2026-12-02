@@ -139,9 +139,18 @@ export async function getImageConfig() {
   return { provider, model, baseUrl, apiKey, problem };
 }
 
-export type VideoProviderId = "gemini" | "zhipu" | "fal" | "replicate";
+export type VideoProviderId = "gemini" | "zhipu" | "fal" | "replicate" | "agnes";
 
 export const VIDEO_PRESETS: Record<VideoProviderId, { name: string; label: string; baseUrl: string; model: string; cost: string; keyUrl: string; modelHint: string }> = {
+  agnes: {
+    name: "Agnes AI",
+    label: "Agnes AI (Video 2.5 Flash, free for now)",
+    baseUrl: "https://apihub.agnes-ai.com/v1",
+    model: "agnes-video-2.5-flash",
+    cost: "Agnes Video 2.5 Flash is free for a limited time (list price about $0.025 a second at 720p). Agnes can end the offer at any time, so check its site.",
+    keyUrl: "https://platform.agnes-ai.com",
+    modelHint: "agnes-video-2.5-flash is the free 720p model. agnes-video-2.5 is the paid, sharper one.",
+  },
   zhipu: {
     name: "Zhipu BigModel",
     label: "Zhipu BigModel (CogVideoX-Flash, free)",
@@ -176,7 +185,7 @@ export const VIDEO_PRESETS: Record<VideoProviderId, { name: string; label: strin
     model: "",
     cost: "Paid per run or per second, depending on the model. Prices are on each model's page at replicate.com.",
     keyUrl: "https://replicate.com/account/api-tokens",
-    modelHint: "owner/model-name from the model's Replicate page. Add :version to pin one version.",
+    modelHint: "owner/model-name from the model's Replicate page, such as wan-video/wan-2.2-t2v-fast (about $0.05 a clip, the cheapest good one). Add :version to pin one version.",
   },
 };
 
@@ -268,7 +277,7 @@ export type CmoConfig = {
   autonomy: CmoAutonomy;
   /** auto: posts go to Instagram and LinkedIn by themselves. whatsapp: posts are sent to you to upload. */
   publishMode: CmoPublishMode;
-  channels: ("instagram" | "linkedin")[];
+  channels: ("instagram" | "linkedin" | "devto" | "blog")[];
   /** Minutes east of UTC, used for posting times. India is 330. */
   utcOffsetMinutes: number;
   maxPostsPerMission: number;
@@ -337,6 +346,37 @@ export async function getLinkedInConfig(): Promise<LinkedInConfig> {
 export async function getPublicBaseUrl() {
   const saved = await getSetting<{ url?: string }>("publicUrl", {});
   return (process.env.PUBLIC_BASE_URL?.trim() || saved.url || "").replace(/\/+$/, "");
+}
+
+export type DevtoConfig = { baseUrl: string; apiKey: string | null; publish: boolean; problem: string | null };
+
+/** dev.to (Forem): articles are posted with the owner's API key, as published posts or as drafts. */
+export async function getDevtoConfig(): Promise<DevtoConfig> {
+  const saved = await getSetting<{ publish?: boolean }>("devto", {});
+  const apiKey = process.env.DEVTO_API_KEY?.trim() || (await getSecret("devto.apiKey"));
+  return { baseUrl: (process.env.DEVTO_BASE_URL?.trim() || "https://dev.to/api").replace(/\/+$/, ""), apiKey, publish: saved.publish ?? true, problem: apiKey ? null : "Add a dev.to API key in Settings, under AI CMO (dev.to, Settings, Extensions, DEV Community API Keys)." };
+}
+
+export type BlogConfig = { apiUrl: string; token: string | null; repo: string; branch: string; folder: string; siteUrl: string; problem: string | null };
+
+/** A GitHub Pages blog (Jekyll): each article is committed as a Markdown post with its cover picture. */
+export async function getBlogConfig(): Promise<BlogConfig> {
+  const saved = await getSetting<{ repo?: string; branch?: string; folder?: string; siteUrl?: string }>("blog", {});
+  const token = process.env.BLOG_GITHUB_TOKEN?.trim() || (await getSecret("blog.githubToken"));
+  const repo = (process.env.BLOG_REPO?.trim() || saved.repo || "").replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "");
+  let problem: string | null = null;
+  if (!token) problem = "Add a GitHub token with access to the blog repository in Settings, under AI CMO.";
+  else if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) problem = "Enter the blog repository as owner/name in Settings, under AI CMO.";
+  const [owner, name] = repo.split("/");
+  return {
+    apiUrl: (process.env.GITHUB_API_URL?.trim() || "https://api.github.com").replace(/\/+$/, ""),
+    token,
+    repo,
+    branch: saved.branch || "main",
+    folder: (saved.folder || "_posts").replace(/^\/+|\/+$/g, ""),
+    siteUrl: (saved.siteUrl || (owner ? (name?.toLowerCase() === `${owner.toLowerCase()}.github.io` ? `https://${owner.toLowerCase()}.github.io` : `https://${owner.toLowerCase()}.github.io/${name}`) : "")).replace(/\/+$/, ""),
+    problem,
+  };
 }
 
 export async function getTavilyKey() {

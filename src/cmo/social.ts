@@ -38,27 +38,62 @@ export async function instagramReady() {
   return null;
 }
 
-/** Instagram downloads the file itself from a public link, then the container is published once ready. */
-export async function publishInstagram(resourceId: string, mimeType: string, caption: string) {
+/** Waits until Instagram has downloaded and processed a container. */
+async function waitForContainer(id: string, isVideo: boolean) {
+  const tries = isVideo ? 30 : 10;
+  for (let i = 0; i < tries; i++) {
+    const st = await graph<{ status_code?: string }>("GET", id, { fields: "status_code" });
+    if (st.status_code === "FINISHED") return;
+    if (st.status_code === "ERROR" || st.status_code === "EXPIRED") throw new PublishError(`Instagram could not process the ${isVideo ? "video" : "picture"} (${st.status_code}). Check that the public address in Settings is reachable.`);
+    if (i === tries - 1) throw new PublishError("Instagram is still processing the file. It will be tried again.");
+    await wait(pollMs());
+  }
+}
+
+async function publishContainer(containerId: string) {
+  const { instagramUserId } = await getMetaConfig();
+  const published = await graph<{ id: string }>("POST", `${instagramUserId}/media_publish`, { creation_id: containerId });
+  const info = await graph<{ permalink?: string }>("GET", published.id, { fields: "permalink" }).catch(() => ({ permalink: undefined }));
+  return { mediaId: published.id, permalink: info.permalink };
+}
+
+async function mediaUrl(resourceId: string, isVideo: boolean) {
+  const url = await publicMediaUrl(resourceId, isVideo ? "original" : "jpg");
+  if (!url) throw new PublishError("Instagram needs a public address for this app. Enter it in Settings, under AI CMO (for example your Cloudflare tunnel link).");
+  return url;
+}
+
+/** Instagram downloads the file itself from a public link, then the container is published once ready. A story has no caption. */
+export async function publishInstagram(resourceId: string, mimeType: string, caption: string, opts: { story?: boolean } = {}) {
   const problem = await instagramReady();
   if (problem) throw new PublishError(problem);
   const { instagramUserId } = await getMetaConfig();
   const isVideo = mimeType.startsWith("video/");
-  const url = await publicMediaUrl(resourceId, isVideo ? "original" : "jpg");
-  if (!url) throw new PublishError("Instagram needs a public address for this app. Enter it in Settings, under AI CMO (for example your Cloudflare tunnel link).");
-  const params: Record<string, string> = isVideo ? { media_type: "REELS", video_url: url, caption, share_to_feed: "true" } : { image_url: url, caption };
+  const url = await mediaUrl(resourceId, isVideo);
+  const params: Record<string, string> = opts.story
+    ? { media_type: "STORIES", ...(isVideo ? { video_url: url } : { image_url: url }) }
+    : isVideo ? { media_type: "REELS", video_url: url, caption, share_to_feed: "true" } : { image_url: url, caption };
   const container = await graph<{ id: string }>("POST", `${instagramUserId}/media`, params);
   // Videos take Instagram a while to process. Pictures are usually ready at once.
-  for (let i = 0; i < (isVideo ? 30 : 10); i++) {
-    const st = await graph<{ status_code?: string }>("GET", container.id, { fields: "status_code" });
-    if (st.status_code === "FINISHED") break;
-    if (st.status_code === "ERROR" || st.status_code === "EXPIRED") throw new PublishError(`Instagram could not process the ${isVideo ? "video" : "picture"} (${st.status_code}). Check that the public address in Settings is reachable.`);
-    if (i === (isVideo ? 29 : 9)) throw new PublishError("Instagram is still processing the file. It will be tried again.");
-    await wait(pollMs());
+  await waitForContainer(container.id, isVideo);
+  return publishContainer(container.id);
+}
+
+/** A carousel: one container per slide, then the carousel container that holds them, then publishing. */
+export async function publishInstagramCarousel(resourceIds: string[], caption: string) {
+  const problem = await instagramReady();
+  if (problem) throw new PublishError(problem);
+  if (resourceIds.length < 2) throw new PublishError("A carousel needs at least two slides.");
+  const { instagramUserId } = await getMetaConfig();
+  const children: string[] = [];
+  for (const id of resourceIds.slice(0, 10)) {
+    const child = await graph<{ id: string }>("POST", `${instagramUserId}/media`, { image_url: await mediaUrl(id, false), is_carousel_item: "true" });
+    children.push(child.id);
   }
-  const published = await graph<{ id: string }>("POST", `${instagramUserId}/media_publish`, { creation_id: container.id });
-  const info = await graph<{ permalink?: string }>("GET", published.id, { fields: "permalink" }).catch(() => ({ permalink: undefined }));
-  return { mediaId: published.id, permalink: info.permalink };
+  for (const c of children) await waitForContainer(c, false);
+  const parent = await graph<{ id: string }>("POST", `${instagramUserId}/media`, { media_type: "CAROUSEL", children: children.join(","), caption });
+  await waitForContainer(parent.id, false);
+  return publishContainer(parent.id);
 }
 
 /** Reach and engagement for one Instagram post. Missing numbers stay empty rather than guessed. */
@@ -99,6 +134,34 @@ async function putBytes(url: string, data: Buffer, type: string) {
   const res = await fetch(url, { method: "PUT", headers: { authorization: `Bearer ${cfg.token}`, "content-type": type }, body: new Uint8Array(data), signal: AbortSignal.timeout(600000) });
   if (!res.ok) throw new PublishError(`LinkedIn did not accept the upload (${res.status}).`);
   return res.headers.get("etag") ?? "";
+}
+
+async function uploadLinkedInImage(resourceId: string) {
+  const cfg = await getLinkedInConfig();
+  const db = await getDb();
+  const [file] = await db.select().from(schema.resources).where(eq(schema.resources.id, resourceId));
+  if (!file?.storageKey || !file.mimeType) throw new PublishError("The post's file is missing from the library.");
+  const init = await linkedin<{ value: { uploadUrl: string; image: string } }>("POST", "/rest/images?action=initializeUpload", { initializeUploadRequest: { owner: cfg.author } });
+  await putBytes(init.json.value.uploadUrl, await getStorage().read(file.storageKey), file.mimeType);
+  return { urn: init.json.value.image, title: file.title };
+}
+
+/** Several pictures in one LinkedIn post (LinkedIn's version of a carousel). */
+export async function publishLinkedInImages(resourceIds: string[], text: string) {
+  const cfg = await getLinkedInConfig();
+  if (cfg.problem) throw new PublishError(cfg.problem);
+  const images = [];
+  for (const id of resourceIds.slice(0, 9)) images.push(await uploadLinkedInImage(id));
+  const post = await linkedin<unknown>("POST", "/rest/posts", {
+    author: cfg.author,
+    commentary: text.slice(0, 3000),
+    visibility: "PUBLIC",
+    distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
+    content: { multiImage: { images: images.map((i) => ({ id: i.urn, altText: i.title.slice(0, 120) })) } },
+    lifecycleState: "PUBLISHED",
+    isReshareDisabledByAuthor: false,
+  });
+  return { postUrn: post.headers.get("x-restli-id") ?? post.headers.get("x-linkedin-id") ?? "" };
 }
 
 /** Uploads the picture or video to LinkedIn, then creates the post with it. */

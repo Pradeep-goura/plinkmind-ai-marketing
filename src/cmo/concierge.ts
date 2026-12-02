@@ -5,6 +5,7 @@ import { getCmoConfig, getSetting, getWhatsAppConfig, setSetting } from "@/lib/s
 import { createFileResource } from "@/services/resources";
 import { conciergeRoute, TEAM } from "./agents";
 import { ACTIVE, approvePlan, changePlan, createMission, decidePost, say, setMissionState, stepMission } from "./engine";
+import { approveAllReady, buildReport, leadAction, runRoutine } from "@/growth/engine";
 import { downloadMedia, recordInbound, resendWaiting, sendText, type Inbound } from "./whatsapp";
 
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4", "application/pdf": "pdf" };
@@ -56,6 +57,16 @@ export async function handleInbound(msg: Inbound) {
       } else if (action === "post_ok" || action === "post_skip") {
         await decidePost(id, action === "post_ok");
         await sendText(action === "post_ok" ? "Approved. It goes out at its scheduled time." : "Skipped.");
+      } else if (action === "out_all") {
+        const n = await approveAllReady();
+        await sendText(n ? `Approved ${n} email${n > 1 ? "s" : ""}. They go out within the daily limit, and I'll tell you when people reply.` : "There were no drafts waiting.");
+        void runRoutine("send").catch(() => {});
+      } else if (action === "out_view") {
+        await sendText("Okay. They're on the Leads and Outreach page; approve or edit them there whenever you like.");
+      } else if (action === "lead_done" || action === "lead_skip" || action === "reply_ok" || action === "reply_mine") {
+        const map = { lead_done: "done", lead_skip: "skip", reply_ok: "reply_ok", reply_mine: "reply_mine" } as const;
+        await leadAction(id, map[action]);
+        await sendText(action === "reply_ok" ? "Sent your answer. ✅" : action === "reply_mine" ? "Okay, it's yours. I won't follow up on it." : action === "lead_done" ? "Noted. 👍" : "Skipped.");
       }
     } catch (err) {
       await sendText(err instanceof Error ? err.message : "That did not work.");
@@ -104,6 +115,15 @@ export async function handleInbound(msg: Inbound) {
       case "status":
         await sendText(await statusText());
         return;
+      case "report":
+        await sendText((await buildReport()).text.slice(0, 4000));
+        return;
+      case "improve": {
+        const learnings = await getSetting<string[]>("cmo.learnings", []);
+        await setSetting("cmo.learnings", [...learnings, `From the owner: ${decision.feedback || msg.text}`].slice(-30));
+        await sendText(decision.reply || "Thanks, the whole team will use that from now on.");
+        return;
+      }
       case "approve_plan": {
         const waiting = missions.find((m) => m.status === "awaiting_plan");
         if (!waiting) return void (await sendText("There's no plan waiting for approval right now."));

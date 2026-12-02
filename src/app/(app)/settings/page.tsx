@@ -120,7 +120,7 @@ export default function SettingsPage() {
           <div className="space-y-4">
             <VideoProviderPanel
               title="AI video provider"
-              intro="Optional. Makes short AI clips for storyboard scenes and video ads. Clips are only made when you ask for one, and a daily limit applies. Zhipu CogVideoX-Flash is free. The others charge per clip."
+              intro="Optional. Makes short AI clips for storyboard scenes and video ads. Clips are only made when you ask for one, and a daily limit applies. Agnes AI (Video 2.5 Flash, free for now) and Zhipu CogVideoX-Flash are free. The others charge per clip."
               info={data.video}
               presets={data.videoPresets}
               busy={busy === "video"}
@@ -128,7 +128,7 @@ export default function SettingsPage() {
             />
             <VideoProviderPanel
               title="Backup video provider"
-              intro="Optional. When the main provider fails or blocks a clip, the same clip is tried once with this one. Google Gemini often blocks videos of realistic people, so a second provider such as the free Zhipu one or a fal.ai model helps."
+              intro="Optional. When the main provider fails or blocks a clip, the same clip is tried once with this one. Google Gemini often blocks videos of realistic people, so a second provider such as the free Agnes or Zhipu one, or Replicate (Wan 2.2 fast, about $0.05 a clip), helps."
               info={data.videoBackup}
               presets={data.videoPresets}
               busy={busy === "videoBackup"}
@@ -304,7 +304,10 @@ function CmoSettings({ data, busy, save }: { data: any; busy: string | null; sav
   const [publicUrl, setPublicUrl] = useState(data.publicUrl ?? "");
   const [wa, setWa] = useState({ phoneNumberId: data.whatsapp.phoneNumberId, ownerPhone: data.whatsapp.ownerPhone, templateName: data.whatsapp.templateName, templateLang: data.whatsapp.templateLang, token: "", appSecret: "", verifyToken: "" });
   const [li, setLi] = useState({ author: data.linkedin.author, version: data.linkedin.version, token: "" });
+  const [devto, setDevto] = useState({ publish: data.devto.publish, apiKey: "" });
+  const [blog, setBlog] = useState({ repo: data.blog.repo, branch: data.blog.branch, folder: data.blog.folder, siteUrl: data.blog.siteUrl, token: "" });
   const toggle = (c: string) => setCmo({ ...cmo, channels: cmo.channels.includes(c) ? cmo.channels.filter((x: string) => x !== c) : [...cmo.channels, c] });
+  const CHANNEL_LABEL: Record<string, string> = { instagram: "Instagram", linkedin: "LinkedIn", devto: "dev.to articles", blog: "Blog articles (GitHub Pages)" };
   const webhook = publicUrl ? `${publicUrl.replace(/\/+$/, "")}/api/whatsapp/webhook` : "";
   return (
     <div className="grid lg:grid-cols-2 gap-4 items-start">
@@ -324,8 +327,10 @@ function CmoSettings({ data, busy, save }: { data: any; busy: string | null; sav
                 <option value="auto">Post to Instagram and LinkedIn by itself</option>
               </Select>
             </Field>
+            <p className="text-[13px] text-ink-3 -mt-1">Articles go to dev.to and the blog by themselves once those are connected below, whichever you choose here.</p>
             <fieldset className="text-sm"><legend className="font-semibold mb-1">Channels</legend>
-              <div className="flex gap-4">{["instagram", "linkedin"].map((c) => <label key={c} className="flex items-center gap-2"><input type="checkbox" checked={cmo.channels.includes(c)} onChange={() => toggle(c)} /> {c === "instagram" ? "Instagram" : "LinkedIn"}</label>)}</div>
+              <div className="flex gap-x-4 gap-y-2 flex-wrap">{["instagram", "linkedin", "devto", "blog"].map((c) => <label key={c} className="flex items-center gap-2"><input type="checkbox" checked={cmo.channels.includes(c)} onChange={() => toggle(c)} /> {CHANNEL_LABEL[c]}</label>)}</div>
+              <p className="text-[13px] text-ink-3 mt-1">With Instagram and LinkedIn the CMO makes pictures, reels, stories and carousels. With dev.to or the blog it also writes SEO articles.</p>
             </fieldset>
             <div className="grid sm:grid-cols-2 gap-3">
               <Field label="Most posts per goal"><Input type="number" min={1} max={14} value={cmo.maxPostsPerMission} onChange={(e) => setCmo({ ...cmo, maxPostsPerMission: Number(e.target.value) })} /></Field>
@@ -343,6 +348,22 @@ function CmoSettings({ data, busy, save }: { data: any; busy: string | null; sav
             <Notice>WhatsApp sends messages to this address, and Instagram downloads posts from it. Use your domain, or the trycloudflare link while testing. A quick tunnel link changes every time it restarts, so update it here and in the WhatsApp dashboard when it does.</Notice>
             <Field label="Public address"><Input value={publicUrl} onChange={(e) => setPublicUrl(e.target.value)} placeholder="https://example.trycloudflare.com" /></Field>
             <Button type="submit" variant="secondary" busy={busy === "publicUrl"}>Save address</Button>
+          </form>
+        </Panel>
+        <Panel title="SEO articles: dev.to and blog">
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("devto", { devto: { publish: devto.publish, apiKey: devto.apiKey || undefined }, blog: { ...blog, token: blog.token || undefined } }, "Article publishing saved"); setDevto({ ...devto, apiKey: "" }); setBlog({ ...blog, token: "" }); }}>
+            <Notice>Every article gets a cover picture. It is published on your blog first, then on dev.to pointing back to the blog, so Google credits your site.</Notice>
+            <Field label="dev.to API key" hint={data.devto.hasKey ? "A key is saved." : "dev.to, Settings, Extensions, DEV Community API Keys."}><Input type="password" autoComplete="off" value={devto.apiKey} onChange={(e) => setDevto({ ...devto, apiKey: e.target.value })} /></Field>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={devto.publish} onChange={() => setDevto({ ...devto, publish: !devto.publish })} /> Publish on dev.to straight away (off: save as a dev.to draft for you to publish)</label>
+            <Field label="Blog repository" hint="A GitHub Pages (Jekyll) repository, as owner/name, for example plinkmind/plinkmind.github.io."><Input value={blog.repo} onChange={(e) => setBlog({ ...blog, repo: e.target.value })} /></Field>
+            <Field label="GitHub token" hint={data.blog.hasToken ? "A token is saved." : "A fine-grained token for that one repository, with Contents: read and write."}><Input type="password" autoComplete="off" value={blog.token} onChange={(e) => setBlog({ ...blog, token: e.target.value })} /></Field>
+            <div className="grid sm:grid-cols-3 gap-3">
+              <Field label="Branch"><Input value={blog.branch} placeholder="main" onChange={(e) => setBlog({ ...blog, branch: e.target.value })} /></Field>
+              <Field label="Posts folder"><Input value={blog.folder} placeholder="_posts" onChange={(e) => setBlog({ ...blog, folder: e.target.value })} /></Field>
+              <Field label="Blog address"><Input value={blog.siteUrl} placeholder={data.blog.effectiveSiteUrl || "https://plinkmind.github.io"} onChange={(e) => setBlog({ ...blog, siteUrl: e.target.value })} /></Field>
+            </div>
+            {(data.devto.problem || data.blog.problem) && <Notice tone="warn">{[cmo.channels.includes("devto") && data.devto.problem, cmo.channels.includes("blog") && data.blog.problem].filter(Boolean).join(" ") || "Connect dev.to or the blog, then tick them under Channels to get articles."}</Notice>}
+            <Button type="submit" variant="secondary" busy={busy === "devto"}>Save article publishing</Button>
           </form>
         </Panel>
         <Panel title="LinkedIn">

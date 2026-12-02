@@ -4,9 +4,10 @@
 import { desc, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
-import type { CmoPlan } from "@/db/schema";
+import type { CmoChannel, CmoFormat, CmoPlan } from "@/db/schema";
 import { getSetting } from "@/lib/settings";
 import { aiJson, asList, asText } from "@/ads/ai";
+import { getVoice, voiceBlock } from "@/growth/config";
 import { IMAGE_PROMPT_GUIDE, STOCK_QUERY_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
 
 export const TEAM = {
@@ -32,8 +33,10 @@ export async function companyContext() {
     .orderBy(desc(schema.resources.updatedAt))
     .limit(8);
   const learnings = await getSetting<string[]>("cmo.learnings", []);
+  const voice = voiceBlock(await getVoice());
   const b = brand?.brand;
   return [
+    voice,
     b ? `Brand profile from the website: ${JSON.stringify({ name: b.name, oneLiner: b.oneLiner, products: b.products, audience: b.audience, tone: b.tone, valueProps: b.valueProps, proofPoints: b.proofPoints, offers: b.offers, avoid: b.avoid, website: b.url })}` : "No brand scan yet. Use the company rules and files below.",
     files.length ? `Company files:\n${files.map((f) => `- ${f.title}: ${f.description} ${f.text.slice(0, 600)}`).join("\n")}` : "",
     learnings.length ? `Lessons from earlier missions (use them):\n${learnings.slice(-12).map((l) => `- ${l}`).join("\n")}` : "",
@@ -53,8 +56,15 @@ const planSchema = z.object({
     .array(
       z.object({
         title: z.unknown().transform(asText),
-        format: z.unknown().transform((v) => (String(v).toLowerCase().includes("reel") || String(v).toLowerCase().includes("video") ? "reel" : "image") as "image" | "reel"),
-        channels: z.unknown().transform((v) => asList(v).map((c) => c.toLowerCase()).filter((c): c is "instagram" | "linkedin" => c === "instagram" || c === "linkedin")),
+        format: z.unknown().transform((v): CmoFormat => {
+          const f = String(v).toLowerCase();
+          if (f.includes("reel") || f.includes("video")) return "reel";
+          if (f.includes("story") || f.includes("stories")) return "story";
+          if (f.includes("carousel") || f.includes("slides")) return "carousel";
+          if (f.includes("article") || f.includes("blog") || f.includes("seo")) return "article";
+          return "image";
+        }),
+        channels: z.unknown().transform((v) => asList(v).map((c) => c.toLowerCase().replace(/[^a-z]/g, "")).map((c) => (c === "githubpages" ? "blog" : c)).filter((c): c is CmoChannel => ["instagram", "linkedin", "devto", "blog"].includes(c))),
         day: z.coerce.number().int().min(0).max(30).catch(0),
         time: z.unknown().transform((v) => (/^\d{1,2}:\d{2}$/.test(asText(v)) ? asText(v).padStart(5, "0") : "18:00")),
         pillar: z.unknown().transform(asText),
@@ -73,8 +83,9 @@ export async function strategistPlan(opts: { goal: string; feedback?: string | n
     system: `You are the Chief Marketing Officer of Plinkmind, leading a team of AI agents. You turn a goal into a concrete organic social plan your team can produce without help.
 Think like a strong CMO: one clear objective, the right audience, 2 to 4 content pillars, a realistic posting rhythm, and measurable KPIs (reach, engagement rate, profile visits, website clicks).
 Rules:
-- Only these channels exist: ${opts.channels.join(", ")}. Instagram suits reels and visual posts; LinkedIn suits B2B proof, explainers and thought leadership.
-- Formats: "image" (one designed picture with a short line of text) or "reel" (a 10 to 20 second vertical video made of 3 to 5 scenes with moving pictures and captions).
+- Only these channels exist: ${opts.channels.join(", ")}. Instagram suits reels, stories, carousels and visual posts; LinkedIn suits B2B proof, carousels, explainers and thought leadership; "devto" (dev.to) and "blog" (the company blog) take SEO articles only.
+- Formats: "image" (one designed picture with a short line of text), "reel" (a 10 to 20 second vertical video made of 3 to 5 scenes with moving pictures and captions), "story" (one vertical picture for Instagram stories, morning or evening, light and timely)${opts.channels.some((c) => c === "instagram" || c === "linkedin") ? ', "carousel" (3 to 6 slides that teach or list something, saved and shared a lot)' : ""}${opts.channels.some((c) => c === "devto" || c === "blog") ? ', "article" (an 800 to 1400 word SEO article answering a question the audience searches for, with a cover picture; channels devto and/or blog, optionally linkedin to announce it)' : ""}.
+- Mix the formats when the channels allow it. Articles only go to devto, blog and linkedin; stories only to instagram.
 - At most ${opts.maxPosts} posts. Spread them over days (day 0 is the first day), at good local times ("HH:MM", 24-hour).
 - "needs" lists what only a human can give that would clearly improve the work, such as real product photos, a demo video or a client permission. Ask for at most 3 things. The team proceeds without them.
 - No paid ads, no spending, no fake engagement, no invented claims.`,
@@ -84,15 +95,32 @@ ${opts.feedback ? `The owner asked for these changes to the last plan: ${opts.fe
 
 ${await companyContext()}
 
-Return JSON: {"summary": 2 to 3 sentences for the owner, "objective", "audience", "pillars": [], "kpis": [], "needs": [], "posts": [{"title", "format": "image"|"reel", "channels": [], "day", "time", "pillar", "brief": what the post says and shows, and why}]}`,
+Return JSON: {"summary": 2 to 3 sentences for the owner, "objective", "audience", "pillars": [], "kpis": [], "needs": [], "posts": [{"title", "format": "image"|"reel"|"story"|"carousel"|"article", "channels": [], "day", "time", "pillar", "brief": what the post says and shows, and why}]}`,
   });
   return {
     ...out,
     needs: out.needs.slice(0, 3),
     posts: out.posts
       .slice(0, opts.maxPosts)
-      .map((p, i) => ({ ...p, ref: `P${i + 1}`, channels: p.channels.filter((c) => opts.channels.includes(c)).length ? p.channels.filter((c) => opts.channels.includes(c)) : (opts.channels as ("instagram" | "linkedin")[]) })),
+      .map((p, i) => ({ ...p, ref: `P${i + 1}`, channels: fitChannels(p.format, p.channels, opts.channels as CmoChannel[]) }))
+      .map((p) => (p.channels.length ? p : { ...p, format: "image" as CmoFormat, channels: fitChannels("image", [], opts.channels as CmoChannel[]) }))
+      .filter((p) => p.channels.length),
   };
+}
+
+/** Channels a format can go to. An article never goes to Instagram; a story only goes there. */
+const FORMAT_CHANNELS: Record<CmoFormat, CmoChannel[]> = {
+  image: ["instagram", "linkedin"],
+  reel: ["instagram", "linkedin"],
+  carousel: ["instagram", "linkedin"],
+  story: ["instagram"],
+  article: ["devto", "blog", "linkedin"],
+};
+
+export function fitChannels(format: CmoFormat, wanted: CmoChannel[], available: CmoChannel[]): CmoChannel[] {
+  const allowed = FORMAT_CHANNELS[format].filter((c) => available.includes(c));
+  const picked = wanted.filter((c) => allowed.includes(c));
+  return picked.length ? picked : allowed;
 }
 
 const draftSchema = z.object({
@@ -113,6 +141,15 @@ const draftSchema = z.object({
     )
     .max(6)
     .optional(),
+  slides: z.array(z.object({ heading: z.unknown().transform((v) => asText(v).slice(0, 90)), body: z.unknown().transform((v) => asText(v).slice(0, 220)) })).max(8).optional(),
+  article: z
+    .object({
+      title: z.unknown().transform((v) => asText(v).slice(0, 120)),
+      description: z.unknown().transform((v) => asText(v).slice(0, 160)),
+      body: z.unknown().transform((v) => asText(v).slice(0, 20000)),
+      tags: z.unknown().transform((v) => asList(v).map((t) => t.replace(/^#/, "")).slice(0, 6)),
+    })
+    .optional(),
 });
 export type Draft = z.infer<typeof draftSchema>;
 
@@ -128,6 +165,9 @@ export async function copywriterDraft(opts: { post: { title: string; format: str
 - "onImageText": at most 8 words shown on the picture or first frame.
 - "onImageText" and each scene's "onScreenText" must work on their own as a scroll-stopping line: a question, a bold claim the brand can back, or a before/after. No vague slogans.
 - For a reel, "scenes": 3 to 5 scenes of 3 to 5 seconds; the first one is the hook, the last one shows the call to action.
+- For a story, "onImageText" is the whole message (at most 10 words) and "caption" can stay short; stories have no caption on Instagram.
+- For a carousel, "slides": 3 to 6 slides; slide 1 is the hook ("heading" only), the middle slides each teach one point ("heading" plus one or two sentences of "body"), and the last slide is the call to action.
+- For an article, "article": {"title" (what people search for, under 70 characters), "description" (under 155 characters), "body" (Markdown, 800 to 1400 words, H2 sections, a short intro, practical steps or examples, a conclusion with a call to visit plinkmind.world), "tags" (4)}. Every fact must come from the company information below or be common knowledge; no invented statistics. "caption" and "linkedinText" announce the article.
 - Every visual must show this company's real product or service in use by its real audience, as described in the brand profile and company files below.
 ${IMAGE_PROMPT_GUIDE}
 ${VIDEO_PROMPT_GUIDE}
@@ -139,7 +179,7 @@ ${opts.notes ? `The Reviewer sent your last draft back with these notes. Fix all
 
 ${await companyContext()}
 
-Return JSON: {"caption", "linkedinText", "hashtags": [], "onImageText", "imagePrompt", "stockQuery"${opts.post.format === "reel" ? ', "scenes": [{"onScreenText", "aiPrompt", "stockQuery", "durationSec"}]' : ""}}`,
+Return JSON: {"caption", "linkedinText", "hashtags": [], "onImageText", "imagePrompt", "stockQuery"${opts.post.format === "reel" ? ', "scenes": [{"onScreenText", "aiPrompt", "stockQuery", "durationSec"}]' : ""}${opts.post.format === "carousel" ? ', "slides": [{"heading", "body"}]' : ""}${opts.post.format === "article" ? ', "article": {"title", "description", "body", "tags": []}' : ""}}`,
   });
 }
 
@@ -155,7 +195,7 @@ export async function reviewerCheck(opts: { post: { title: string; format: strin
     temperature: 0.2,
     schema: reviewSchema,
     system: `You are the Reviewer on Plinkmind's AI marketing team: brand guardian and quality editor. Be strict but fair.
-Send the draft back ("revise") if any of these fail: the first line hooks; it fits each platform; the call to action is clear; hashtags are relevant; it sounds like Plinkmind; it makes no invented or unprovable claims (clients, numbers, awards, guarantees); and the image and video prompts show the real product in a specific, real situation with camera and lighting direction, instead of generic or abstract technology imagery.
+Send the draft back ("revise") if any of these fail: for an article, every fact is supported by the company information or is common knowledge, and it reads as genuinely useful rather than an advert; the first line hooks; it fits each platform; the call to action is clear; hashtags are relevant; it sounds like Plinkmind; it makes no invented or unprovable claims (clients, numbers, awards, guarantees); and the image and video prompts show the real product in a specific, real situation with camera and lighting direction, instead of generic or abstract technology imagery.
 Approve when it is good enough to post. Give at most 4 short, concrete notes.`,
     prompt: `Post: ${JSON.stringify(opts.post)}\nDraft: ${JSON.stringify(opts.draft)}\n\n${await companyContext()}\n\nReturn JSON: {"verdict": "approve"|"revise", "score": 0-10, "notes": []}`,
   });
@@ -175,7 +215,7 @@ export async function analystReport(opts: { goal: string; posts: { title: string
 }
 
 const conciergeSchema = z.object({
-  action: z.enum(["new_goal", "status", "approve_plan", "change_plan", "pause", "resume", "stop", "set_mode", "chat"]).catch("chat"),
+  action: z.enum(["new_goal", "status", "report", "improve", "approve_plan", "change_plan", "pause", "resume", "stop", "set_mode", "chat"]).catch("chat"),
   goal: z.unknown().transform(asText).optional(),
   feedback: z.unknown().transform(asText).optional(),
   autonomy: z.unknown().transform((v) => (["approve_each", "approve_plan", "full"].includes(String(v)) ? (String(v) as "approve_each" | "approve_plan" | "full") : undefined)).optional(),
@@ -190,7 +230,9 @@ export async function conciergeRoute(message: string, state: unknown) {
     schema: conciergeSchema,
     system: `You are the WhatsApp concierge for Plinkmind's AI CMO. The owner writes to you in any language (often Hinglish). Pick one action:
 - "new_goal": they want something achieved (more reach, engagement, followers, website visits, a launch, a campaign). Put a clear one-line goal in "goal".
-- "status": they ask how things are going.
+- "status": they ask how the CMO's missions and posts are going.
+- "report": they ask for today's report, the leads, emails, replies, or what is stuck.
+- "improve": they tell the team something to do better or differently from now on (a lesson, a rule, a preference). Put it in "feedback".
 - "approve_plan": they approve the plan that is waiting.
 - "change_plan": they want the waiting plan changed. Put their wishes in "feedback".
 - "pause", "resume", "stop": for the running mission.

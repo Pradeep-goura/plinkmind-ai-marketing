@@ -16,7 +16,9 @@ import { renderCreative } from "@/media/template-creative";
 import { startRender, waitForRender } from "@/media/video";
 import { createFileResource } from "@/services/resources";
 import { analystReport, copywriterDraft, reviewerCheck, strategistPlan, TEAM, type Draft } from "./agents";
-import { instagramInsights, publishInstagram, publishLinkedIn } from "./social";
+import { publishBlog, publishDevto } from "./blog";
+import { publicMediaUrl } from "./media-link";
+import { instagramInsights, publishInstagram, publishInstagramCarousel, publishLinkedIn, publishLinkedInImages } from "./social";
 import { sendButtons, sendFile, sendText } from "./whatsapp";
 
 type Mission = typeof schema.cmoMissions.$inferSelect;
@@ -166,14 +168,47 @@ async function picture(missionId: string, index: number, prompt: string, width: 
   return { data: null, source: "the brand design" };
 }
 
-async function produceImage(m: Mission, post: Post, d: Draft, index: number) {
-  await say(m.id, TEAM.designer, `Making the picture for "${post.title}".`, { to: TEAM.copywriter });
-  const pic = await picture(m.id, index, d.imagePrompt, 1080, 1350, d.stockQuery);
+async function produceImage(m: Mission, post: Post, d: Draft, index: number, height = 1350) {
+  await say(m.id, TEAM.designer, `Making the ${height > 1600 ? "story picture" : "picture"} for "${post.title}".`, { to: TEAM.copywriter });
+  const pic = await picture(m.id, index, d.imagePrompt, 1080, height, d.stockQuery);
   const brand = await getSetting<{ primary?: string; ink?: string }>("brand", {});
-  const png = await renderCreative({ width: 1080, height: 1350, heading: d.onImageText || post.title, footer: "plinkmind.world", background: pic.data, primaryColor: brand.primary, inkColor: brand.ink, showLogo: true });
+  const png = await renderCreative({ width: 1080, height, heading: d.onImageText || post.title, footer: "plinkmind.world", background: pic.data, primaryColor: brand.primary, inkColor: brand.ink, showLogo: true });
   const file = await createFileResource({ title: `CMO post: ${post.title}`, description: `Made by the AI CMO for: ${m.goal}. Picture from ${pic.source}.`, category: "campaign", trustLevel: "ai_draft", fileName: "post.png", data: png, createdBy: "cmo" });
   await say(m.id, TEAM.designer, `Picture ready, using ${pic.source}.`, { kind: "done" });
   return file.id;
+}
+
+/** A carousel: the first slide carries the hook over a picture, the rest teach one point each on the brand colour. */
+async function produceCarousel(m: Mission, post: Post, d: Draft, index: number) {
+  const slides = (d.slides?.length ? d.slides : [{ heading: d.onImageText || post.title, body: "" }]).slice(0, 6);
+  await say(m.id, TEAM.designer, `Designing a ${slides.length}-slide carousel for "${post.title}".`, { to: TEAM.copywriter });
+  const brand = await getSetting<{ primary?: string; ink?: string }>("brand", {});
+  const cover = await picture(m.id, index, d.imagePrompt, 1080, 1350, d.stockQuery);
+  const ids: string[] = [];
+  for (const [i, slide] of slides.entries()) {
+    const png = await renderCreative({ width: 1080, height: 1350, heading: slide.heading, body: slide.body, footer: `plinkmind.world · ${i + 1}/${slides.length}`, background: i === 0 ? cover.data : null, primaryColor: brand.primary, inkColor: brand.ink, showLogo: i === 0 || i === slides.length - 1 });
+    ids.push((await createFileResource({ title: `CMO carousel: ${post.title} (${i + 1})`, description: `Slide ${i + 1} of ${slides.length}, made by the AI CMO for: ${m.goal}.`, category: "campaign", trustLevel: "ai_draft", fileName: `slide-${i + 1}.png`, data: png, createdBy: "cmo" })).id);
+  }
+  await setPost(post.id, { extraResourceIds: ids.slice(1) });
+  await say(m.id, TEAM.designer, `Carousel ready: ${slides.length} slides, cover picture from ${cover.source}.`, { kind: "done" });
+  return ids[0];
+}
+
+const articleSlug = (title: string) => title.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70) || "article";
+
+/** An SEO article: the text is kept on the post, and a cover picture and a Markdown copy go to the library. */
+async function produceArticle(m: Mission, post: Post, d: Draft, index: number) {
+  if (!d.article?.body || d.article.body.length < 400) throw new Error("The Copywriter did not write the article body.");
+  const article = { title: d.article.title || post.title, description: d.article.description, body: d.article.body, tags: d.article.tags.length ? d.article.tags : post.pillar ? [post.pillar] : [], slug: articleSlug(d.article.title || post.title) };
+  await say(m.id, TEAM.designer, `Making the cover for the article "${article.title}".`, { to: TEAM.copywriter });
+  const pic = await picture(m.id, index, d.imagePrompt, 1000, 420, d.stockQuery);
+  const brand = await getSetting<{ primary?: string; ink?: string }>("brand", {});
+  const png = await renderCreative({ width: 1000, height: 420, heading: d.onImageText || article.title, footer: "plinkmind.world", background: pic.data, primaryColor: brand.primary, inkColor: brand.ink, showLogo: true });
+  const cover = await createFileResource({ title: `Article cover: ${article.title}`, description: `Cover for an AI CMO article. Picture from ${pic.source}.`, category: "campaign", trustLevel: "ai_draft", fileName: "cover.png", data: png, createdBy: "cmo" });
+  const md = await createFileResource({ title: `Article: ${article.title}`, description: article.description, category: "content", trustLevel: "ai_draft", fileName: `${article.slug}.md`, data: Buffer.from(`# ${article.title}\n\n${article.body}\n`), createdBy: "cmo" });
+  await setPost(post.id, { article, extraResourceIds: [md.id] });
+  await say(m.id, TEAM.designer, `Article and cover ready (${article.body.split(/\s+/).length} words).`, { kind: "done" });
+  return cover.id;
 }
 
 async function produceReel(m: Mission, post: Post, d: Draft, index: number) {
@@ -226,7 +261,11 @@ async function produce(m: Mission, post: Post, cfgAutonomy: string, index: numbe
     draft = await copywriterDraft({ post: info, plan: p, notes: review.notes.join("\n"), previous: draft });
   }
   await setPost(post.id, { caption: draft.caption, linkedinText: draft.linkedinText || draft.caption, hashtags: draft.hashtags, onImageText: draft.onImageText, imagePrompt: draft.imagePrompt, scenes: draft.scenes ?? [] });
-  const resourceId = post.format === "reel" ? await produceReel(m, post, draft, index) : await produceImage(m, post, draft, index);
+  const resourceId =
+    post.format === "reel" ? await produceReel(m, post, draft, index)
+    : post.format === "carousel" ? await produceCarousel(m, post, draft, index)
+    : post.format === "article" ? await produceArticle(m, post, draft, index)
+    : await produceImage(m, post, draft, index, post.format === "story" ? 1920 : 1350);
   const planPost = p.posts.find((x) => x.ref === post.ref);
   const cfg = await getCmoConfig();
   const at = scheduleTime(m.startsAt ?? new Date(), planPost?.day ?? 0, planPost?.time ?? "18:00", cfg.utcOffsetMinutes);
@@ -255,55 +294,95 @@ export async function decidePost(postId: string, approve: boolean) {
   await say(post.missionId, TEAM.cmo, `You ${approve ? "approved" : "skipped"} ${post.ref} "${post.title}".`, { kind: "human" });
 }
 
-/** Posts it to each channel, or sends it to the owner to upload, depending on Settings. */
+const SOCIAL = ["instagram", "linkedin"];
+
+/** Sends a post to the owner on WhatsApp, with every file and the text for each channel, ready to upload. */
+async function sendToOwner(post: Post, intro: string, links: string[] = []) {
+  const files = post.format === "carousel" ? [post.resourceId!, ...post.extraResourceIds] : [post.resourceId!];
+  await sendFile(files[0], `${intro}${post.format === "story" ? " (post it as a story)" : post.format === "carousel" ? ` (slide 1 of ${files.length})` : ""}`);
+  for (const [i, id] of files.slice(1).entries()) await sendFile(id, `Slide ${i + 2} of ${files.length}`);
+  if (post.format === "article" && post.extraResourceIds[0] && !links.length) await sendFile(post.extraResourceIds[0], `The article "${post.article?.title ?? post.title}" (Markdown)`);
+  const link = links.length ? `\n\n${links.join("\n")}` : "";
+  if (post.channels.includes("instagram") && post.format !== "story") await sendText(`*Instagram caption* (copy and paste):\n\n${fullCaption(post)}`);
+  if (post.channels.includes("linkedin")) await sendText(`*LinkedIn text* (copy and paste):\n\n${post.linkedinText}${link}\n\n${post.hashtags.slice(0, 5).map((h) => `#${h}`).join(" ")}`);
+}
+
+/**
+ * Posts to each channel. Articles go to dev.to and the blog by themselves; Instagram and LinkedIn follow
+ * the publishing setting (posted automatically, or sent to the owner on WhatsApp to upload).
+ */
 export async function publish(m: Mission, post: Post, opts: { forceAuto?: boolean } = {}) {
   const cfg = await getCmoConfig();
   const db = await getDb();
   const [file] = await db.select().from(schema.resources).where(eq(schema.resources.id, post.resourceId!));
   if (!file) return setPost(post.id, { status: "failed", error: "The post's file is missing." });
-  if (cfg.publishMode === "whatsapp" && !opts.forceAuto) {
-    await say(m.id, TEAM.publisher, `${post.ref} is due. Sent it to you on WhatsApp to upload.`, { to: TEAM.cmo });
-    await notify(async () => {
-      await sendFile(post.resourceId!, `Time to post ${post.ref}: ${post.title}`);
-      if (post.channels.includes("instagram")) await sendText(`*Instagram caption* (copy and paste):\n\n${fullCaption(post)}`);
-      if (post.channels.includes("linkedin")) await sendText(`*LinkedIn text* (copy and paste):\n\n${post.linkedinText}\n\n${post.hashtags.slice(0, 5).map((h) => `#${h}`).join(" ")}`);
-    });
-    return setPost(post.id, { status: "sent_manual", publishedAt: new Date() });
-  }
   const results = { ...post.results };
   const errors: string[] = [];
-  for (const channel of post.channels) {
-    if (channel === "instagram" && !results.instagram?.mediaId) {
+  // The blog first, so dev.to can point search engines to it as the original.
+  if (post.article) {
+    if (post.channels.includes("blog") && !results.blog?.url) {
       try {
-        results.instagram = await publishInstagram(file.id, file.mimeType ?? "image/png", fullCaption(post).slice(0, 2200));
-        await say(m.id, TEAM.publisher, `Posted ${post.ref} on Instagram.${results.instagram.permalink ? ` ${results.instagram.permalink}` : ""}`, { kind: "done" });
+        const storageKey = file.storageKey;
+        results.blog = await publishBlog(post.article, storageKey ? await getStorage().read(storageKey) : null);
+        await say(m.id, TEAM.publisher, `Published ${post.ref} on the blog: ${results.blog.url}`, { kind: "done" });
       } catch (err) {
-        errors.push(`Instagram: ${(err as Error).message}`);
+        errors.push(`Blog: ${(err as Error).message}`);
       }
     }
-    if (channel === "linkedin" && !results.linkedin?.postUrn) {
+    if (post.channels.includes("devto") && !results.devto?.id) {
       try {
-        results.linkedin = await publishLinkedIn(file.id, `${post.linkedinText}\n\n${post.hashtags.slice(0, 5).map((h) => `#${h}`).join(" ")}`);
-        await say(m.id, TEAM.publisher, `Posted ${post.ref} on LinkedIn.`, { kind: "done" });
+        const cover = (results.blog as { imageUrl?: string | null } | undefined)?.imageUrl ?? (await publicMediaUrl(file.id, "jpg", 10 * 365 * 86400000));
+        results.devto = await publishDevto(post.article, cover, results.blog?.url ?? null);
+        await say(m.id, TEAM.publisher, `Published ${post.ref} on dev.to: ${results.devto.url}`, { kind: "done" });
       } catch (err) {
-        errors.push(`LinkedIn: ${(err as Error).message}`);
+        errors.push(`dev.to: ${(err as Error).message}`);
       }
     }
   }
-  const anyPosted = Boolean(results.instagram?.mediaId || results.linkedin?.postUrn);
+  const articleLinks = [results.blog?.url, results.devto?.url].filter((u): u is string => Boolean(u));
+  const social = post.channels.filter((c) => SOCIAL.includes(c));
+  let manual = false;
+  if (social.length && cfg.publishMode === "whatsapp" && !opts.forceAuto) {
+    manual = true;
+    await say(m.id, TEAM.publisher, `${post.ref} is due. Sent it to you on WhatsApp to upload.`, { to: TEAM.cmo });
+    await notify(() => sendToOwner(post, `Time to post ${post.ref}: ${post.title}`, articleLinks));
+  } else {
+    for (const channel of social) {
+      if (channel === "instagram" && !results.instagram?.mediaId) {
+        try {
+          results.instagram =
+            post.format === "carousel" ? await publishInstagramCarousel([file.id, ...post.extraResourceIds], fullCaption(post).slice(0, 2200))
+            : await publishInstagram(file.id, file.mimeType ?? "image/png", fullCaption(post).slice(0, 2200), { story: post.format === "story" });
+          await say(m.id, TEAM.publisher, `Posted ${post.ref} on Instagram${post.format === "story" ? " stories" : ""}.${results.instagram.permalink ? ` ${results.instagram.permalink}` : ""}`, { kind: "done" });
+        } catch (err) {
+          errors.push(`Instagram: ${(err as Error).message}`);
+        }
+      }
+      if (channel === "linkedin" && !results.linkedin?.postUrn) {
+        try {
+          const text = `${post.linkedinText}${articleLinks.length ? `\n\n${articleLinks[0]}` : ""}\n\n${post.hashtags.slice(0, 5).map((h) => `#${h}`).join(" ")}`;
+          results.linkedin = post.format === "carousel" ? await publishLinkedInImages([file.id, ...post.extraResourceIds], text) : await publishLinkedIn(file.id, text);
+          await say(m.id, TEAM.publisher, `Posted ${post.ref} on LinkedIn.`, { kind: "done" });
+        } catch (err) {
+          errors.push(`LinkedIn: ${(err as Error).message}`);
+        }
+      }
+    }
+  }
+  const anyPosted = Boolean(results.instagram?.mediaId || results.linkedin?.postUrn || results.devto?.id || results.blog?.url);
   if (errors.length) {
     await say(m.id, TEAM.publisher, `Could not post ${post.ref}: ${errors.join(" | ")}`, { kind: "error" });
     // Rather than lose the post, the owner gets it to upload by hand.
     await notify(async () => {
       await sendText(`I couldn't post ${post.ref} "${post.title}" myself:\n${errors.join("\n")}\n\nHere it is to upload yourself:`);
-      await sendFile(post.resourceId!, post.title);
-      await sendText(fullCaption(post));
+      await sendToOwner(post, post.title, articleLinks);
     });
-  } else {
-    const links = [results.instagram?.permalink].filter(Boolean).join("\n");
+  } else if (!manual) {
+    const links = [results.instagram?.permalink, ...articleLinks].filter(Boolean).join("\n");
     await notify(() => sendText(`✅ Posted ${post.ref} "${post.title}" on ${post.channels.join(" and ")}.${links ? `\n${links}` : ""}`));
   }
-  return setPost(post.id, { results, status: anyPosted ? "published" : "failed", publishedAt: anyPosted ? new Date() : null, error: errors.join("\n") || null });
+  const status = anyPosted ? "published" : manual ? "sent_manual" : "failed";
+  return setPost(post.id, { results, status, publishedAt: anyPosted || manual ? new Date() : null, error: errors.join("\n") || null });
 }
 
 async function readMetrics(post: Post) {

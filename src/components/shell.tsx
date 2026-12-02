@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { BarChart3, Bot, CalendarDays, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Network, PenLine, Plug, Search, Settings, Target, X, Rocket, Crown } from "lucide-react";
+import { BarChart3, Bot, CalendarDays, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Network, PenLine, Plug, Search, Settings, Target, X, Rocket, Crown, Radar } from "lucide-react";
 import { api } from "@/lib/client";
 
 const GROUPS = [
   { label: "Command", items: [
     { href: "/cmo", label: "AI CMO", icon: Crown },
+    { href: "/growth", label: "Leads and Outreach", icon: Radar },
     { href: "/", label: "Dashboard", icon: LayoutDashboard },
     { href: "/commander", label: "Marketing Commander", icon: Megaphone },
     { href: "/agents", label: "AI Agents", icon: Bot },
