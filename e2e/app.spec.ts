@@ -70,16 +70,23 @@ test("a missing AI key gives a clear error and keeps the text", async ({ page })
 test("configure the provider in Settings and test the connection", async ({ page }) => {
   await login(page);
   await page.goto("/settings");
-  await page.getByRole("combobox", { name: /^Provider/ }).selectOption("custom");
-  await page.getByLabel("API key").fill("stub-key");
-  await page.getByLabel(/^Model/).fill("stub-model");
-  await page.getByLabel("Service address (base URL)").fill("http://127.0.0.1:4010/v1");
+  // The main provider form comes first; the backup provider form sits beside it.
+  await page.getByRole("combobox", { name: /^Provider/ }).first().selectOption("custom");
+  await page.getByLabel("API key").first().fill("stub-key");
+  await page.getByLabel(/^Model/).first().fill("stub-model");
+  await page.getByLabel("Service address (base URL)").first().fill("http://127.0.0.1:4010/v1");
   await page.getByRole("button", { name: "Save AI provider" }).click();
   await expect(page.getByRole("status")).toContainText("AI provider saved");
   const settings = await (await page.request.get("/api/settings")).text();
   expect(settings).not.toContain("stub-key");
+  // A backup provider can be chosen and removed again.
+  await page.getByRole("combobox", { name: /^Provider/ }).nth(1).selectOption("mistral");
+  await expect(page.getByText(/Free Experiment plan/)).toBeVisible();
+  await page.getByRole("combobox", { name: /^Provider/ }).nth(1).selectOption("");
+  await page.getByRole("button", { name: "Save backup" }).click();
+  await expect(page.getByRole("status")).toContainText("Backup removed");
   await page.goto("/integrations");
-  await page.getByRole("button", { name: "Test connection" }).click();
+  await page.getByRole("button", { name: "Test connection" }).first().click();
   await expect(page.getByText(/Connected to stub-model/).first()).toBeVisible();
 });
 

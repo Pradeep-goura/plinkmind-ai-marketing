@@ -34,6 +34,10 @@ Then:
 
 Limits and model names change, so check the provider's page. On free plans, keep **Tasks running at once** at 1 in Settings. If a provider hits its per-minute limit, the app waits and tries again by itself.
 
+## Backup AI provider
+
+Free AI providers are often busy. In Settings, AI provider, add a **backup** from a different company (for example Gemini as main, Groq or Mistral as backup). When the main one is busy, down or out of its free allowance, every agent switches to the backup by itself and goes back to the main one ten minutes later. A wrong API key is never hidden this way: it is shown so you can fix it. The backup can also be set with `LLM_BACKUP_PROVIDER`, `LLM_BACKUP_API_KEY`, `LLM_BACKUP_MODEL` and `LLM_BACKUP_BASE_URL`.
+
 ## Environment variables
 
 `npm run setup` creates these for you in `.env.local`. See `.env.example` for all of them.

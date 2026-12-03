@@ -3,11 +3,12 @@ import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { decrypt, encrypt, getAuthSecret } from "./crypto";
 
-export type LlmProviderId = "gemini" | "groq" | "openrouter" | "ollama" | "openai" | "anthropic" | "custom";
+export type LlmProviderId = "gemini" | "groq" | "openrouter" | "ollama" | "openai" | "anthropic" | "custom" | "mistral";
 
 export const LLM_PRESETS: Record<LlmProviderId, { label: string; baseUrl: string; model: string; needsKey: boolean; cost: string; keyUrl?: string }> = {
   gemini: { label: "Google Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-3.6-flash", needsKey: true, cost: "Free tier with rate limits, no card needed. Google may use free-tier prompts to improve its products, so avoid confidential material.", keyUrl: "https://aistudio.google.com/apikey" },
-  groq: { label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", needsKey: true, cost: "Free plan with rate limits. Paid plans are optional.", keyUrl: "https://console.groq.com/keys" },
+  groq: { label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-120b", needsKey: true, cost: "Free plan: about 1,000 requests and 200,000 tokens a day per model, no card. Very fast. A good backup.", keyUrl: "https://console.groq.com/keys" },
+  mistral: { label: "Mistral", baseUrl: "https://api.mistral.ai/v1", model: "mistral-small-latest", needsKey: true, cost: "Free Experiment plan, no card, with a large monthly allowance. On the free plan Mistral may use your prompts to train its models, so avoid confidential material.", keyUrl: "https://console.mistral.ai/api-keys" },
   openrouter: { label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "", needsKey: true, cost: "Some models are free and rate-limited. Others charge per use. Pick a model marked free.", keyUrl: "https://openrouter.ai/keys" },
   ollama: { label: "Ollama (on your computer)", baseUrl: "http://localhost:11434/v1", model: "llama3.1", needsKey: false, cost: "Free and private. Runs on your own computer, so speed depends on your hardware." },
   openai: { label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "", needsKey: true, cost: "Paid per use.", keyUrl: "https://platform.openai.com/api-keys" },
@@ -98,24 +99,32 @@ export type LlmConfig = {
   problem: string | null;
 };
 
-export async function getLlmConfig(): Promise<LlmConfig> {
-  const saved = await getSetting<{ provider?: LlmProviderId; model?: string; baseUrl?: string; useTools?: boolean }>("llm", {});
-  const envProvider = process.env.LLM_PROVIDER?.trim() as LlmProviderId | undefined;
+/**
+ * The AI text provider. "backup" is optional: when the main provider is busy, down or out of its free
+ * allowance, requests go to the backup instead (see chat() in src/ai/llm.ts).
+ */
+export async function getLlmConfig(slot: "main" | "backup" = "main"): Promise<LlmConfig> {
+  const key = slot === "main" ? "llm" : "llmBackup";
+  const envPrefix = slot === "main" ? "LLM_" : "LLM_BACKUP_";
+  const saved = await getSetting<{ provider?: LlmProviderId; model?: string; baseUrl?: string; useTools?: boolean }>(key, {});
+  const envProvider = process.env[`${envPrefix}PROVIDER`]?.trim() as LlmProviderId | undefined;
   const provider = (envProvider || saved.provider || null) as LlmProviderId | null;
   const fromEnv = Boolean(envProvider);
   if (!provider || !LLM_PRESETS[provider]) {
-    return { provider: null, model: "", baseUrl: "", apiKey: null, useTools: true, fromEnv, problem: "No AI provider is set up. Open Settings, choose a provider and add its API key." };
+    return { provider: null, model: "", baseUrl: "", apiKey: null, useTools: true, fromEnv, problem: slot === "main" ? "No AI provider is set up. Open Settings, choose a provider and add its API key." : "No backup AI provider." };
   }
   const preset = LLM_PRESETS[provider];
   const sameAsSaved = saved.provider === provider;
-  const model = process.env.LLM_MODEL?.trim() || (sameAsSaved ? saved.model : "") || preset.model;
-  const baseUrl = (process.env.LLM_BASE_URL?.trim() || (sameAsSaved ? saved.baseUrl : "") || preset.baseUrl).replace(/\/+$/, "");
-  const apiKey = process.env.LLM_API_KEY?.trim() || (await getSecret("llm.apiKey"));
+  const model = process.env[`${envPrefix}MODEL`]?.trim() || (sameAsSaved ? saved.model : "") || preset.model;
+  const baseUrl = (process.env[`${envPrefix}BASE_URL`]?.trim() || (sameAsSaved ? saved.baseUrl : "") || preset.baseUrl).replace(/\/+$/, "");
+  const apiKey = process.env[`${envPrefix}API_KEY`]?.trim() || (await getSecret(`${key}.apiKey`));
   let problem: string | null = null;
-  if (preset.needsKey && !apiKey) problem = `Add your ${preset.label} API key in Settings to use the AI agents.`;
+  if (preset.needsKey && !apiKey) problem = `Add your ${preset.label} API key in Settings to use ${slot === "main" ? "the AI agents" : "it as the backup"}.`;
   else if (!model) problem = `Choose a model for ${preset.label} in Settings.`;
   else if (!baseUrl) problem = "Enter the service address (base URL) in Settings.";
-  return { provider, model, baseUrl, apiKey, useTools: saved.useTools ?? true, fromEnv, problem };
+  // The backup follows the main provider's tool setting, so agents behave the same on either.
+  const useTools = slot === "main" ? (saved.useTools ?? true) : ((await getSetting<{ useTools?: boolean }>("llm", {})).useTools ?? true) && (saved.useTools ?? true);
+  return { provider, model, baseUrl, apiKey, useTools, fromEnv, problem };
 }
 
 export type ImageProviderId = "openai-compatible" | "huggingface" | "aihorde";

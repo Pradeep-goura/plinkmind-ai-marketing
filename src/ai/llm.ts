@@ -57,9 +57,12 @@ export function requestedWaitMs(retryAfterHeader: string | null, body: string): 
   return delay ? Number(delay[1]) * 1000 : null;
 }
 
-async function postJson(url: string, headers: Record<string, string>, body: unknown, signal?: AbortSignal): Promise<unknown> {
+/** Waits between tries. With a backup provider set, one short wait is enough: the backup takes over sooner. */
+const LONG_WAITS = [5000, 20000, 45000];
+const SHORT_WAITS = [3000];
+
+async function postJson(url: string, headers: Record<string, string>, body: unknown, signal?: AbortSignal, delays: number[] = LONG_WAITS): Promise<unknown> {
   // Free plans usually limit requests per minute, so waits are long enough for that limit to reset.
-  const delays = [5000, 20000, 45000];
   for (let attempt = 0; ; attempt++) {
     let res: Response;
     try {
@@ -90,7 +93,7 @@ async function postJson(url: string, headers: Record<string, string>, body: unkn
   }
 }
 
-async function chatOpenAiCompatible(cfg: LlmConfig, req: ChatRequest): Promise<ChatResponse> {
+async function chatOpenAiCompatible(cfg: LlmConfig, req: ChatRequest, delays?: number[]): Promise<ChatResponse> {
   const messages: unknown[] = [{ role: "system", content: req.system }];
   for (const m of req.messages) {
     if (m.role === "tool") messages.push({ role: "tool", tool_call_id: m.toolCallId, name: m.name, content: m.content });
@@ -105,7 +108,7 @@ async function chatOpenAiCompatible(cfg: LlmConfig, req: ChatRequest): Promise<C
     body.tool_choice = "auto";
   }
   const headers: Record<string, string> = cfg.apiKey ? { authorization: `Bearer ${cfg.apiKey}` } : {};
-  const json = (await postJson(`${cfg.baseUrl}/chat/completions`, headers, body, req.signal)) as {
+  const json = (await postJson(`${cfg.baseUrl}/chat/completions`, headers, body, req.signal, delays)) as {
     choices?: { finish_reason?: string; message?: { content?: string | null; tool_calls?: { id: string; function: { name: string; arguments: string } }[] } }[];
     usage?: { prompt_tokens?: number; completion_tokens?: number };
     model?: string;
@@ -124,7 +127,7 @@ async function chatOpenAiCompatible(cfg: LlmConfig, req: ChatRequest): Promise<C
   return { text: message.content ?? "", toolCalls, inputTokens: json.usage?.prompt_tokens ?? 0, outputTokens: json.usage?.completion_tokens ?? 0, model: json.model ?? cfg.model, truncated: json.choices?.[0]?.finish_reason === "length" };
 }
 
-async function chatAnthropic(cfg: LlmConfig, req: ChatRequest): Promise<ChatResponse> {
+async function chatAnthropic(cfg: LlmConfig, req: ChatRequest, delays?: number[]): Promise<ChatResponse> {
   const messages: { role: string; content: unknown }[] = [];
   for (const m of req.messages) {
     if (m.role === "tool") {
@@ -141,7 +144,7 @@ async function chatAnthropic(cfg: LlmConfig, req: ChatRequest): Promise<ChatResp
   const body: Record<string, unknown> = { model: cfg.model, system: req.system, messages, max_tokens: req.maxTokens ?? 4096 };
   if (req.temperature !== undefined) body.temperature = req.temperature;
   if (req.tools?.length) body.tools = req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
-  const json = (await postJson(`${cfg.baseUrl}/v1/messages`, { "x-api-key": cfg.apiKey ?? "", "anthropic-version": "2023-06-01" }, body, req.signal)) as {
+  const json = (await postJson(`${cfg.baseUrl}/v1/messages`, { "x-api-key": cfg.apiKey ?? "", "anthropic-version": "2023-06-01" }, body, req.signal, delays)) as {
     content?: { type: string; text?: string; id?: string; name?: string; input?: Record<string, unknown> }[];
     usage?: { input_tokens?: number; output_tokens?: number };
     model?: string;
@@ -158,10 +161,9 @@ async function chatAnthropic(cfg: LlmConfig, req: ChatRequest): Promise<ChatResp
   };
 }
 
-export async function chat(req: ChatRequest, cfg?: LlmConfig): Promise<ChatResponse & { provider: string }> {
-  const config = cfg ?? (await getLlmConfig());
+async function chatWith(config: LlmConfig, req: ChatRequest, delays?: number[]): Promise<ChatResponse & { provider: string }> {
   if (config.problem || !config.provider) throw new LlmError("NOT_CONFIGURED", config.problem ?? "No AI provider is set up.");
-  const send = (r: ChatRequest) => (config.provider === "anthropic" ? chatAnthropic(config, r) : chatOpenAiCompatible(config, r));
+  const send = (r: ChatRequest) => (config.provider === "anthropic" ? chatAnthropic(config, r, delays) : chatOpenAiCompatible(config, r, delays));
   let res: ChatResponse;
   try {
     res = await send(req);
@@ -180,9 +182,55 @@ export async function chat(req: ChatRequest, cfg?: LlmConfig): Promise<ChatRespo
   return { ...res, provider: config.provider };
 }
 
+/** Errors that mean "this provider cannot answer right now", where the backup should take over. */
+const FAILOVER: LlmErrorCode[] = ["SERVER", "NETWORK", "RATE_LIMIT", "TIMEOUT", "LIMIT"];
+/** After the main provider fails, the backup goes first for this long, so every request does not wait on a provider that is down. */
+export const MAIN_REST_MS = 10 * 60000;
+const llmState = globalThis as unknown as { __pmLlmMainDownUntil?: number };
+
+export function resetLlmFailover() {
+  llmState.__pmLlmMainDownUntil = 0;
+}
+
+/**
+ * Sends one request. With a backup provider set in Settings, a busy, down or used-up main provider
+ * hands over to the backup by itself, and the main one is tried again after a ten-minute rest.
+ */
+export async function chat(req: ChatRequest, cfg?: LlmConfig): Promise<ChatResponse & { provider: string }> {
+  if (cfg) return chatWith(cfg, req);
+  const main = await getLlmConfig();
+  const backup = await getLlmConfig("backup");
+  const hasBackup = Boolean(backup.provider && !backup.problem);
+  if (!hasBackup) return chatWith(main, req);
+  if (main.problem || !main.provider) return chatWith(backup, req);
+  const canFailOver = (err: unknown) => err instanceof LlmError && FAILOVER.includes(err.code);
+  if (Date.now() < (llmState.__pmLlmMainDownUntil ?? 0)) {
+    try {
+      return await chatWith(backup, req, SHORT_WAITS);
+    } catch (err) {
+      if (!canFailOver(err)) throw err;
+      // The backup is busy too: the main one may have recovered.
+      return chatWith(main, req, SHORT_WAITS);
+    }
+  }
+  try {
+    return await chatWith(main, req, SHORT_WAITS);
+  } catch (err) {
+    if (!canFailOver(err)) throw err;
+    llmState.__pmLlmMainDownUntil = Date.now() + MAIN_REST_MS;
+    try {
+      return await chatWith(backup, req);
+    } catch (err2) {
+      if (err2 instanceof LlmError) throw new LlmError(err2.code, `Both AI providers failed. Main: ${(err as Error).message} Backup: ${err2.message}`);
+      throw err2;
+    }
+  }
+}
+
 /** Sends a tiny real request. Used by the "Test connection" button. */
-export async function testLlmConnection() {
+export async function testLlmConnection(slot: "main" | "backup" = "main") {
   const started = Date.now();
-  const res = await chat({ system: "Reply with the single word OK.", messages: [{ role: "user", content: "Connection test" }], maxTokens: 20, signal: AbortSignal.timeout(30000) });
+  // Each provider is tested on its own, so a working backup never hides a broken main one.
+  const res = await chatWith(await getLlmConfig(slot), { system: "Reply with the single word OK.", messages: [{ role: "user", content: "Connection test" }], maxTokens: 20, signal: AbortSignal.timeout(30000) });
   return { ok: true, model: res.model, reply: res.text.slice(0, 40), ms: Date.now() - started };
 }

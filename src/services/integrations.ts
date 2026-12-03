@@ -22,6 +22,8 @@ export async function saveTestResult(id: string, ok: boolean, message: string) {
 }
 
 export async function listIntegrations(): Promise<Integration[]> {
+  const llmBackup = await getLlmConfig("backup");
+  const backupPreset = llmBackup.provider ? LLM_PRESETS[llmBackup.provider] : null;
   const [llm, image, video, tavily, webhook, ffmpeg, tests, meta] = await Promise.all([
     getLlmConfig(),
     getImageConfig(),
@@ -46,6 +48,16 @@ export async function listIntegrations(): Promise<Integration[]> {
       cost: preset?.cost ?? "Free options are available: Gemini, Groq, OpenRouter and Ollama.",
       testable: !llm.problem,
       lastTest: tests.llm,
+    },
+    {
+      id: "llm-backup",
+      group: "AI text",
+      name: backupPreset ? `Backup: ${backupPreset.label}` : "Backup AI provider",
+      status: !llmBackup.provider ? "not_configured" : llmBackup.problem ? "not_configured" : tests["llm-backup"]?.ok ? "connected" : "ready",
+      detail: !llmBackup.provider ? "Optional. Takes over when the main provider is busy or down. Set it in Settings, AI provider." : llmBackup.problem ?? `Model: ${llmBackup.model}. Takes over by itself when the main provider is busy or down.`,
+      cost: backupPreset?.cost ?? "Groq and Mistral have free plans that make good backups.",
+      testable: Boolean(llmBackup.provider && !llmBackup.problem),
+      lastTest: tests["llm-backup"],
     },
     {
       id: "image",

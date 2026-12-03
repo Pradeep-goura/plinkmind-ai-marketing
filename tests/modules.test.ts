@@ -295,7 +295,7 @@ describe("settings and integrations", () => {
     expect((await getLlmConfig()).problem).toMatch(/Add your Groq API key/);
     await saveSecret("llm.apiKey", "gsk_abc");
     const cfg = await getLlmConfig();
-    expect(cfg).toMatchObject({ provider: "groq", apiKey: "gsk_abc", problem: null, model: "llama-3.3-70b-versatile" });
+    expect(cfg).toMatchObject({ provider: "groq", apiKey: "gsk_abc", problem: null, model: "openai/gpt-oss-120b" });
     expect(cfg.baseUrl).toBe("https://api.groq.com/openai/v1");
     await saveSecret("llm.apiKey", null);
     await setSetting("llm", {});

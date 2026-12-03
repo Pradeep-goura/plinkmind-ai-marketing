@@ -44,16 +44,16 @@ export const POST = route(async (req) => {
       return { ok: false, message };
     }
   }
-  if (id !== "llm") throw new ApiError(400, "This integration has no connection test.", "VALIDATION");
+  if (id !== "llm" && id !== "llm-backup") throw new ApiError(400, "This integration has no connection test.", "VALIDATION");
   try {
-    const result = await testLlmConnection();
+    const result = await testLlmConnection(id === "llm" ? "main" : "backup");
     const message = `Connected to ${result.model} in ${result.ms} ms.`;
-    await saveTestResult("llm", true, message);
+    await saveTestResult(id, true, message);
     await logActivity({ action: "AI connection test passed", detail: result.model, actor: "user" });
     return { ok: true, message };
   } catch (err) {
     const message = err instanceof LlmError ? err.message : "The connection test failed.";
-    await saveTestResult("llm", false, message);
+    await saveTestResult(id, false, message);
     await logActivity({ level: "warn", action: "AI connection test failed", detail: message, actor: "user" });
     return { ok: false, message };
   }

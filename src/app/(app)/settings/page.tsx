@@ -4,6 +4,36 @@ import { useEffect, useState } from "react";
 import { api, formatDate, useApi } from "@/lib/client";
 import { Button, ErrorBanner, Field, Input, Loading, Notice, PageHeader, Panel, Select, Tabs, useToast } from "@/components/ui";
 
+/** A second AI provider that takes over when the main one is busy, down or out of its free allowance. */
+function BackupLlm({ data, busy, save }: { data: any; busy: string | null; save: (key: string, body: object, done?: string) => Promise<void> }) {
+  const b = data.llmBackup;
+  const [f, setF] = useState({ provider: b.provider ?? "", model: b.model ?? "", baseUrl: b.baseUrl ?? "", apiKey: "" });
+  const preset = f.provider ? data.presets[f.provider] : null;
+  return (
+    <Panel title="Backup AI provider">
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("llmBackup", { llmBackup: { ...f, apiKey: f.apiKey || undefined } }, f.provider ? "Backup AI provider saved" : "Backup removed"); setF({ ...f, apiKey: "" }); }}>
+        <Notice>Free AI providers are often busy. With a backup, the agents switch to it by themselves when the main one is busy, down or out of its free allowance, and go back to the main one ten minutes later. Pick a different company from the main one: for example Gemini as main, with Groq or Mistral as backup.</Notice>
+        <Field label="Provider">
+          <Select value={f.provider} onChange={(e) => { const p = data.presets[e.target.value]; setF({ ...f, provider: e.target.value, model: p?.model ?? "", baseUrl: p?.baseUrl ?? "" }); }}>
+            <option value="">None</option>
+            {Object.entries<any>(data.presets).filter(([k]) => k !== "custom").map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}
+          </Select>
+        </Field>
+        {preset && (
+          <>
+            <Notice><strong>Cost:</strong> {preset.cost}{preset.keyUrl && <> <a className="underline font-semibold" href={preset.keyUrl} target="_blank" rel="noreferrer">Get a key</a></>}</Notice>
+            {preset.needsKey && <Field label="API key" hint={<KeyState has={b.hasKey} env={b.hasKey && !b.keySavedHere} />}><Input type="password" autoComplete="off" value={f.apiKey} onChange={(e) => setF({ ...f, apiKey: e.target.value })} /></Field>}
+            <Field label="Model"><Input value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })} /></Field>
+            <Field label="Service address (base URL)"><Input value={f.baseUrl} onChange={(e) => setF({ ...f, baseUrl: e.target.value })} /></Field>
+          </>
+        )}
+        {b.problem && <Notice tone="warn">{b.problem}</Notice>}
+        <Button type="submit" variant="secondary" busy={busy === "llmBackup"}>Save backup</Button>
+      </form>
+    </Panel>
+  );
+}
+
 function KeyState({ has, env }: { has: boolean; env?: boolean }) {
   return <>{has ? (env ? "A key is set in the server's environment." : "A key is saved and encrypted. Leave blank to keep it.") : "No key saved yet."}</>;
 }
@@ -66,7 +96,8 @@ export default function SettingsPage() {
       <div className="mb-3"><ErrorBanner error={saveError} /></div>
 
       {tab === "ai" && (
-        <Panel title="AI text provider" className="max-w-2xl">
+        <div className="grid lg:grid-cols-2 gap-4 items-start">
+        <Panel title="AI text provider">
           {data.llm.effective.fromEnv && <div className="mb-3"><Notice tone="warn">LLM_PROVIDER is set in the server environment, and environment values override this form.</Notice></div>}
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("llm", { llm: { ...llm, apiKey: llm.apiKey || undefined } }, "AI provider saved"); setLlm({ ...llm, apiKey: "" }); }}>
             <Field label="Provider">
@@ -90,6 +121,8 @@ export default function SettingsPage() {
             <p className="text-[13px] text-ink-3">After saving, use Test connection on the Integrations page.</p>
           </form>
         </Panel>
+        <BackupLlm data={data} busy={busy} save={save} />
+        </div>
       )}
 
       {tab === "cmo" && <CmoSettings data={data} busy={busy} save={save} />}

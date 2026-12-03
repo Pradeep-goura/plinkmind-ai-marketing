@@ -27,6 +27,7 @@ import {
   setSetting,
 } from "@/lib/settings";
 import { getImageConfig, getLlmConfig } from "@/lib/settings";
+import { resetLlmFailover } from "@/ai/llm";
 
 export const GET = route(async () => {
   const db = await getDb();
@@ -55,6 +56,10 @@ export const GET = route(async () => {
   const audit = await db.select().from(schema.activityLog).where(sql`${schema.activityLog.actor} = 'user'`).orderBy(desc(schema.activityLog.createdAt)).limit(25);
   // Keys are never sent to the browser. The page only learns whether one is saved.
   return {
+    llmBackup: await (async () => {
+      const b = await getLlmConfig("backup");
+      return { provider: b.provider, model: b.model, baseUrl: b.baseUrl, problem: b.provider ? b.problem : null, hasKey: Boolean(b.apiKey), keySavedHere: Boolean(await getSecret("llmBackup.apiKey")) };
+    })(),
     llm: { saved: savedLlm, effective: { provider: llm.provider, model: llm.model, baseUrl: llm.baseUrl, useTools: llm.useTools, fromEnv: llm.fromEnv, problem: llm.problem }, hasKey: Boolean(llm.apiKey), keySavedHere: Boolean(llmSecret) },
     image: { saved: savedImage, effective: { provider: image.provider, model: image.model, baseUrl: image.baseUrl, problem: image.problem }, hasKey: Boolean(image.apiKey), keySavedHere: Boolean(imageSecret) },
     video: { effective: { provider: video.provider, model: video.model, baseUrl: video.baseUrl, extraInput: video.extraInput, problem: video.problem }, hasKey: Boolean(video.apiKey), keySavedHere: Boolean(videoSecret), fromEnv: Boolean(process.env.VIDEO_PROVIDER?.trim()) },
@@ -103,6 +108,7 @@ const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Use a color such as #3A2BE0."
 
 const inputSchema = z.object({
   llm: z.object({ provider: z.enum(Object.keys(LLM_PRESETS) as [string, ...string[]]), model: z.string().trim().max(200), baseUrl: z.string().trim().max(500), useTools: z.boolean(), apiKey: optionalSecret, clearKey: z.boolean().optional() }).optional(),
+  llmBackup: z.object({ provider: z.enum(["", ...Object.keys(LLM_PRESETS)] as [string, ...string[]]), model: z.string().trim().max(200), baseUrl: z.string().trim().max(500), apiKey: optionalSecret, clearKey: z.boolean().optional() }).optional(),
   image: z.object({ provider: z.enum(["", "openai-compatible", "huggingface", "aihorde"]), model: z.string().trim().max(200), baseUrl: z.string().trim().max(500), apiKey: optionalSecret, clearKey: z.boolean().optional() }).optional(),
   video: z
     .object({
@@ -221,9 +227,17 @@ const inputSchema = z.object({
 
 export const PUT = route(async (req) => {
   const input = await parseBody(req, inputSchema);
-  const needsEncryption = input.llm?.apiKey || input.image?.apiKey || input.video?.apiKey || input.videoBackup?.apiKey || input.meta?.accessToken || input.tavilyKey || input.pexelsKey || input.pixabayKey || input.whatsapp?.token || input.whatsapp?.appSecret || input.whatsapp?.verifyToken || input.linkedin?.token || input.devto?.apiKey || input.blog?.token || input.webhookUrl;
+  const needsEncryption = input.llmBackup?.apiKey || input.llm?.apiKey || input.image?.apiKey || input.video?.apiKey || input.videoBackup?.apiKey || input.meta?.accessToken || input.tavilyKey || input.pexelsKey || input.pixabayKey || input.whatsapp?.token || input.whatsapp?.appSecret || input.whatsapp?.verifyToken || input.linkedin?.token || input.devto?.apiKey || input.blog?.token || input.webhookUrl;
   if (needsEncryption && !getAuthSecret()) throw new ApiError(400, "AUTH_SECRET is missing, so keys cannot be stored safely. Run npm run setup.", "NO_ENCRYPTION");
   const changed: string[] = [];
+  if (input.llmBackup) {
+    const { apiKey, clearKey, ...rest } = input.llmBackup;
+    await setSetting("llmBackup", rest.provider ? rest : {});
+    if (apiKey) await saveSecret("llmBackup.apiKey", apiKey);
+    if (clearKey || !rest.provider) await saveSecret("llmBackup.apiKey", null);
+    resetLlmFailover();
+    changed.push("backup AI provider");
+  }
   if (input.llm) {
     const { apiKey, clearKey, ...rest } = input.llm;
     await setSetting("llm", rest);
