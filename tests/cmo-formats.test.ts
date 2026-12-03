@@ -155,3 +155,59 @@ describe("carousels, stories and SEO articles, posted by themselves", () => {
     expect(social.requests.filter((r) => r.path === "/devto/articles").length).toBe(devtoBefore + 1);
   });
 });
+
+describe("a busy or unreachable AI provider", () => {
+  it("makes the mission wait and retry by itself instead of stopping", async () => {
+    const { isTemporary, BUSY_WAITS_MIN } = await import("@/cmo/engine");
+    const { LlmError } = await import("@/ai/llm");
+    expect(isTemporary(new LlmError("SERVER", "The AI provider had a server error (503). Retry shortly."))).toBe(true);
+    expect(isTemporary(new LlmError("AUTH", "rejected the API key"))).toBe(false);
+    expect(isTemporary(new Error("The AI provider's daily free limit is used up."))).toBe(false);
+
+    await setSetting("cmo", { channels: ["instagram", "linkedin"], publishMode: "whatsapp", autonomy: "approve_plan", autoFootage: false });
+    const real = process.env.LLM_BASE_URL;
+    process.env.LLM_BASE_URL = "http://127.0.0.1:9"; // nothing listens here: the provider is "down"
+    const m = await createMission("Grow reach while the provider is down");
+    const db = await getDb();
+    const now = new Date();
+    try {
+      expect(await stepMission(m.id, now)).toBe(true);
+      let [row] = await db.select().from(schema.cmoMissions).where(eq(schema.cmoMissions.id, m.id));
+      expect(row.status).toBe("planning");
+      expect(row.error).toMatch(/Waiting for the AI provider \(try 1 of 7\)/);
+      // Too early: nothing happens until the wait is over.
+      expect(await stepMission(m.id, new Date(now.getTime() + 60000))).toBe(false);
+      process.env.LLM_BASE_URL = real;
+      expect(await stepMission(m.id, new Date(now.getTime() + BUSY_WAITS_MIN[0] * 60000 + 1000))).toBe(true);
+      [row] = await db.select().from(schema.cmoMissions).where(eq(schema.cmoMissions.id, m.id));
+      expect(row).toMatchObject({ status: "awaiting_plan", error: null });
+    } finally {
+      process.env.LLM_BASE_URL = real;
+    }
+  });
+
+  it("stops only after about two hours of tries, and Resume starts again at once", async () => {
+    const { BUSY_WAITS_MIN, setMissionState } = await import("@/cmo/engine");
+    const real = process.env.LLM_BASE_URL;
+    process.env.LLM_BASE_URL = "http://127.0.0.1:9";
+    const m = await createMission("Still down");
+    const db = await getDb();
+    let t = Date.now();
+    try {
+      for (let i = 0; i <= BUSY_WAITS_MIN.length; i++) {
+        expect(await stepMission(m.id, new Date(t))).toBe(true);
+        t += (BUSY_WAITS_MIN[i] ?? 0) * 60000 + 1000;
+      }
+      let [row] = await db.select().from(schema.cmoMissions).where(eq(schema.cmoMissions.id, m.id));
+      expect(row.status).toBe("failed");
+      expect(row.error).toMatch(/Could not reach the AI provider/);
+      process.env.LLM_BASE_URL = real;
+      await setMissionState(m.id, "resume");
+      expect(await stepMission(m.id, new Date(t))).toBe(true);
+      [row] = await db.select().from(schema.cmoMissions).where(eq(schema.cmoMissions.id, m.id));
+      expect(row.status).toBe("awaiting_plan");
+    } finally {
+      process.env.LLM_BASE_URL = real;
+    }
+  });
+});

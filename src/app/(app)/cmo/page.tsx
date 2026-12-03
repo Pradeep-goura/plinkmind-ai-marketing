@@ -189,7 +189,7 @@ function Mission({ id, onChanged, toast }: { id: string; onChanged: () => void; 
         </div>
       </div>
       <ErrorBanner error={actionError} />
-      {m.error && <ErrorBanner error={m.error} />}
+      {m.error && (m.status === "failed" ? <ErrorBanner error={m.error} /> : <Notice tone="warn">{m.error}</Notice>)}
 
       {m.status === "awaiting_plan" && (
         <div className="rounded-2xl border border-warn/50 bg-warn-soft p-4">

@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, lte } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { CmoLogEntry, CmoPlan } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
+import { LlmError } from "@/ai/llm";
 import { ApiError } from "@/lib/api";
 import { getCmoConfig, getImageConfig, getSetting, setSetting } from "@/lib/settings";
 import { getStorage } from "@/lib/storage";
@@ -407,15 +408,35 @@ async function report(m: Mission) {
   await notify(() => sendText(`📊 *Report: ${m.goal}*\n\n${r.report}\n\nSend me the next goal whenever you're ready.`));
 }
 
-const store = globalThis as unknown as { __pmCmoBusy?: Set<string> };
+const store = globalThis as unknown as { __pmCmoBusy?: Set<string>; __pmCmoWait?: Map<string, { until: number; tries: number }> };
 const busyMissions = (store.__pmCmoBusy ??= new Set());
+/** Missions waiting out a busy or down AI provider: when to try again, and how many tries so far. */
+const waiting = (store.__pmCmoWait ??= new Map());
+
+/** Waits between tries when the AI provider is busy: about 2 hours in all before the mission stops. */
+export const BUSY_WAITS_MIN = [2, 5, 10, 15, 20, 30, 30];
+
+/** A busy, rate-limited or unreachable provider usually recovers by itself, so it is waited out rather than stopping the mission. */
+export function isTemporary(err: unknown) {
+  if (err instanceof LlmError) return err.retriable;
+  const msg = err instanceof Error ? err.message : "";
+  return /\b(429|500|502|503|504|529)\b|server error|overloaded|busy|temporarily|timed? ?out|rate limit|could not reach/i.test(msg) && !/daily free limit|usage limit/i.test(msg);
+}
 
 /** One step for one mission. Returns true if something was done. Two steps never run at once for the same mission. */
 export async function stepMission(missionId: string, now = new Date()): Promise<boolean> {
   if (busyMissions.has(missionId)) return false;
+  const wait = waiting.get(missionId);
+  if (wait && now.getTime() < wait.until) return false;
   busyMissions.add(missionId);
   try {
-    return await step(missionId, now);
+    const did = await step(missionId, now);
+    if (did && wait && waiting.get(missionId) === wait) {
+      // The provider answered again.
+      waiting.delete(missionId);
+      await setMission(missionId, { error: null });
+    }
+    return did;
   } finally {
     busyMissions.delete(missionId);
   }
@@ -438,6 +459,11 @@ async function step(missionId: string, now: Date): Promise<boolean> {
         try {
           await produce(m, next, cfg.autonomy, posts.indexOf(next));
         } catch (err) {
+          // A busy AI provider is not this post's fault: it goes back in line and the mission waits.
+          if (isTemporary(err)) {
+            await setPost(next.id, { status: "planned" });
+            throw err;
+          }
           const message = err instanceof Error ? err.message : "Production failed.";
           await setPost(next.id, { status: "failed", error: message.slice(0, 500) });
           await say(m.id, TEAM.cmo, `${next.ref} failed: ${message}. Moving on to the next one.`, { kind: "error" });
@@ -474,6 +500,18 @@ async function step(missionId: string, now: Date): Promise<boolean> {
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : "Something went wrong.";
+    if (isTemporary(err)) {
+      const tries = (waiting.get(m.id)?.tries ?? 0) + 1;
+      if (tries <= BUSY_WAITS_MIN.length) {
+        const minutes = BUSY_WAITS_MIN[tries - 1];
+        waiting.set(m.id, { until: now.getTime() + minutes * 60000, tries });
+        await setMission(m.id, { error: `Waiting for the AI provider (try ${tries} of ${BUSY_WAITS_MIN.length}): ${message}`.slice(0, 500) });
+        await say(m.id, TEAM.cmo, `The AI provider is busy (${message}). I'll try again in ${minutes} minutes, nothing to do for you.`, { kind: "error" });
+        if (tries === 3) await notify(() => sendText(`⏳ The AI provider has been busy for a while, so "${m.goal}" is waiting. I keep retrying by myself for about two hours. If it stays down, choose another provider in Settings.`));
+        return true;
+      }
+      waiting.delete(m.id);
+    }
     await setMission(m.id, { status: "failed", error: message.slice(0, 500) });
     await say(m.id, TEAM.cmo, `I had to stop: ${message}`, { kind: "error" });
     await notify(() => sendText(`⚠️ The CMO had to stop "${m.goal}": ${message}\nReply "resume" to try again.`));
@@ -507,6 +545,7 @@ export async function setMissionState(missionId: string, action: "pause" | "resu
     const posts = await db.select().from(schema.cmoPosts).where(eq(schema.cmoPosts.missionId, m.id));
     const back = m.status === "paused" && m.feedback && ACTIVE.includes(m.feedback) ? m.feedback : !m.plan ? "planning" : posts.some((p) => p.status === "planned" || p.status === "drafting") ? "producing" : "running";
     await db.update(schema.cmoPosts).set({ status: "planned" }).where(and(eq(schema.cmoPosts.missionId, m.id), eq(schema.cmoPosts.status, "drafting")));
+    waiting.delete(m.id);
     await setMission(m.id, { status: back, feedback: null, error: null });
   } else if (action === "stop") {
     await setMission(m.id, { status: "stopped" });
