@@ -6,7 +6,7 @@ import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { logActivity } from "@/lib/activity";
 import { getSetting } from "@/lib/settings";
@@ -84,6 +84,8 @@ export async function renderVideoFile(opts: {
   badge?: string;
   primaryColor?: string;
   inkColor?: string;
+  /** Another company's name, shown instead of the Plinkmind logo. */
+  brandName?: string;
 }): Promise<Buffer> {
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) throw new Error("ffmpeg was not found. Run `npm install`, or set FFMPEG_PATH.");
@@ -97,9 +99,10 @@ export async function renderVideoFile(opts: {
     const filters: string[] = [];
     for (const [i, scene] of opts.scenes.entries()) {
       const fade = Math.min(0.3, scene.durationSec / 4);
-      const fades = `fade=t=in:st=0:d=${fade},fade=t=out:st=${(scene.durationSec - fade).toFixed(2)}:d=${fade}`;
+      // The first frame is the picture people see before they press play, so the video does not start from black.
+      const fades = `${i === 0 ? "" : `fade=t=in:st=0:d=${fade},`}fade=t=out:st=${(scene.durationSec - fade).toFixed(2)}:d=${fade}`;
       if (scene.clipPath) {
-        const overlay = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo: true, overlayOnly: true, badge: opts.badge });
+        const overlay = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo: !opts.brandName, footer: opts.brandName, overlayOnly: true, badge: opts.badge });
         const overlayFile = path.join(dir, `overlay-${i}.png`);
         await writeFile(overlayFile, overlay);
         // A short clip loops to fill its scene. Footage of another shape is cropped to fill the frame.
@@ -116,7 +119,7 @@ export async function renderVideoFile(opts: {
         const picture = scene.background
           ? await sharp(scene.background).resize(width, height, { fit: "cover" }).png().toBuffer()
           : await renderCreative({ width, height, heading: "", primaryColor: opts.primaryColor, inkColor: opts.inkColor });
-        const text = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo: true, overlayOnly: true, badge: opts.badge });
+        const text = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo: !opts.brandName, footer: opts.brandName, overlayOnly: true, badge: opts.badge });
         const pictureFile = path.join(dir, `scene-${i}.png`);
         const textFile = path.join(dir, `text-${i}.png`);
         await writeFile(pictureFile, picture);
@@ -170,7 +173,8 @@ export async function startRender(projectId: string) {
   const job = (async () => {
     const [project] = await db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId));
     if (!project?.plan) throw new Error("This project has no storyboard yet.");
-    const brand = await getSetting<{ primary?: string; ink?: string }>("brand", {});
+    const other = project.plan.brand && !project.plan.brand.own ? project.plan.brand : null;
+    const brand = other ?? (await getSetting<{ primary?: string; ink?: string }>("brand", {}));
     const storage = getStorage();
     const scenes = await Promise.all(
       project.plan.scenes.map(async (scene) => {
@@ -182,7 +186,7 @@ export async function startRender(projectId: string) {
       }),
     );
     const audio = await resourceFile(project.audioResourceId);
-    const data = await renderVideoFile({ scenes, format: project.format, audioPath: audio ? storage.localPath(audio.storageKey!) : null, primaryColor: brand.primary, inkColor: brand.ink, badge: project.plan.aiDisclosure ? "AI-generated" : undefined });
+    const data = await renderVideoFile({ scenes, format: project.format, audioPath: audio ? storage.localPath(audio.storageKey!) : null, primaryColor: brand.primary, inkColor: brand.ink, brandName: other?.name, badge: project.plan.aiDisclosure ? "AI-generated" : undefined });
     const resource = await createFileResource({
       title: `${project.title} (rendered video)`,
       description: `${audio ? "Rendered from the storyboard with the selected audio." : "Rendered from the storyboard. Silent: no voice-over audio was selected."}${scenes.some((s) => s.clipPath) ? " Includes video clips." : ""}`,
@@ -194,6 +198,9 @@ export async function startRender(projectId: string) {
       createdBy: "video",
     });
     await db.update(schema.videoProjects).set({ status: "rendered", outputResourceId: resource.id, error: null, updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
+    // The CMO post or ad made from this video shows the newest file. A published post keeps the one that went out.
+    await db.update(schema.cmoPosts).set({ resourceId: resource.id }).where(and(eq(schema.cmoPosts.videoProjectId, projectId), ne(schema.cmoPosts.status, "published")));
+    await db.update(schema.ads).set({ resourceId: resource.id, updatedAt: new Date() }).where(eq(schema.ads.videoProjectId, projectId));
     await logActivity({ action: "Video rendered", detail: `${project.title}, ${(data.length / 1048576).toFixed(1)} MB`, actor: "video" });
   })();
   const finished = job

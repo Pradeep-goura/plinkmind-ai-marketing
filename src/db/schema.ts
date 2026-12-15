@@ -1,6 +1,6 @@
 // The complete database structure. Run `npm run db:generate` after changing this file.
 import { sql } from "drizzle-orm";
-import { boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -304,6 +304,8 @@ export type VideoPlan = {
   performanceMetrics: string[];
   /** Burns an "AI-generated" label into every frame, for videos fronted by an AI creator. */
   aiDisclosure?: boolean;
+  /** The company the video is for, when it is not the owner's own. Its name and colours replace the Plinkmind logo. */
+  brand?: BrandLook;
 };
 
 export const videoProjects = pgTable("video_projects", {
@@ -398,6 +400,8 @@ export type AdResearch = {
   gaps: string[];
   sources: { title: string; url: string }[];
   notes: string[];
+  /** When this research was done. */
+  at?: string;
 };
 
 /** One line in the agent's activity feed. "user" and "agent" lines are the command chat. */
@@ -448,6 +452,8 @@ export const ads = pgTable(
     id: id(),
     projectId: uuid("project_id").notNull().references(() => adProjects.id, { onDelete: "cascade" }),
     parentAdId: uuid("parent_ad_id"),
+    /** The CMO goal this ad was made for, if any. */
+    missionId: uuid("mission_id").references((): AnyPgColumn => cmoMissions.id, { onDelete: "set null" }),
     creatorId: text("creator_id"),
     format: text("format").notNull(),
     template: text("template").notNull().default("bold"),
@@ -470,7 +476,7 @@ export const ads = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("ads_project_idx").on(t.projectId), index("ads_status_idx").on(t.status)],
+  (t) => [index("ads_project_idx").on(t.projectId), index("ads_status_idx").on(t.status), index("ads_mission_idx").on(t.missionId)],
 );
 
 /** One line in the CMO team's conversation: which agent said what, and to whom. */
@@ -488,12 +494,43 @@ export type CmoPlan = {
   kpis: string[];
   posts: CmoPlanPost[];
   needs: string[];
+  /** The thinking behind the posts and ads. Plans made before this existed do not have it. */
+  strategy?: CmoStrategy | null;
+  /** The ads Ember makes for this goal. */
+  ads?: CmoPlanAd[];
+  /** The brand workspace Ember uses for this goal. */
+  adProjectId?: string | null;
+  /** The company this goal is for. Plans made before this existed are for the owner's own. */
+  brand?: BrandLook;
+  /** Set once Ember has written this plan's ads, so a restart does not write them twice. */
+  adsWritten?: boolean;
 };
+
+/** Whose name, website and colours go on a piece of work. "own" is the owner's company, Plinkmind. */
+export type BrandLook = { name: string; site: string; own: boolean; primary?: string; ink?: string };
+
+export type CmoStrategy = {
+  diagnosis: string;
+  positioning: string;
+  bigIdea: string;
+  keyMessages: string[];
+  audiences: { name: string; pain: string; message: string }[];
+  competitorGaps: string[];
+  funnel: { stage: string; goal: string; content: string }[];
+  roadmap: { when: string; focus: string }[];
+  experiments: string[];
+  /** Advice only. The team never spends money by itself. */
+  budgetAdvice: string;
+};
+
+export type CmoPlanAd = { ref: string; format: "static" | "meme" | "video"; persona: string; angle: string; hook: string; brief: string };
 
 /** A goal given to the AI CMO, such as "grow Plinkmind's reach". The CMO plans it and runs it. */
 export const cmoMissions = pgTable("cmo_missions", {
   id: id(),
   goal: text("goal").notNull(),
+  /** The brand the owner picked for this goal. Empty means the team works it out from the goal. */
+  adProjectId: uuid("ad_project_id").references((): AnyPgColumn => adProjects.id, { onDelete: "set null" }),
   source: text("source").notNull().default("app"),
   status: text("status").notNull().default("planning"),
   plan: jsonb("plan").$type<CmoPlan | null>(),
@@ -576,96 +613,3 @@ export const waMessages = pgTable("wa_messages", {
   error: text("error"),
   createdAt: createdAt(),
 });
-
-/** What the website audit found for a local business. */
-export type LeadGap = { key: string; text: string };
-export type LeadLogEntry = { at: string; who: string; text: string };
-
-/**
- * Anyone the growth team might reach: a person asking for help on social media, a startup founder,
- * a local business or a brand to pitch. One row per person or business, so nobody is contacted twice.
- */
-export const leads = pgTable(
-  "leads",
-  {
-    id: id(),
-    kind: text("kind").notNull(),
-    source: text("source").notNull(),
-    dedupeKey: text("dedupe_key").notNull(),
-    name: text("name").notNull().default(""),
-    company: text("company").notNull().default(""),
-    role: text("role").notNull().default(""),
-    email: text("email"),
-    phone: text("phone"),
-    website: text("website"),
-    city: text("city").notNull().default(""),
-    region: text("region").notNull().default(""),
-    category: text("category").notNull().default(""),
-    postUrl: text("post_url"),
-    postText: text("post_text").notNull().default(""),
-    gaps: jsonb("gaps").$type<LeadGap[]>().notNull().default(sql`'[]'::jsonb`),
-    heat: text("heat").notNull().default("cold"),
-    score: integer("score").notNull().default(0),
-    reason: text("reason").notNull().default(""),
-    status: text("status").notNull().default("new"),
-    channel: text("channel").notNull().default("email"),
-    subject: text("subject").notNull().default(""),
-    draft: text("draft").notNull().default(""),
-    shortDraft: text("short_draft").notNull().default(""),
-    attachmentId: uuid("attachment_id"),
-    followUps: integer("follow_ups").notNull().default(0),
-    lastContactAt: timestamp("last_contact_at", { withTimezone: true }),
-    followUpAt: timestamp("follow_up_at", { withTimezone: true }),
-    repliedAt: timestamp("replied_at", { withTimezone: true }),
-    notes: text("notes").notNull().default(""),
-    log: jsonb("log").$type<LeadLogEntry[]>().notNull().default(sql`'[]'::jsonb`),
-    error: text("error"),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [uniqueIndex("leads_dedupe_idx").on(t.dedupeKey), index("leads_status_idx").on(t.status), index("leads_kind_idx").on(t.kind)],
-);
-
-/** Every email sent to or received from a lead, so threads, follow-ups and bounces are traceable. */
-export const outreachMessages = pgTable(
-  "outreach_messages",
-  {
-    id: id(),
-    leadId: uuid("lead_id").references(() => leads.id, { onDelete: "cascade" }),
-    direction: text("direction").notNull(),
-    channel: text("channel").notNull().default("email"),
-    address: text("address").notNull().default(""),
-    subject: text("subject").notNull().default(""),
-    body: text("body").notNull().default(""),
-    messageId: text("message_id"),
-    inReplyTo: text("in_reply_to"),
-    status: text("status").notNull().default("sent"),
-    error: text("error"),
-    createdAt: createdAt(),
-  },
-  (t) => [index("outreach_lead_idx").on(t.leadId), uniqueIndex("outreach_message_id_idx").on(t.messageId)],
-);
-
-/** Addresses and domains never to contact again: bounces, unsubscribes and the owner's own list. */
-export const suppressions = pgTable("suppressions", {
-  value: text("value").primaryKey(),
-  reason: text("reason").notNull(),
-  createdAt: createdAt(),
-});
-
-/** One run of a routine (a lead scan, the inbox check, follow-ups, the daily report), for the run log and the stuck-work monitor. */
-export const growthRuns = pgTable(
-  "growth_runs",
-  {
-    id: id(),
-    routine: text("routine").notNull(),
-    status: text("status").notNull().default("running"),
-    summary: text("summary").notNull().default(""),
-    counts: jsonb("counts").$type<Record<string, number>>().notNull().default(sql`'{}'::jsonb`),
-    report: text("report"),
-    error: text("error"),
-    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
-    finishedAt: timestamp("finished_at", { withTimezone: true }),
-  },
-  (t) => [index("growth_runs_routine_idx").on(t.routine, t.startedAt)],
-);

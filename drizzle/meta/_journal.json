@@ -36,6 +36,27 @@
       "when": 1796207550419,
       "tag": "0004_growth",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797312580992,
+      "tag": "0005_ember_in_cmo",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797315435969,
+      "tag": "0006_mission_brand",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797315436969,
+      "tag": "0007_newest_render",
+      "breakpoints": true
     }
   ]
 }

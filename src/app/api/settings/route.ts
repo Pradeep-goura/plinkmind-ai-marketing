@@ -27,6 +27,7 @@ import {
   setSetting,
 } from "@/lib/settings";
 import { getImageConfig, getLlmConfig } from "@/lib/settings";
+import { getVoice } from "@/cmo/voice";
 import { resetLlmFailover } from "@/ai/llm";
 
 export const GET = route(async () => {
@@ -74,6 +75,7 @@ export const GET = route(async () => {
     hasPexelsKey: Boolean(await getPexelsKey()),
     hasPixabayKey: Boolean(await getPixabayKey()),
     cmo: { ...(await getCmoConfig()), freeImages: (await getSetting<{ freeImages?: boolean }>("cmo", {})).freeImages !== false },
+    voice: await getVoice(),
     publicUrl: await getPublicBaseUrl(),
     whatsapp: await (async () => {
       const w = await getWhatsAppConfig();
@@ -171,11 +173,13 @@ const inputSchema = z.object({
       channels: z.array(z.enum(["instagram", "linkedin", "devto", "blog"])).min(1, "Choose at least one channel."),
       utcOffsetMinutes: z.coerce.number().int().min(-720).max(840),
       maxPostsPerMission: z.coerce.number().int().min(1).max(14),
+      maxAdsPerMission: z.coerce.number().int().min(0).max(8).default(3),
       enabled: z.boolean(),
       freeImages: z.boolean(),
       autoFootage: z.boolean().default(true),
     })
     .optional(),
+  voice: z.object({ business: z.string().max(4000), offer: z.string().max(1000), prices: z.string().max(1000), samples: z.string().max(8000), neverSay: z.string().max(1000), rules: z.string().max(3000) }).optional(),
   publicUrl: z.string().trim().max(300).refine((v) => !v || /^https:\/\/[^\s/]+/.test(v), "Enter the full public address, starting with https://").optional(),
   whatsapp: z
     .object({
@@ -326,6 +330,10 @@ export const PUT = route(async (req) => {
   if (input.limits) {
     await setSetting("limits", input.limits);
     changed.push("usage limits");
+  }
+  if (input.voice) {
+    await setSetting("voice", input.voice);
+    changed.push("voice and rules");
   }
   if (input.brand) {
     await setSetting("brand", input.brand);

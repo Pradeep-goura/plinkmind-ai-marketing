@@ -1,6 +1,6 @@
 "use client";
 
-// The agent's face in Ads Studio: its live status, the stages of the work, and a feed of what it did.
+// Ember's face on a brand's page: its live status, the stages of the work, and a feed of what it did.
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowUp, Check, CircleDot, Sparkles, User } from "lucide-react";
 import { api } from "@/lib/client";
@@ -116,7 +116,7 @@ export function AgentConsole({ projectId, log, working, suggestions, onSent }: {
         <AgentAvatar working={working || busy} size={30} />
         <div className="min-w-0">
           <p className="font-semibold leading-tight">{AGENT_NAME}</p>
-          <p className="text-[12px] text-ink-3">{working || busy ? "Working" : "Ready"} · ads agent</p>
+          <p className="text-[12px] text-ink-3">{working || busy ? "Working" : "Ready"} · ads agent on the CMO's team</p>
         </div>
       </header>
       <ul className="flex-1 overflow-y-auto space-y-2.5 px-4 py-3" aria-live="polite">

@@ -3,9 +3,10 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { getCmoConfig, getSetting, getWhatsAppConfig, setSetting } from "@/lib/settings";
 import { createFileResource } from "@/services/resources";
-import { conciergeRoute, TEAM } from "./agents";
-import { ACTIVE, approvePlan, changePlan, createMission, decidePost, say, setMissionState, stepMission } from "./engine";
-import { approveAllReady, buildReport, leadAction, runRoutine } from "@/growth/engine";
+import { lessonsKey } from "@/ads/brand";
+import { brandProject, conciergeRoute, TEAM } from "./agents";
+import { ACTIVE, approvePlan, changePlan, createMission, decidePost, say, setMissionState, drive } from "./engine";
+import { missionAds } from "./ember";
 import { downloadMedia, recordInbound, resendWaiting, sendText, type Inbound } from "./whatsapp";
 
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4", "application/pdf": "pdf" };
@@ -29,9 +30,29 @@ async function statusText() {
   return `Here's where things stand:\n\n${lines.join("\n")}`;
 }
 
-/** Tries to start the next step at once, so the owner sees progress without waiting for the scheduler. */
+/** What the latest goal produced and how it did, from the saved numbers only. */
+async function reportText() {
+  const m = await latestMission();
+  if (!m) return "Nothing to report yet. Send me a goal first.";
+  const db = await getDb();
+  const posts = await db.select().from(schema.cmoPosts).where(eq(schema.cmoPosts.missionId, m.id));
+  const ads = await missionAds(m.id);
+  const sum = (k: "reach" | "likes" | "comments" | "saved") => posts.reduce((n, p) => n + (p.metrics?.[k] ?? 0), 0);
+  const measured = posts.filter((p) => p.metrics?.reach != null).length;
+  const stuck = [...posts.filter((p) => p.status === "failed").map((p) => `${p.ref} ${p.title}: ${p.error ?? "failed"}`), ...ads.filter((a) => a.error && !a.resourceId).map((a) => `Ad "${a.hook}": ${a.error}`)];
+  return [
+    `📊 *${m.goal}* (${m.status.replace("_", " ")})`,
+    `Posts: ${posts.filter((p) => ["published", "sent_manual"].includes(p.status)).length} out, ${posts.filter((p) => p.status === "scheduled").length} scheduled, ${posts.length} in all.`,
+    ads.length ? `Ads: ${ads.filter((a) => a.resourceId).length} of ${ads.length} finished, ${ads.filter((a) => a.metaAdId).length} in Meta.` : "",
+    measured ? `Results from ${measured} posts: ${sum("reach")} reached, ${sum("likes")} likes, ${sum("comments")} comments, ${sum("saved")} saves.` : "No results have been read yet.",
+    stuck.length ? `Needs attention:\n${stuck.map((s) => `• ${s}`).join("\n")}` : "",
+    m.report ?? "",
+  ].filter(Boolean).join("\n\n");
+}
+
+/** Starts the work at once, so the owner sees progress without waiting for the scheduler. */
 const kick = (missionId: string) => {
-  void stepMission(missionId).catch(() => {});
+  void drive(missionId).catch(() => {});
 };
 
 export async function handleInbound(msg: Inbound) {
@@ -57,16 +78,6 @@ export async function handleInbound(msg: Inbound) {
       } else if (action === "post_ok" || action === "post_skip") {
         await decidePost(id, action === "post_ok");
         await sendText(action === "post_ok" ? "Approved. It goes out at its scheduled time." : "Skipped.");
-      } else if (action === "out_all") {
-        const n = await approveAllReady();
-        await sendText(n ? `Approved ${n} email${n > 1 ? "s" : ""}. They go out within the daily limit, and I'll tell you when people reply.` : "There were no drafts waiting.");
-        void runRoutine("send").catch(() => {});
-      } else if (action === "out_view") {
-        await sendText("Okay. They're on the Leads and Outreach page; approve or edit them there whenever you like.");
-      } else if (action === "lead_done" || action === "lead_skip" || action === "reply_ok" || action === "reply_mine") {
-        const map = { lead_done: "done", lead_skip: "skip", reply_ok: "reply_ok", reply_mine: "reply_mine" } as const;
-        await leadAction(id, map[action]);
-        await sendText(action === "reply_ok" ? "Sent your answer. ✅" : action === "reply_mine" ? "Okay, it's yours. I won't follow up on it." : action === "lead_done" ? "Noted. 👍" : "Skipped.");
       }
     } catch (err) {
       await sendText(err instanceof Error ? err.message : "That did not work.");
@@ -116,11 +127,14 @@ export async function handleInbound(msg: Inbound) {
         await sendText(await statusText());
         return;
       case "report":
-        await sendText((await buildReport()).text.slice(0, 4000));
+        await sendText((await reportText()).slice(0, 4000));
         return;
       case "improve": {
-        const learnings = await getSetting<string[]>("cmo.learnings", []);
-        await setSetting("cmo.learnings", [...learnings, `From the owner: ${decision.feedback || msg.text}`].slice(-30));
+        // A lesson belongs to the company of the latest goal.
+        const plan = (await latestMission())?.plan;
+        const key = lessonsKey(plan?.adProjectId ? await brandProject(plan.adProjectId) : null);
+        const learnings = await getSetting<string[]>(key, []);
+        await setSetting(key, [...learnings, `From the owner: ${decision.feedback || msg.text}`].slice(-30));
         await sendText(decision.reply || "Thanks, the whole team will use that from now on.");
         return;
       }

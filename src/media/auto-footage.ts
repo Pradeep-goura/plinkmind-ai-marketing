@@ -38,7 +38,7 @@ async function loadProject(projectId: string) {
 
 const hasClip = (project: Awaited<ReturnType<typeof loadProject>>, i: number) => Boolean(project?.plan?.scenes[i]?.clipResourceId);
 
-export async function makeFootage(projectId: string, opts: { maxWaitMs?: number; say?: (text: string) => Promise<unknown> } = {}): Promise<FootageResult> {
+export async function makeFootage(projectId: string, opts: { maxWaitMs?: number; say?: (text: string) => Promise<unknown>; stock?: boolean } = {}): Promise<FootageResult> {
   const say = opts.say ?? (async () => {});
   const db = await getDb();
   const project = await loadProject(projectId);
@@ -96,7 +96,7 @@ export async function makeFootage(projectId: string, opts: { maxWaitMs?: number;
 
   // 2. Free stock video for whatever is still empty.
   let stock: number[] = [];
-  if (missing.length) {
+  if (missing.length && opts.stock !== false) {
     if (await stockSource()) {
       try {
         const r = await fillWithStock(projectId, missing);

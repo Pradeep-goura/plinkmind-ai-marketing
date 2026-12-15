@@ -36,7 +36,7 @@ test("every page opens with a clear setup state and no broken screens", async ({
     ["/", "Dashboard"], ["/commander", "Marketing Commander"], ["/agents", "AI Agents"], ["/collaboration", "Agent Collaboration"],
     ["/content", "Content Studio"], ["/video", "Video and Reels Studio"], ["/images", "Image and Creative Studio"], ["/seo", "SEO and Blog Studio"],
     ["/campaigns", "Campaign Manager"], ["/calendar", "Content Calendar"], ["/resources", "Shared Resource Library"], ["/analytics", "Marketing Analytics"],
-    ["/tasks", "Task Manager"], ["/integrations", "Integrations"], ["/settings", "Settings"], ["/growth", "Leads and Outreach"],
+    ["/tasks", "Task Manager"], ["/integrations", "Integrations"], ["/settings", "Settings"], ["/cmo", "Give a goal. The team does the rest."],
   ];
   for (const [path, title] of pages) {
     await page.goto(path);
@@ -238,44 +238,39 @@ test("individual agent chat and direct assignment work", async ({ page }) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/agent.png`, fullPage: true });
 });
 
-test("leads and outreach: voice and rules, routines, and a lead added by hand", async ({ page }) => {
+test("the CMO and Ember share one page, and voice and rules are saved for the whole team", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await login(page);
-  await page.goto("/growth");
-  await expect(page.getByRole("heading", { name: "Leads and Outreach" })).toBeVisible();
-  await expect(page.getByText(/Add a free Tavily key/)).toBeVisible();
-  await expect(page.getByText("Switched off")).toBeVisible();
-  await page.getByRole("tab", { name: "Setup" }).click();
+  await page.goto("/cmo");
+  await expect(page.getByRole("tab", { name: "Goals" })).toBeVisible();
+  await expect(page.getByText("Makes the ads")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ads Studio" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Leads and Outreach" })).toHaveCount(0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/cmo.png`, fullPage: true });
+  // Old Ads Studio links still work.
+  await page.goto("/ads");
+  await expect(page).toHaveURL(/\/cmo\?tab=ads/);
+  await expect(page.getByRole("heading", { name: "Ember makes the ads" })).toBeVisible();
+  // A company added here can be picked for the next goal at once.
+  const added = await page.request.post("/api/ads", { data: { url: "bakery.invalid", competitors: [] } });
+  expect(added.ok()).toBe(true);
+  const { id } = await added.json().then((j) => j.data ?? j);
+  await page.goto(`/cmo?brand=${id}`);
+  await expect(page.getByLabel("For", { exact: true })).toHaveValue(id);
+  await expect(page.getByText("They never go on your own company's accounts")).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/cmo-brand.png`, fullPage: true });
+  await page.goto("/ads");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/cmo-ads.png`, fullPage: true });
+  await page.goto("/settings");
+  await page.getByRole("tab", { name: /AI CMO/ }).click();
   await page.getByLabel("What you sell and who you serve").fill("Plinkmind builds web AR and VR training.");
   await page.getByLabel("Never say or do").fill("guaranteed results");
   await page.getByRole("button", { name: "Save voice and rules" }).click();
   await expect(page.getByText("Voice and rules saved")).toBeVisible();
-  await page.getByLabel("Most emails a day").fill("10");
-  await page.getByRole("button", { name: "Save routines" }).click();
-  await expect(page.getByText("Routines saved")).toBeVisible();
-  await page.getByRole("button", { name: "Send me a test email" }).click();
-  await expect(alert(page)).toContainText("email address that sends outreach");
-  await page.getByRole("tab", { name: /^To do/ }).click();
-  await page.getByRole("button", { name: "Add a lead" }).click();
-  await page.getByLabel("Company").fill("Test Brand");
-  await page.getByLabel("Email").fill("hello@testbrand.example");
-  await page.getByRole("button", { name: "Add and draft" }).click();
-  const card = page.getByRole("listitem").filter({ hasText: "Test Brand" });
-  await expect(card).toBeVisible();
-  await expect(card.getByRole("button", { name: "Send now" })).toBeVisible();
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/growth.png`, fullPage: true });
-  // The test AI cannot write outreach, so the lead is kept with the reason instead of being lost.
-  await expect(card.getByText(/could not draft this message/)).toBeVisible();
-  await card.getByRole("button", { name: "Send now" }).click();
-  await expect(alert(page)).toContainText(/could not draft/);
-  await card.getByRole("button", { name: "Skip" }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "Test Brand" })).toHaveCount(0);
-  await page.getByRole("tab", { name: /^Closed/ }).click();
-  await expect(page.getByRole("listitem").filter({ hasText: "Test Brand" })).toBeVisible();
-  await page.getByRole("button", { name: "Run now" }).first().click();
-  await page.getByRole("tab", { name: /^Run log/ }).click();
-  await expect(page.getByText(/Web search needs a Tavily key/).first()).toBeVisible({ timeout: 15000 });
+  await page.reload();
+  await page.getByRole("tab", { name: /AI CMO/ }).click();
+  await expect(page.getByLabel("Never say or do")).toHaveValue("guaranteed results");
   expect(errors).toEqual([]);
 });
 
@@ -297,7 +292,7 @@ test("analytics import a real CSV and label sample data", async ({ page }) => {
 test("pages fit a phone screen", async ({ page }) => {
   await login(page);
   await page.setViewportSize({ width: 390, height: 800 });
-  const paths = ["/", "/cmo", "/growth", "/commander", "/agents", "/collaboration", "/content", "/video", "/images", "/seo", "/campaigns", "/calendar", "/resources", "/analytics", "/tasks", "/integrations", "/settings"];
+  const paths = ["/", "/cmo", "/cmo?tab=ads", "/commander", "/agents", "/collaboration", "/content", "/video", "/images", "/seo", "/campaigns", "/calendar", "/resources", "/analytics", "/tasks", "/integrations", "/settings"];
   for (const path of paths) {
     await page.goto(path);
     await page.waitForLoadState("networkidle").catch(() => {});

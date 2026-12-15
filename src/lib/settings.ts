@@ -290,6 +290,8 @@ export type CmoConfig = {
   /** Minutes east of UTC, used for posting times. India is 330. */
   utcOffsetMinutes: number;
   maxPostsPerMission: number;
+  /** Ads Ember makes for each goal. 0 means posts only. Launching an ad always needs the owner. */
+  maxAdsPerMission: number;
   enabled: boolean;
   /**
    * Reels and Video Studio storyboards get footage by themselves: an AI clip per scene when a video provider
@@ -301,11 +303,12 @@ export type CmoConfig = {
 export async function getCmoConfig(): Promise<CmoConfig> {
   const saved = await getSetting<Partial<CmoConfig>>("cmo", {});
   return {
-    autonomy: saved.autonomy ?? "approve_plan",
+    autonomy: saved.autonomy ?? "full",
     publishMode: saved.publishMode ?? "whatsapp",
     channels: saved.channels?.length ? saved.channels : ["instagram", "linkedin"],
     utcOffsetMinutes: saved.utcOffsetMinutes ?? 330,
     maxPostsPerMission: saved.maxPostsPerMission ?? 7,
+    maxAdsPerMission: saved.maxAdsPerMission ?? 3,
     enabled: saved.enabled ?? true,
     autoFootage: saved.autoFootage ?? true,
   };

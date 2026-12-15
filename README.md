@@ -51,7 +51,7 @@ Free AI providers are often busy. In Settings, AI provider, add a **backup** fro
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | No | Override the AI provider set on the Settings page |
 | `IMAGE_PROVIDER`, `IMAGE_API_KEY`, `IMAGE_MODEL`, `IMAGE_BASE_URL` | No | AI images |
 | `VIDEO_PROVIDER`, `VIDEO_API_KEY`, `VIDEO_MODEL`, `VIDEO_BASE_URL` | No | AI video clips (`agnes`, `zhipu`, `gemini`, `fal` or `replicate`) |
-| `META_ACCESS_TOKEN`, `META_AD_ACCOUNT_ID`, `META_PAGE_ID` | No | Ads Studio: launch ads on Meta and read results |
+| `META_ACCESS_TOKEN`, `META_AD_ACCOUNT_ID`, `META_PAGE_ID` | No | Launch ads on Meta and read results |
 | `TAVILY_API_KEY` | No | Web search for the research agent |
 | `PUBLISH_WEBHOOK_URL` | No | Sends approved items to n8n, Make or Zapier |
 | `FFMPEG_PATH` | No | Uses your own ffmpeg instead of the bundled copy |
@@ -91,7 +91,8 @@ The **AI CMO** page runs marketing for you from a single goal, such as "grow Pli
 | Agent | Job |
 |---|---|
 | CMO | Leads, decides, hands out work |
-| Strategist | Turns the goal into a plan: objective, audience, pillars, KPIs and a posting schedule |
+| Ember | Reads your website and studies competitors before the plan, then makes the ads, video ads included |
+| Strategist | Writes the full strategy (diagnosis, positioning, big idea, audiences, funnel, experiments, next weeks), then the posts and ads that carry it |
 | Copywriter | Writes the Instagram caption, LinkedIn text, hashtags and on-picture text |
 | Reviewer | Checks quality, brand fit and claims; sends drafts back (up to twice) |
 | Designer | Makes the picture: your own photos first, then your image provider, then free AI Horde |
@@ -100,7 +101,9 @@ The **AI CMO** page runs marketing for you from a single goal, such as "grow Pli
 | Analyst | Reads Instagram results a day later, reports, and saves lessons for the next goal |
 | WhatsApp concierge | Talks to you: goals, approvals, changes and files |
 
-**How much it asks you** (Settings, AI CMO and WhatsApp): approve the plan once (default), approve every post, or never ask. **How posts go out**: sent to you on WhatsApp with the caption and hashtags to upload (default), or posted by itself. The CMO never spends money: it makes organic posts only.
+**How much it asks you** (Settings, AI CMO and WhatsApp): never ask (default), approve the plan once, or approve every post. **How posts go out**: sent to you on WhatsApp with the caption and hashtags to upload (default), or posted by itself. The team never spends money: ads are made and rendered, but one only goes live on the Launch tab, when you confirm its budget.
+
+**One command, finished work.** After you send a goal, the team works without a break: brand and research (first goal only, refreshed monthly), strategy, posts, ads, footage and rendered MP4 files. **Download everything** on the goal gives one zip with the strategy, every post with its text, and every ad. If the AI provider's free daily allowance runs out, the goal waits and carries on by itself after the reset. On the first goal the team reads the website named in the goal, or `CMO_WEBSITE` (default plinkmind.world).
 
 The CMO keeps every step in the database, so a restart picks up where it left off. A scheduler inside the server wakes it every 30 seconds (set `CMO_TICK_MS` to change it, or `CMO_SCHEDULER=off` to stop it).
 
@@ -127,38 +130,27 @@ Things you can send: a goal ("plinkmind ki reach badhani hai"), "status", "appro
 
 Besides pictures and reels, the CMO makes **stories** (one vertical picture for Instagram stories), **carousels** (3 to 6 slides, posted as an Instagram carousel and a multi-picture LinkedIn post) and **SEO articles** with a cover picture. Articles are committed to a GitHub Pages (Jekyll) blog and then posted on dev.to with the blog as the original (canonical) link. Connect both under Settings, AI CMO and WhatsApp, then tick them under Channels. Articles go out by themselves whatever the publishing setting; Instagram and LinkedIn follow it.
 
-## Leads and Outreach
+### Working for another company
 
-The growth team runs the loop *find, record, act, verify, follow up*. Each routine runs on its own schedule once you switch the team on, or by hand with **Run now**, and every run is kept in the run log.
+Add any company's website under **Brands and ads**, or name the website in the goal. The CMO picks the company in this order: the one chosen next to the goal, a website named in the goal, a brand name in the goal, then the brand added last. Posts, reels and ads then carry that company's name, website and colours, not the Plinkmind logo, and Plinkmind's files, voice and lessons are left out. Finished posts for another company are only handed to you (WhatsApp or download): they never go out on your own Instagram, LinkedIn or blog.
 
-| Routine | What it does |
-|---|---|
-| Social posts | Web search (Tavily) for recent public posts on Threads, X, LinkedIn and Facebook from people asking for what you sell. The Lead scout keeps real buyers only, drafts a public reply in your voice, and sends hot ones to you on WhatsApp at once. You post the reply yourself: these sites do not allow automatic replies to strangers. |
-| Founders | Finds startup founders through web search and reads each company's website for a contact email. |
-| Local businesses | Lists businesses by place and category from OpenStreetMap (free), checks each website for real gaps (no https, not mobile-friendly, no WhatsApp button, slow, no search description) and drafts a message that names them. The first place in your list is covered fully before the next. Without an email you get a ready WhatsApp message to send from your phone. |
-| Brands | Finds brands with creator or partner programs, or add brands by hand. |
-| Sending | Sends approved emails from **your own mailbox** (SMTP), with your footer, the company profile attached if chosen, and a plain opt-out line, within the daily limit. |
-| Follow-ups | Follows up in the same thread after a set number of days, up to the limit, then closes the lead as no reply. |
-| Inbox | Reads new mail (IMAP, read-only). Replies get a drafted answer sent to you on WhatsApp to approve; anything on your "hand these to me" list always waits for you. Bounces and "unsubscribe" replies block the address for good. |
-| Daily report | The day in one table at the time you choose (midnight by default), on WhatsApp and in the run log, with hot leads, waiting replies, and everything stuck or failed with what unblocks it. A failing routine also tells you at once, once per failure. |
+### Voice and rules
 
-**Voice and rules** (Setup tab): what you sell, the offer, your prices, samples of how you write, what never to say, and what to hand to you. Every agent, the CMO team included, reads these. On WhatsApp, tell the bot one thing to improve and the whole team keeps it.
+Settings, AI CMO and WhatsApp, **Your voice and rules**: what you sell, the offer, your prices, samples of how you write, and what never to say. Every agent reads these, Ember included. On WhatsApp, tell the bot one thing to improve and the whole team keeps it.
 
-**Safety rules built in:** each person and (by default) each company is contacted once; bounced and opted-out addresses are never used again; first emails wait for your approval unless you switch to automatic; the daily cap keeps your mailbox trusted (start around 20 to 30). For Gmail, use an app password; Gmail allows about 500 emails a day. Follow your country's rules on business email (India's IT rules, and the CAN-SPAM and GDPR rules for contacts abroad): write only to business addresses with a relevant offer, and honour opt-outs, which the team does automatically.
+## Ember, the ads agent
 
-## Ads Studio
-
-Ads Studio is an ads agent in five steps, on the Ads Studio page:
+Ember is on the CMO's team and works on every goal by itself. To direct Ember by hand, open **AI CMO and Ads**, then **Brands and ads**, and pick a brand. The work has five steps:
 
 1. **Brand.** Enter a website. It reads the homepage, up to two product or about pages, and the site's stylesheets, then writes a brand profile (products, audience, voice, benefits, stated proof and offers) and picks the brand colors from the CSS.
 2. **Research.** It finds competitors (or uses the ones you name), searches what people say about the category and competitors (Tavily), and, with a Meta token, reads competitors' running ads from Meta's Ad Library, longest-running first. The AI turns this into audiences, angles and gaps.
-3. **Ads.** It writes ad concepts across formats: static images (bold, before and after, notes app, brand post), memes and video ads. Statics are drawn on the server for free; AI photos are optional. Video ads become video projects with AI clip prompts, so you can add clips and render them in Video and Reels Studio. You can also paste a competitor's ad and get original ads that use the same idea. You approve, edit or reject each ad.
+3. **Ads.** It writes ad concepts across formats: static images (bold, before and after, notes app, brand post), memes and video ads. Statics are drawn on the server for free; AI photos are optional. Video ads get footage for every scene and are rendered to a finished MP4; you can still change clips in Video and Reels Studio. You can also paste a competitor's ad and get original ads that use the same idea. You approve, edit or reject each ad.
 4. **Launch.** Approved ads go to Meta in one campaign (website traffic, Meta's automatic audience). The campaign is created **paused**. Nothing spends until you select **Go live** and type the daily budget to confirm, and the budget can never exceed **Highest daily ad budget** in Settings.
 5. **Learn.** **Refresh results** reads impressions, spend, CTR, cost per click and result, ROAS, thumbstop and hold rate. Ads with 1,000 or more impressions are compared by ROAS when sales are tracked, otherwise cost per result, otherwise CTR. Winners and losers become lessons that every later batch of ads is written with. Make variations of a winner (each changes one thing), and pause losers with one click.
 
 **Ember, the ads agent.** Each brand page has an activity feed of every real step Ember takes (pages read, searches run, ads drawn, uploads), a stage tracker, and a command box. Type an instruction such as "Make 6 memes for busy parents" and Ember picks the step and starts it. It can scan, research, make ads, remix, design creators and read results. It cannot launch ads or spend money; that always happens on the Launch tab with your confirmation.
 
-**AI creators.** On the AI creators tab, Ember designs fictional, photorealistic presenters for the brand's audiences, each with a detailed look that is repeated in every prompt so they stay recognisable. Use them for **AI creator videos** (UGC-style storyboards with spoken lines, rendered with any AI video provider) and **AI creator photos** (needs an image provider). Every such ad gets a visible "AI-generated" label burned into the image or every video frame, and a line in its caption, as India's ASCI and Meta expect. Creators present and demonstrate the product; they never claim personal results, because that would be a fake testimonial.
+**AI creators.** On the AI creators tab, Ember designs fictional, photorealistic presenters for the brand's audiences, each with a detailed look that is repeated in every prompt so they stay recognisable. Use them for **AI creator videos** (UGC-style videos with spoken lines as captions, filmed with any AI video provider) and **AI creator photos** (needs an image provider). Every such ad gets a visible "AI-generated" label burned into the image or every video frame, and a line in its caption, as India's ASCI and Meta expect. Creators present and demonstrate the product; they never claim personal results, because that would be a fake testimonial.
 
 **Posting it yourself.** Every ad has Download, All sizes and Copy caption. **Export approved** downloads a zip with each ad in feed size (1080 × 1350, for Instagram and Facebook) and vertical size (1080 × 1920, for Reels, Stories, TikTok and YouTube Shorts), plus `captions.csv` and a caption file per ad. Post them on any platform by hand.
 
@@ -248,7 +240,7 @@ tests/, e2e/        Automated tests
 - Google Analytics, Search Console and email platforms are not connected. Use CSV import and exports.
 - Scheduling places items on the calendar. It does not post them, and the webhook is not sent automatically at the scheduled time.
 - AI voice-over is not included. AI clips are silent in the final video; the sound comes from the audio you choose.
-- Ads Studio launches on Meta (Facebook and Instagram) only. TikTok and YouTube ads, and direct organic posting, are not built.
+- Ads launch on Meta (Facebook and Instagram) only. TikTok and YouTube ads, and direct organic posting, are not built.
 - Ads launch with a website-traffic objective. Sales campaigns with a pixel, and detailed targeting, are set up in Ads Manager.
 - Results are read when you select Refresh results, not on a timer.
 - Library search uses Postgres full-text search for English text, not vector search. Scanned PDFs have no readable text, and agents cannot see inside images or videos.

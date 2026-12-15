@@ -4,7 +4,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { getStorage } from "@/lib/storage";
 import type { Db } from "./index";
 import * as schema from "./schema";
-import { DEFAULT_AGENTS } from "@/ai/agent-definitions";
+import { DEFAULT_AGENTS, isOldDefault } from "@/ai/agent-definitions";
 
 const WEBSITE = "https://www.plinkmind.world/";
 
@@ -72,8 +72,12 @@ async function seedLogo(db: Db) {
 }
 
 export async function seedDatabase(db: Db) {
+  const saved = new Map((await db.select({ id: schema.agents.id, systemPrompt: schema.agents.systemPrompt }).from(schema.agents)).map((a) => [a.id, a.systemPrompt]));
   for (const agent of DEFAULT_AGENTS) {
-    await db.insert(schema.agents).values(agent).onConflictDoNothing();
+    const prompt = saved.get(agent.id);
+    if (prompt === undefined) await db.insert(schema.agents).values(agent).onConflictDoNothing();
+    // Agents the owner never edited get the better instructions. Edited ones are left alone.
+    else if (prompt !== agent.systemPrompt && isOldDefault(agent.id, prompt)) await db.update(schema.agents).set({ systemPrompt: agent.systemPrompt }).where(eq(schema.agents.id, agent.id));
   }
   await seedLogo(db);
   const done = await db.select().from(schema.settings).where(eq(schema.settings.key, "seeded_v1"));

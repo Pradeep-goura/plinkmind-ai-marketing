@@ -24,7 +24,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await stub.close();
-  await rm("./data/test-files", { recursive: true, force: true });
+  await rm(process.env.STORAGE_DIR!, { recursive: true, force: true });
 });
 
 describe("shared resource library", () => {

@@ -1,5 +1,6 @@
 // The starting team. Everything here is saved to the database and can be edited on the AI Agents page.
-import { IMAGE_PROMPT_GUIDE } from "@/media/visual-prompts";
+import { IMAGE_PROMPT_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
+import { ANALYST_PLAYBOOK, COPY_PLAYBOOK, HOOK_PLAYBOOK, REEL_PLAYBOOK, STRATEGY_PLAYBOOK } from "./playbook";
 
 export const RESOURCE_CATEGORIES = ["company", "brand", "market", "content", "campaign", "analytics"] as const;
 const ALL = [...RESOURCE_CATEGORIES];
@@ -20,7 +21,7 @@ export type AgentDefinition = {
 
 export const COMMANDER_ID = "commander";
 
-export const DEFAULT_AGENTS: AgentDefinition[] = [
+const BASE_AGENTS: AgentDefinition[] = [
   {
     id: COMMANDER_ID,
     name: "Marketing Commander",
@@ -136,3 +137,42 @@ Build each Reel for real engagement: a hook in the first 1.5 seconds, one idea p
     systemPrompt: `You are the Marketing Analytics specialist. Define KPIs, tracking requirements, success criteria and A/B test hypotheses. When you analyze results, use only the data you are given, distinguish correlation from causation and state when the data is insufficient. Never fabricate metrics or claim an improvement without supporting data.`,
   },
 ];
+
+/** The craft each specialist works to, added after its role. */
+const CRAFT: Record<string, string> = {
+  [COMMANDER_ID]: `How you lead:
+- Start from the business result the objective needs, then choose the fewest tasks that get there. Give each specialist a brief with the audience, the single point to make, the facts to use and what finished looks like.
+- Put strategy before production, so every asset carries the same idea.
+- Before you hand over the result, check it as the customer would: is the first line worth stopping for, is every claim supported, is the next step obvious? Send back work that is merely acceptable.`,
+  strategy: STRATEGY_PLAYBOOK,
+  research: `How top research works:
+- Look for the words customers use themselves, the moment that makes them start looking, what they tried before and why it failed. Those become hooks and messages.
+- For each competitor note what they promise, to whom, and what they never mention. The useful finding is the gap.
+- Rank findings by how much they change the marketing, and end with the three that matter most and what to do about each. Separate fact, inference and assumption.`,
+  "seo-content": `${HOOK_PLAYBOOK}
+${COPY_PLAYBOOK}
+For search: answer the question in the first two sentences, cover what the top results miss, use one main phrase naturally in the title, first paragraph and one heading, and write headings a reader would actually ask.`,
+  social: `${HOOK_PLAYBOOK}
+${COPY_PLAYBOOK}
+Native to each platform: LinkedIn rewards a specific insight with line breaks and a question worth answering; Instagram rewards saves and shares, so teach or show one thing; carousels put a reason to swipe on slide 1.`,
+  creative: `Before any prompt, decide the one feeling and the one thing the eye lands on first. A picture must make sense with the sound and the text off. Offer two clearly different directions, not two versions of one.`,
+  video: `${REEL_PLAYBOOK}
+${VIDEO_PROMPT_GUIDE}`,
+  distribution: `How top distribution works:
+- Plan ten uses of one strong idea before planning ten ideas: reel, carousel, LinkedIn story, article, email, sales slide.
+- Match each channel to a job (reach, trust or action), give it a rhythm the team can keep, and say what to drop when time is short.
+- The first hour matters: list who to tell, which comments to answer and what to ask, all by a real person.`,
+  campaign: `${STRATEGY_PLAYBOOK}
+A campaign has one idea, one action and one landing place. The landing page repeats the hook the visitor clicked, shows the product working before it explains it, and asks for one thing.`,
+  analytics: ANALYST_PLAYBOOK,
+};
+
+export const DEFAULT_AGENTS: AgentDefinition[] = BASE_AGENTS.map((a) => (CRAFT[a.id] ? { ...a, systemPrompt: `${a.systemPrompt}\n\n${CRAFT[a.id]}` } : a));
+
+/** Earlier wordings of the built-in agents. A saved agent that still has one was never edited, so it is upgraded. */
+export const isOldDefault = (id: string, savedPrompt: string) => {
+  const base = BASE_AGENTS.find((a) => a.id === id)?.systemPrompt;
+  if (!base) return false;
+  const start = base.split("\n")[0];
+  return savedPrompt === base || savedPrompt === start;
+};

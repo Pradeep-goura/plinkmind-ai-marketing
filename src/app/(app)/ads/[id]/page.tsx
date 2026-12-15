@@ -76,6 +76,7 @@ export default function AdsProjectPage({ params }: { params: Promise<{ id: strin
     <>
       {toastNode}
       <header className="mb-5">
+        <Link href="/cmo?tab=ads" className="mb-3 inline-block text-[13px] text-ink-3 hover:text-ink">← AI CMO and Ads</Link>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
             <AgentAvatar working={working} size={44} />
@@ -85,9 +86,10 @@ export default function AdsProjectPage({ params }: { params: Promise<{ id: strin
               {p.brand?.oneLiner && <p className="text-ink-2 mt-1 max-w-2xl">{p.brand.oneLiner}</p>}
             </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            {p.brand && <Link href={`/cmo?brand=${id}`} className="inline-flex items-center gap-1.5 rounded-full bg-ultra px-4 py-2 text-sm font-semibold text-white">Give the CMO a goal</Link>}
             {ads.some((a: any) => ["approved", "launched", "paused"].includes(a.status) && a.resourceId) && <a href={`/api/ads/${id}/export`} className="inline-flex items-center gap-1.5 rounded-full border border-[#3a3a41] px-4 py-2 text-sm font-semibold hover:border-ink-3"><Package size={15} aria-hidden /> Export approved</a>}
-            <Button variant="ghost" small onClick={() => confirm("Delete this brand and its ads from Plinkmind? Ads already in Meta are not changed.") && run("delete", async () => { await api(`/api/ads/${id}`, { method: "DELETE" }); router.push("/ads"); })}><Trash2 size={14} aria-hidden /> Delete</Button>
+            <Button variant="ghost" small onClick={() => confirm("Delete this brand and its ads from Plinkmind? Ads already in Meta are not changed.") && run("delete", async () => { await api(`/api/ads/${id}`, { method: "DELETE" }); router.push("/cmo?tab=ads"); })}><Trash2 size={14} aria-hidden /> Delete</Button>
           </div>
         </div>
         <div className="mt-4"><StageTracker done={stageDone(p, ads)} current={tab} onPick={setTab} /></div>
@@ -246,6 +248,8 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+const working = (p: any) => BUSY_STATES.includes(p.status);
+
 function AdCard({ ad, p, busy, run, aiImages }: { ad: any; p: any; busy: string | null; run: TabProps["run"]; aiImages: boolean }) {
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState({ hook: ad.hook, headline: ad.headline, primaryText: ad.primaryText, cta: ad.cta, visual: ad.visual as Record<string, string> });
@@ -264,7 +268,7 @@ function AdCard({ ad, p, busy, run, aiImages }: { ad: any; p: any; busy: string 
         {ad.resourceId ? (
           isVideo(ad.format) ? <video src={`/api/resources/${ad.resourceId}/file`} controls muted playsInline className="h-full w-full object-contain" /> : <img src={`/api/resources/${ad.resourceId}/file`} alt={ad.hook} className="h-full w-full object-cover" />
         ) : isVideo(ad.format) ? (
-          <div className="p-5 text-center text-sm"><p className="mb-3 text-ink-2">Storyboard ready{creator ? ` with ${creator.name}` : ""}. Add AI clips, then render it.</p><Link href={`/video/${ad.videoProjectId}`} className="inline-flex rounded-full bg-ultra px-4 py-2 font-semibold text-white">Open storyboard</Link></div>
+          <div className="p-5 text-center text-sm"><p className="mb-3 text-ink-2">{ad.error ? "The video could not be finished." : working(p) ? "Filming and rendering this video…" : "Storyboard ready. Open it to film and render."}</p><Link href={`/video/${ad.videoProjectId}`} className="inline-flex rounded-full bg-ultra px-4 py-2 font-semibold text-white">Open storyboard</Link></div>
         ) : <p className="text-sm text-ink-3 p-4">No image yet.</p>}
         <div className="absolute left-2 top-2 flex flex-wrap gap-1"><AdBadge state={ad.status} />{ad.verdict && ad.verdict !== "learning" && <AdBadge state={ad.verdict} />}</div>
       </div>

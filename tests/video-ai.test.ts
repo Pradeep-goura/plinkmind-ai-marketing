@@ -1,3 +1,4 @@
+import "./helpers/storage";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -72,7 +73,7 @@ afterEach(() => {
 
 afterAll(async () => {
   await stub.close();
-  await rm("./data/test-files", { recursive: true, force: true });
+  await rm(process.env.STORAGE_DIR!, { recursive: true, force: true });
 });
 
 describe("AI video settings", () => {
@@ -394,6 +395,8 @@ describe("rendering with clips", () => {
       return sharp(await sharp(stdout as unknown as Buffer).extract({ left: 200, top: 800, width: 680, height: 300 }).toBuffer()).stats();
     };
     const clipStats = await frame("1.0");
+    // The very first frame is what apps show before the video plays, so it must not be black.
+    expect((await frame("0")).channels.reduce((n: number, c: { mean: number }) => n + c.mean, 0)).toBeGreaterThan(60);
     const stillStats = await frame("3.0");
     const spread = (s: Awaited<ReturnType<typeof frame>>) => s.channels.reduce((n: number, c: { stdev: number }) => n + c.stdev, 0);
     expect(spread(clipStats)).toBeGreaterThan(spread(stillStats) + 30);
@@ -407,6 +410,73 @@ describe("rendering with clips", () => {
     await waitForRender(p.id);
     expect((await getProject(p.id)).status).toBe("rendered");
   }, 60000);
+});
+
+describe("a reel made by the CMO", () => {
+  async function reel(status: string, scenes = [scene("Late scene")]) {
+    const db = await getDb();
+    const p = await project("vertical", scenes);
+    const [m] = await db.insert(schema.cmoMissions).values({ goal: "Make a reel" }).returning();
+    const [post] = await db.insert(schema.cmoPosts).values({ missionId: m.id, ref: "P1", title: "Reel", format: "reel", videoProjectId: p.id, status }).returning();
+    await startRender(p.id);
+    await waitForRender(p.id);
+    const first = (await getProject(p.id)).outputResourceId!;
+    await db.update(schema.cmoPosts).set({ resourceId: first }).where(eq(schema.cmoPosts.id, post.id));
+    const shown = async () => (await db.select().from(schema.cmoPosts).where(eq(schema.cmoPosts.id, post.id)))[0].resourceId;
+    return { p, first, shown };
+  }
+
+  it("shows the newest render after the reel is rendered again, but keeps what was already published", async () => {
+    for (const status of ["sent_manual", "published"]) {
+      const { p, first, shown } = await reel(status);
+      await startRender(p.id);
+      await waitForRender(p.id);
+      const second = (await getProject(p.id)).outputResourceId!;
+      expect(second).not.toBe(first);
+      expect(await shown()).toBe(status === "published" ? first : second);
+    }
+  }, 120000);
+
+  it("renders again by itself when an AI clip arrives after the reel was made", async () => {
+    useProvider("zhipu", "cogvideox-flash");
+    const { p, first, shown } = await reel("sent_manual");
+    const clip = await startClip({ projectId: p.id, sceneIndex: 0 });
+    await waitForClip(clip.id);
+    await expect.poll(async () => (await shown()) !== first, { timeout: 60000 }).toBe(true);
+    const done = await getProject(p.id);
+    expect(done.status).toBe("rendered");
+    const [file] = await (await getDb()).select().from(schema.resources).where(eq(schema.resources.id, (await shown())!));
+    expect(file.description).toMatch(/Includes video clips/);
+  }, 120000);
+});
+
+describe("a provider that cannot be reached", () => {
+  it("is asked again instead of failing the clip", async () => {
+    useProvider("zhipu", "cogvideox-flash");
+    // Nothing listens on this port, so the connection is refused.
+    process.env.VIDEO_BASE_URL = "http://127.0.0.1:59321/zhipu";
+    const p = await project();
+    const clip = await startClip({ projectId: p.id, sceneIndex: 0 });
+    expect(clip.status).toBe("generating");
+    expect(clip.error).toMatch(/Could not reach Zhipu BigModel.*Trying again every minute/);
+    await waitForClip(clip.id);
+    const [row] = await listClips(p.id);
+    expect(row.status).toBe("failed");
+    expect(row.error).toMatch(/Could not reach Zhipu BigModel/);
+  });
+
+  it("is given up on sooner when a backup is ready", async () => {
+    useProvider("agnes", "agnes-video-2.5-flash", "agnes/v1");
+    process.env.VIDEO_BASE_URL = "http://127.0.0.1:59321/agnes/v1";
+    useBackup("zhipu", "cogvideox-flash");
+    const p = await project();
+    const clip = await startClip({ projectId: p.id, sceneIndex: 0 });
+    await waitForClip(clip.id);
+    const rows = await listClips(p.id);
+    expect(rows.find((r) => r.id === clip.id)!.error).toMatch(/after 3 minutes[\s\S]*Trying Zhipu BigModel instead/);
+    await waitForClip(rows.find((r) => r.provider === "zhipu")!.id);
+    expect((await getProject(p.id)).plan!.scenes[0].clipResourceId).toBeTruthy();
+  });
 });
 
 describe("free stock video", () => {

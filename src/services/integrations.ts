@@ -1,5 +1,4 @@
 // The Integrations page reads this list. Status values come from real configuration and real test results.
-import { getMailConfig } from "@/growth/config";
 import { getImageConfig, getLlmConfig, getMetaConfig, getWhatsAppConfig, getLinkedInConfig, getDevtoConfig, getBlogConfig, getPublicBaseUrl, getPublishWebhook, getSetting, getTavilyKey, getVideoConfig, LLM_PRESETS, setSetting, VIDEO_PRESETS } from "@/lib/settings";
 import { findFfmpeg } from "@/media/video";
 
@@ -34,7 +33,7 @@ export async function listIntegrations(): Promise<Integration[]> {
     getSetting<Record<string, Integration["lastTest"]>>("integration_tests", {}),
     getMetaConfig(),
   ]);
-  const [wa, li, publicUrl, mail, devto, blog] = await Promise.all([getWhatsAppConfig(), getLinkedInConfig(), getPublicBaseUrl(), getMailConfig(), getDevtoConfig(), getBlogConfig()]);
+  const [wa, li, publicUrl, devto, blog] = await Promise.all([getWhatsAppConfig(), getLinkedInConfig(), getPublicBaseUrl(), getDevtoConfig(), getBlogConfig()]);
   const preset = llm.provider ? LLM_PRESETS[llm.provider] : null;
   const notBuilt = (id: string, group: string, name: string, detail: string): Integration => ({ id, group, name, status: "not_built", detail, cost: "Free API access, approval or sign-in may be required", testable: false });
 
@@ -118,7 +117,7 @@ export async function listIntegrations(): Promise<Integration[]> {
       group: "Ads",
       name: "Meta Ads (launch and results)",
       status: meta.problem ? "not_configured" : tests["meta-ads"]?.ok ? "connected" : "ready",
-      detail: meta.problem ?? `Ad account ${meta.adAccountId}, Page ${meta.pageId}. Ads are created paused, and only go live when you confirm the budget in Ads Studio.`,
+      detail: meta.problem ?? `Ad account ${meta.adAccountId}, Page ${meta.pageId}. Ads are created paused, and only go live when you confirm the budget on the Launch tab.`,
       cost: "The API is free. Ads spend money only after you select Go live, up to the daily limit in Settings.",
       testable: !meta.problem,
       lastTest: tests["meta-ads"],
@@ -171,24 +170,6 @@ export async function listIntegrations(): Promise<Integration[]> {
       testable: false,
     },
     {
-      id: "outreach-mail",
-      group: "Leads and Outreach",
-      name: "Your mailbox (SMTP and IMAP)",
-      status: mail.problem ? "not_configured" : "ready",
-      detail: mail.problem ?? `Sends outreach from ${mail.fromEmail} and reads replies from ${mail.imap.host || "the inbox"}. Test it on the Leads and Outreach page, under Setup.`,
-      cost: "Free with your own mailbox. Gmail allows about 500 emails a day; the team's daily limit keeps far below that.",
-      testable: false,
-    },
-    {
-      id: "openstreetmap",
-      group: "Leads and Outreach",
-      name: "OpenStreetMap (local businesses)",
-      status: "connected",
-      detail: "Finds named local businesses by place and category. No key needed; please keep runs modest, as it is a free community service.",
-      cost: "Free",
-      testable: false,
-    },
-    {
       id: "meta-ad-library",
       group: "Ads",
       name: "Meta Ad Library (competitor ads)",
@@ -199,6 +180,6 @@ export async function listIntegrations(): Promise<Integration[]> {
     },
     notBuilt("ga4", "Analytics", "Google Analytics 4", "Not built. Export a report as CSV and import it on the Marketing Analytics page."),
     notBuilt("gsc", "Analytics", "Google Search Console", "Not built. Export performance data as CSV and import it on the Marketing Analytics page."),
-    notBuilt("email", "Email", "Email marketing platform (newsletters)", "Not built. One-to-one outreach goes from your own mailbox through Leads and Outreach. For newsletters to subscribers, use your own platform."),
+    notBuilt("email", "Email", "Email marketing platform (newsletters)", "Not built. For newsletters to subscribers, use your own platform."),
   ];
 }

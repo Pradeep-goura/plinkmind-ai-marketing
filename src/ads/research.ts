@@ -3,6 +3,7 @@
 import { z } from "zod";
 import type { AdResearch, BrandProfile, CompetitorAd } from "@/db/schema";
 import { getMetaConfig, getTavilyKey } from "@/lib/settings";
+import { HOOK_PLAYBOOK } from "@/ai/playbook";
 import { aiJson, asList, asText } from "./ai";
 import { MetaError, searchAdLibrary } from "./meta";
 import { quiet, type Say } from "./log";
@@ -130,7 +131,11 @@ export async function runResearch(brand: BrandProfile, givenCompetitors: string[
     temperature: 0.5,
     schema: synthesisSchema,
     system:
-      "You are a performance-marketing strategist. Find audiences and ad angles from real evidence. Paraphrase what customers say; do not quote at length. Never invent statistics. Mark an audience as underserved when competitors' ads do not speak to it.",
+      `You are a senior performance-marketing strategist. Find audiences and ad angles from real evidence. Paraphrase what customers say; do not quote at length. Never invent statistics. Mark an audience as underserved when competitors' ads do not speak to it.
+- A persona is a person in a situation with a trigger moment, not a demographic. Its pains and desires use the words that person would use.
+- Objections are the real reasons they would say no: price, effort, trust, "will it work for us".
+- An angle is a reason to believe or act that one ad could be built on. A gap is something true about this brand that no competitor is saying; if you are not sure it is true, leave it out.
+${HOOK_PLAYBOOK}`,
     prompt: `Brand: ${JSON.stringify({ name: brand.name, oneLiner: brand.oneLiner, products: brand.products, audience: brand.audience, valueProps: brand.valueProps, proofPoints: brand.proofPoints, offers: brand.offers })}
 
 Competitors: ${competitors.map((c) => c.name).join(", ") || "(unknown)"}
@@ -155,5 +160,6 @@ Return JSON:
     gaps: synthesis.gaps,
     sources: sources.filter((s, i, a) => a.findIndex((x) => x.url === s.url) === i).slice(0, 25),
     notes,
+    at: new Date().toISOString(),
   };
 }

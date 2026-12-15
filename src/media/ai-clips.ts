@@ -7,6 +7,8 @@ import { ApiError } from "@/lib/api";
 import { getLimits, getVideoConfig, VIDEO_PRESETS, type VideoConfig } from "@/lib/settings";
 import { getStorage } from "@/lib/storage";
 import { createFileResource } from "@/services/resources";
+import { footageRunning } from "./auto-footage";
+import { startRender, waitForRender } from "./video";
 import { supportsStartImage, videoProvider, VideoProviderError, type ClipJob, type ClipRequest } from "./ai-video";
 
 type ClipRow = typeof schema.videoClips.$inferSelect;
@@ -26,6 +28,22 @@ async function setClip(id: string, fields: Partial<ClipRow>) {
   const db = await getDb();
   const [row] = await db.update(schema.videoClips).set({ ...fields, updatedAt: new Date() }).where(eq(schema.videoClips.id, id)).returning();
   return row;
+}
+
+/**
+ * A CMO reel or an ad is rendered without waiting forever for slow free models. When a clip arrives afterwards,
+ * the video is rendered again by itself, once no other clip for it is on the way. Other videos wait for a person.
+ */
+async function renderLateClips(projectId: string) {
+  const db = await getDb();
+  await waitForRender(projectId);
+  const [project] = await db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId));
+  if (!project?.outputResourceId || footageRunning(projectId)) return;
+  const [post] = await db.select({ status: schema.cmoPosts.status }).from(schema.cmoPosts).where(eq(schema.cmoPosts.videoProjectId, projectId));
+  const [ad] = await db.select({ id: schema.ads.id }).from(schema.ads).where(eq(schema.ads.videoProjectId, projectId));
+  if (!ad && (!post || post.status === "published")) return;
+  const waiting = await db.select({ id: schema.videoClips.id }).from(schema.videoClips).where(and(eq(schema.videoClips.projectId, projectId), eq(schema.videoClips.status, "generating")));
+  if (!waiting.length) await startRender(projectId);
 }
 
 /** Saves a finished clip to the library, and puts it in its scene unless that scene already has footage. */
@@ -50,18 +68,25 @@ async function finish(clip: ClipRow, video: Buffer) {
       .update(schema.videoProjects)
       .set({ plan: { ...project.plan, scenes }, ...(project.status === "rendered" ? { status: "planned" } : {}), updatedAt: new Date() })
       .where(eq(schema.videoProjects.id, project.id));
+    void renderLateClips(project.id).catch(() => {});
   }
   await logActivity({ action: "AI clip generated", detail: `${project?.title ?? "Video"}, scene ${clip.sceneIndex + 1}, ${(video.length / 1048576).toFixed(1)} MB`, actor: "video" });
 }
 
 const retryEvery = () => Number(process.env.CLIP_BUSY_RETRY_MS) || 60000;
 const BUSY_ATTEMPTS = 20;
+/** With a backup ready, waiting long for the main provider only makes the video late. */
+const BUSY_ATTEMPTS_WITH_BACKUP = 3;
 
-/** Asks a busy provider again every minute, for up to 20 minutes, then tries the backup. */
+/** Asks a busy or unreachable provider again every minute: for 3 minutes when a backup is ready, else for 20. */
 function retryWhenBusy(clip: ClipRow, cfg: VideoConfig, req: ClipRequest) {
   if (active.has(clip.id)) return;
   const run = (async () => {
-    for (let attempt = 1; attempt <= BUSY_ATTEMPTS; attempt++) {
+    const backup = await getVideoConfig("backup");
+    const hasBackup = !backup.problem && (backup.provider !== cfg.provider || backup.model !== cfg.model);
+    const attempts = hasBackup ? BUSY_ATTEMPTS_WITH_BACKUP : BUSY_ATTEMPTS;
+    let last = "";
+    for (let attempt = 1; attempt <= attempts; attempt++) {
       await new Promise((r) => setTimeout(r, retryEvery()));
       try {
         const job = await videoProvider(cfg.provider!).submit(cfg, req);
@@ -71,10 +96,11 @@ function retryWhenBusy(clip: ClipRow, cfg: VideoConfig, req: ClipRequest) {
       } catch (err) {
         const message = err instanceof VideoProviderError ? err.message : "The AI video provider could not be reached.";
         if (!(err instanceof VideoProviderError && err.busy)) return void (await failAndFallBack(clip, message));
+        last = message;
         await setClip(clip.id, { error: `${message} Tried ${attempt + 1} times; trying again every minute.` });
       }
     }
-    await failAndFallBack(clip, `${VIDEO_PRESETS[cfg.provider!].name} stayed busy for ${BUSY_ATTEMPTS} minutes. Try again later; free models are often less busy at night in China.`);
+    await failAndFallBack(clip, `${last} It still did not work after ${attempts} minutes.${hasBackup ? "" : " Try again later."}`);
   })()
     .catch((err) => fail(clip, err instanceof Error ? err.message : "The clip could not be started."))
     .finally(() => {

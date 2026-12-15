@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, Copy, Download, Megaphone, MessageCircle, Pause, PenLine, Play, Send, ShieldCheck, Sparkles, Square, Clapperboard, Palette, LineChart, Compass, X } from "lucide-react";
+import { ArrowUp, Check, Copy, Download, Megaphone, MessageCircle, Pause, PenLine, Play, Send, ShieldCheck, Sparkles, Square, Clapperboard, Palette, LineChart, Compass, Flame, Package, X } from "lucide-react";
 import { api, formatDate, useApi } from "@/lib/client";
-import { Button, Empty, ErrorBanner, Loading, Notice, Panel, Textarea, useToast } from "@/components/ui";
+import { AdBadge, AGENT_NAME, BUSY_STATES } from "@/components/ads-ui";
+import { EmberBrands } from "@/components/ember-brands";
+import { Button, Empty, ErrorBanner, Loading, Notice, Panel, Select, Tabs, Textarea, useToast } from "@/components/ui";
 
 const AGENTS: { name: string; role: string; icon: typeof Sparkles }[] = [
   { name: "CMO", role: "Decides and leads", icon: Megaphone },
@@ -13,6 +15,7 @@ const AGENTS: { name: string; role: string; icon: typeof Sparkles }[] = [
   { name: "Reviewer", role: "Checks quality", icon: ShieldCheck },
   { name: "Designer", role: "Makes pictures", icon: Palette },
   { name: "Reel producer", role: "Makes reels", icon: Clapperboard },
+  { name: AGENT_NAME, role: "Makes the ads", icon: Flame },
   { name: "Publisher", role: "Posts on time", icon: Send },
   { name: "Analyst", role: "Learns from results", icon: LineChart },
   { name: "WhatsApp concierge", role: "Talks to you", icon: MessageCircle },
@@ -34,7 +37,9 @@ const postTone = (s: string) => (s === "published" || s === "sent_manual" ? "goo
 export default function CmoPage() {
   const { data, error, loading, reload } = useApi<any>("/api/cmo", { poll: (d) => (d?.missions?.some((m: any) => WORKING.includes(m.status)) ? 4000 : 20000) });
   const [selected, setSelected] = useState<string | null>(null);
+  const [tab, setTab] = useState("goals");
   const [goal, setGoal] = useState("");
+  const [brandId, setBrandId] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const { toast, toastNode } = useToast();
@@ -43,13 +48,21 @@ export default function CmoPage() {
     if (!selected && data?.missions?.length) setSelected(data.missions[0].id);
   }, [data, selected]);
 
+  // Old Ads Studio links arrive with ?tab=ads.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("tab") === "ads") setTab("ads");
+    // A brand's page links here with its id, so the goal is for that brand.
+    if (q.get("brand")) setBrandId(q.get("brand")!);
+  }, []);
+
   async function start(e?: React.FormEvent) {
     e?.preventDefault();
     if (goal.trim().length < 5) return;
     setBusy("start");
     setActionError(null);
     try {
-      const m = await api("/api/cmo", { body: { goal } });
+      const m = await api("/api/cmo", { body: { goal, adProjectId: brandId || null } });
       setGoal("");
       setSelected(m.id);
       await reload();
@@ -64,6 +77,9 @@ export default function CmoPage() {
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorBanner error={error} onRetry={reload} />;
   const r = data.readiness;
+  const brands: any[] = data.brands;
+  const chosen = brands.find((b) => b.id === brandId);
+  const newest = brands.find((b) => b.ready || BUSY_STATES.includes(b.status));
   const anyWorking = data.missions.some((m: any) => WORKING.includes(m.status));
 
   return (
@@ -72,22 +88,35 @@ export default function CmoPage() {
       <header className="mb-6 max-w-3xl">
         <p className="text-[12px] uppercase tracking-[0.14em] text-ink-3">AI CMO · a team of {AGENTS.length} agents</p>
         <h1 className="mt-2 text-[44px] sm:text-[60px] font-light tracking-tight leading-[1.02]">Give a goal.<br /><span className="text-ultra">The team does the rest.</span></h1>
-        <p className="mt-3 text-ink-2 text-[17px]">The CMO plans, the team writes, designs, reviews and posts on schedule, then learns from the results. It asks you only what it must, here or on WhatsApp.</p>
+        <p className="mt-3 text-ink-2 text-[17px]">One command is enough. {AGENT_NAME} studies the market, the Strategist writes the full strategy, and the team makes the posts, ads and finished videos, then learns from the results.</p>
       </header>
 
+      <Tabs value={tab} onChange={setTab} tabs={[{ id: "goals", label: "Goals" }, { id: "ads", label: "Brands and ads" }]} />
+      {tab === "ads" && <EmberBrands />}
+      {tab === "goals" && <>
       <form onSubmit={start} className="rounded-2xl border border-line bg-surface p-3 mb-4 focus-within:border-ultra">
         <label htmlFor="goal" className="sr-only">Goal for the CMO</label>
         <Textarea id="goal" rows={2} value={goal} onChange={(e) => setGoal(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); start(); } }} placeholder="Grow Plinkmind's reach on Instagram and LinkedIn this week, and bring visitors to the website" className="border-0 bg-transparent text-[16px] focus:ring-0" />
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
           <div className="flex flex-wrap gap-1.5">
-            {["Grow our reach this week", "Launch a reel series on AR training", "Get more website visits from LinkedIn"].map((s) => <button key={s} type="button" onClick={() => setGoal(s)} className="rounded-full border border-line px-2.5 py-1 text-[12px] text-ink-2 hover:border-ultra">{s}</button>)}
+            {["Grow our reach this week", "Make one reel and 3 ads for our AR training", "Get more website visits from LinkedIn"].map((s) => <button key={s} type="button" onClick={() => setGoal(s)} className="rounded-full border border-line px-2.5 py-1 text-[12px] text-ink-2 hover:border-ultra">{s}</button>)}
           </div>
           <Button type="submit" busy={busy === "start"} disabled={goal.trim().length < 5}><ArrowUp size={16} aria-hidden /> Give to the CMO</Button>
         </div>
+        {brands.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3 text-[13px] text-ink-3">
+            <label htmlFor="goal-brand">For</label>
+            <Select id="goal-brand" value={chosen ? brandId : ""} onChange={(e) => setBrandId(e.target.value)} className="!w-auto max-w-full">
+              <option value="">Work it out from the goal{newest ? `, or else ${newest.name} (added last)` : ""}</option>
+              {brands.map((b) => <option key={b.id} value={b.id}>{b.name} ({b.site})</option>)}
+            </Select>
+            {chosen && !chosen.own && <span>Finished posts come to you to upload. They never go on your own company's accounts.</span>}
+          </div>
+        )}
       </form>
       <ErrorBanner error={actionError} />
 
-      <section className="mb-5 grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2" aria-label="The team">
+      <section className="mb-5 grid grid-cols-3 sm:grid-cols-5 xl:grid-cols-10 gap-2" aria-label="The team">
         {AGENTS.map((a) => {
           const Icon = a.icon;
           return (
@@ -110,6 +139,7 @@ export default function CmoPage() {
                 <li key={m.id}>
                   <button onClick={() => setSelected(m.id)} className={`w-full text-left px-4 py-3 hover:bg-plane-2 ${selected === m.id ? "bg-ultra-soft" : ""}`}>
                     <p className="font-semibold line-clamp-2">{m.goal}</p>
+                    {m.plan?.brand && <p className="text-[12px] text-ink-3">For {m.plan.brand.name}</p>}
                     <div className="mt-1 flex items-center gap-2"><Pill text={MISSION_LABEL[m.status] ?? m.status} tone={missionTone(m.status)} /><span className="text-[12px] text-ink-3">{formatDate(m.createdAt)}</span></div>
                     {m.lastLog && <p className="mt-1 text-[12px] text-ink-3 line-clamp-1">{m.lastLog.agent}: {m.lastLog.text}</p>}
                   </button>
@@ -120,6 +150,7 @@ export default function CmoPage() {
         </Panel>
         {selected ? <Mission id={selected} onChanged={reload} toast={toast} /> : null}
       </div>
+      </>}
     </>
   );
 }
@@ -170,7 +201,8 @@ function Mission({ id, onChanged, toast }: { id: string; onChanged: () => void; 
 
   if (loading && !data) return <Loading />;
   if (error && !data) return <ErrorBanner error={error} onRetry={reload} />;
-  const { mission: m, posts, requests } = data;
+  const { mission: m, posts, requests, ads } = data;
+  const finished = [...posts, ...ads].filter((x: any) => x.resourceId).length;
   const working = WORKING.includes(m.status);
   const p = m.plan;
 
@@ -182,7 +214,8 @@ function Mission({ id, onChanged, toast }: { id: string; onChanged: () => void; 
           <h2 className="mt-2 text-[26px] font-light tracking-tight">{m.goal}</h2>
           {m.source === "whatsapp" && <p className="text-[12px] text-ink-3">Started from WhatsApp</p>}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {finished > 0 && <a href={`/api/cmo/${id}/export`} className="inline-flex items-center gap-1.5 rounded-full bg-ultra px-3 py-1 text-[13px] font-semibold text-white"><Package size={14} aria-hidden /> Download everything ({finished})</a>}
           {working && <Button small variant="secondary" busy={busy === "pause"} onClick={() => act("pause", `/api/cmo/${id}/pause`)}><Pause size={14} aria-hidden /> Pause</Button>}
           {(m.status === "paused" || m.status === "failed") && <Button small busy={busy === "resume"} onClick={() => act("resume", `/api/cmo/${id}/resume`)}><Play size={14} aria-hidden /> Resume</Button>}
           {!["done", "stopped"].includes(m.status) && <Button small variant="ghost" onClick={() => confirm("Stop this goal? Posts that went out stay up.") && act("stop", `/api/cmo/${id}/stop`)}><Square size={14} aria-hidden /> Stop</Button>}
@@ -206,7 +239,7 @@ function Mission({ id, onChanged, toast }: { id: string; onChanged: () => void; 
       <div className="grid 2xl:grid-cols-[minmax(0,1fr)_380px] gap-4 items-start">
         <div className="space-y-4 min-w-0">
           {p && (
-            <Panel title="The plan">
+            <Panel title={p.strategy ? "The strategy" : "The plan"}>
               <p className="text-ink-2">{p.summary}</p>
               <dl className="mt-3 grid sm:grid-cols-2 gap-3 text-sm">
                 <div><dt className="text-ink-3">Objective</dt><dd>{p.objective}</dd></div>
@@ -214,6 +247,7 @@ function Mission({ id, onChanged, toast }: { id: string; onChanged: () => void; 
                 <div><dt className="text-ink-3">Content pillars</dt><dd>{p.pillars.join(" · ")}</dd></div>
                 <div><dt className="text-ink-3">KPIs</dt><dd>{p.kpis.join(" · ")}</dd></div>
               </dl>
+              {p.strategy && <Strategy s={p.strategy} />}
               {m.report && <div className="mt-4 rounded-xl border border-good/40 bg-good-soft p-3 text-sm whitespace-pre-line"><strong>Report:</strong> {m.report}</div>}
             </Panel>
           )}
@@ -222,7 +256,15 @@ function Mission({ id, onChanged, toast }: { id: string; onChanged: () => void; 
           ))}
           {posts.length > 0 ? (
             <div className="grid sm:grid-cols-2 gap-4">{posts.map((post: any) => <PostCard key={post.id} post={post} busy={busy} act={act} />)}</div>
-          ) : !working ? null : <Loading label="The Strategist is planning" />}
+          ) : !working || p ? null : <Loading label="Studying the brand and writing the strategy" />}
+          {(ads.length > 0 || p?.ads?.length > 0) && (
+            <section aria-label="Ads">
+              <h3 className="mb-1 text-[20px] font-light tracking-tight">Ads by {AGENT_NAME}</h3>
+              <p className="mb-3 text-[13px] text-ink-3">Finished ads are ready to download. They only run on Meta when you confirm a budget{ads[0] && <> on the <Link className="underline" href={`/ads/${ads[0].projectId}`}>Launch tab</Link></>}.</p>
+              {ads.length > 0 ? <div className="grid sm:grid-cols-2 gap-4">{ads.map((ad: any) => <MissionAd key={ad.id} ad={ad} working={working} />)}</div>
+                : <ul className="space-y-1 text-sm text-ink-2">{p.ads.map((a: any) => <li key={a.ref}>{a.ref} · {AD_FORMAT[a.format]}: {a.hook}</li>)}</ul>}
+            </section>
+          )}
         </div>
 
         <section className="rounded-2xl border border-line bg-surface flex flex-col max-h-[calc(100dvh-120px)] 2xl:sticky 2xl:top-5" aria-label="Team conversation">
@@ -246,6 +288,56 @@ function Mission({ id, onChanged, toast }: { id: string; onChanged: () => void; 
           </ol>
         </section>
       </div>
+    </div>
+  );
+}
+
+const AD_FORMAT: Record<string, string> = { static: "Picture ad", meme: "Meme ad", video: "Video ad" };
+
+function MissionAd({ ad, working }: { ad: any; working: boolean }) {
+  return (
+    <article className="rounded-2xl border border-line bg-surface overflow-hidden flex flex-col">
+      <div className={`relative bg-black flex items-center justify-center ${ad.format === "video" ? "aspect-[9/16] max-h-[420px]" : "aspect-[4/5]"}`}>
+        {ad.resourceId ? (ad.format === "video" ? <video src={`/api/resources/${ad.resourceId}/file`} controls muted playsInline className="h-full w-full object-contain" /> : <img src={`/api/resources/${ad.resourceId}/file`} alt={ad.hook} className="h-full w-full object-contain" />)
+          : <p className="p-4 text-center text-sm text-ink-3">{ad.error ? "This one could not be finished." : working ? `${AGENT_NAME} is filming this one…` : "Not finished."}</p>}
+        <div className="absolute left-2 top-2 flex gap-1"><AdBadge state={ad.status} /><Pill text={AD_FORMAT[ad.format] ?? "Ad"} /></div>
+      </div>
+      <div className="p-3.5 text-sm space-y-2 flex-1 flex flex-col">
+        <p className="text-[12px] text-ink-3">{[ad.persona, ad.angle].filter(Boolean).join(" · ")}</p>
+        <p className="whitespace-pre-line text-ink-2">{ad.primaryText}</p>
+        <p className="font-semibold">{ad.headline}</p>
+        {ad.error && <p className="text-[13px] text-bad">{ad.error}</p>}
+        <div className="flex flex-wrap gap-1.5 pt-2 mt-auto border-t border-line">
+          {ad.resourceId && <a href={`/api/resources/${ad.resourceId}/file`} download className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold text-ink-2 hover:bg-plane-2"><Download size={14} aria-hidden /> Download</a>}
+          <Link href={`/ads/${ad.projectId}`} className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold text-ink-2 hover:bg-plane-2">Edit or launch</Link>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function Strategy({ s }: { s: any }) {
+  const block = (title: string, body: React.ReactNode) => <div><h4 className="text-[13px] text-ink-3">{title}</h4><div className="mt-0.5">{body}</div></div>;
+  const items = (list: string[]) => <ul className="list-disc pl-5 space-y-0.5">{list.map((x, i) => <li key={i}>{x}</li>)}</ul>;
+  return (
+    <div className="mt-4 space-y-4 border-t border-line pt-4 text-sm">
+      {s.bigIdea && <p className="text-[20px] font-light leading-snug">{s.bigIdea}</p>}
+      <div className="grid sm:grid-cols-2 gap-4">
+        {s.diagnosis && block("What we are solving", s.diagnosis)}
+        {s.positioning && block("Positioning", s.positioning)}
+      </div>
+      <details>
+        <summary className="cursor-pointer font-semibold">Full strategy</summary>
+        <div className="mt-3 grid sm:grid-cols-2 gap-4">
+          {s.audiences?.length > 0 && block("Audiences", <ul className="space-y-1.5">{s.audiences.map((a: any, i: number) => <li key={i}><strong>{a.name}</strong>: {a.pain} <span className="text-ink-2">{a.message}</span></li>)}</ul>)}
+          {s.keyMessages?.length > 0 && block("Key messages", items(s.keyMessages))}
+          {s.funnel?.length > 0 && block("Funnel", <ul className="space-y-1.5">{s.funnel.map((f: any, i: number) => <li key={i}><strong>{f.stage}</strong>: {f.goal} <span className="text-ink-2">{f.content}</span></li>)}</ul>)}
+          {s.competitorGaps?.length > 0 && block("What competitors leave open", items(s.competitorGaps))}
+          {s.roadmap?.length > 0 && block("Next weeks", <ul className="space-y-1.5">{s.roadmap.map((r: any, i: number) => <li key={i}><strong>{r.when}</strong>: {r.focus}</li>)}</ul>)}
+          {s.experiments?.length > 0 && block("Experiments", items(s.experiments))}
+          {s.budgetAdvice && block("Budget advice (nothing is spent)", s.budgetAdvice)}
+        </div>
+      </details>
     </div>
   );
 }

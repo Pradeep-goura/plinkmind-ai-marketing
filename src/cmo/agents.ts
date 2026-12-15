@@ -1,13 +1,16 @@
 // The AI CMO's team. Each agent is one focused AI call with its own role and a checked JSON answer.
-// The Strategist plans, the Copywriter writes, the Reviewer sends work back, the Analyst learns from results,
-// and the Concierge talks to the owner on WhatsApp.
-import { desc, inArray } from "drizzle-orm";
+// The Strategist plans, the Copywriter writes, Ember makes the ads, the Reviewer sends work back, the Analyst
+// learns from results, and the Concierge talks to the owner on WhatsApp.
+import { desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
-import type { CmoChannel, CmoFormat, CmoPlan } from "@/db/schema";
+import type { CmoChannel, CmoFormat, CmoPlan, CmoPlanAd } from "@/db/schema";
 import { getSetting } from "@/lib/settings";
 import { aiJson, asList, asText } from "@/ads/ai";
-import { getVoice, voiceBlock } from "@/growth/config";
+import { AGENT_NAME } from "@/ads/agent-name";
+import { ANALYST_PLAYBOOK, COPY_PLAYBOOK, HOOK_PLAYBOOK, REEL_PLAYBOOK, STRATEGY_PLAYBOOK } from "@/ai/playbook";
+import { brandLook, isOwnBrand, lessonsKey } from "@/ads/brand";
+import { getVoice, voiceBlock } from "./voice";
 import { IMAGE_PROMPT_GUIDE, STOCK_QUERY_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
 
 export const TEAM = {
@@ -16,36 +19,97 @@ export const TEAM = {
   copywriter: "Copywriter",
   reviewer: "Reviewer",
   designer: "Designer",
+  ember: AGENT_NAME,
   producer: "Reel producer",
   publisher: "Publisher",
   analyst: "Analyst",
   concierge: "WhatsApp concierge",
 } as const;
 
-/** What the team knows about the company: the latest Ads Studio brand scan and the company files in the library. */
-export async function companyContext() {
+/** The brand workspace a goal uses: the one chosen for it, or the owner's own, so older goals never pick up another company. */
+export async function brandProject(adProjectId?: string | null) {
   const db = await getDb();
-  const [brand] = await db.select({ brand: schema.adProjects.brand }).from(schema.adProjects).orderBy(desc(schema.adProjects.updatedAt)).limit(1);
-  const files = await db
+  const [chosen] = adProjectId ? await db.select().from(schema.adProjects).where(eq(schema.adProjects.id, adProjectId)) : [];
+  if (chosen) return chosen;
+  const all = await db.select().from(schema.adProjects).where(isNotNull(schema.adProjects.brand)).orderBy(desc(schema.adProjects.createdAt));
+  return all.find(isOwnBrand) ?? null;
+}
+
+/**
+ * What the whole team knows, Ember included: the owner's voice, the brand scan, Ember's market research,
+ * the company files in the library, and lessons from past posts and ads. The voice and the files describe the
+ * owner's own company, so they are left out when the goal is for another one.
+ */
+export async function companyContext(adProjectId?: string | null) {
+  const db = await getDb();
+  const project = await brandProject(adProjectId);
+  const own = isOwnBrand(project);
+  const files = !own ? [] : await db
     .select({ title: schema.resources.title, description: schema.resources.description, text: schema.resources.textContent })
     .from(schema.resources)
     .where(inArray(schema.resources.category, ["company", "brand"]))
     .orderBy(desc(schema.resources.updatedAt))
     .limit(8);
-  const learnings = await getSetting<string[]>("cmo.learnings", []);
-  const voice = voiceBlock(await getVoice());
-  const b = brand?.brand;
+  const learnings = await getSetting<string[]>(lessonsKey(project), []);
+  const voice = own ? voiceBlock(await getVoice()) : "";
+  const b = project?.brand;
+  const r = project?.research;
+  const adLessons = (project?.learnings ?? []).slice(-8);
   return [
+    own ? "" : `This work is for ${brandLook(project).name} (${brandLook(project).site}), not for Plinkmind. Never mention Plinkmind, its products or its website.`,
     voice,
     b ? `Brand profile from the website: ${JSON.stringify({ name: b.name, oneLiner: b.oneLiner, products: b.products, audience: b.audience, tone: b.tone, valueProps: b.valueProps, proofPoints: b.proofPoints, offers: b.offers, avoid: b.avoid, website: b.url })}` : "No brand scan yet. Use the company rules and files below.",
+    r
+      ? `${AGENT_NAME}'s market research (use it, it is the team's edge):
+Competitors: ${r.competitors.map((c) => `${c.name}${c.positioning ? ` (${c.positioning})` : ""}`).join("; ") || "unknown"}
+Audiences: ${JSON.stringify(r.personas.map((p) => ({ name: p.name, pains: p.pains.slice(0, 3), desires: p.desires.slice(0, 3), objections: p.objections.slice(0, 3), underserved: Boolean(p.underserved) })))}
+Angles: ${r.angles.slice(0, 8).map((a) => `${a.name}: ${a.why}`).join("; ")}
+What competitors do not say: ${r.gaps.join("; ")}`
+      : "",
     files.length ? `Company files:\n${files.map((f) => `- ${f.title}: ${f.description} ${f.text.slice(0, 600)}`).join("\n")}` : "",
     learnings.length ? `Lessons from earlier missions (use them):\n${learnings.slice(-12).map((l) => `- ${l}`).join("\n")}` : "",
+    adLessons.length ? `Lessons from ad results:\n${adLessons.map((l) => `- ${l.kind.toUpperCase()}: ${l.summary}`).join("\n")}` : "",
   ]
     .filter(Boolean)
     .join("\n\n");
 }
 
+const text = z.unknown().transform(asText);
+const list = z.unknown().transform(asList);
+/** Weaker models sometimes send a single object or plain strings where a list of objects is asked for. */
+const rows = <T extends z.ZodRawShape>(shape: T, main: string, max: number) =>
+  z
+    .unknown()
+    .transform((v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).slice(0, max).map((x) => (x && typeof x === "object" ? x : { [main]: x })))
+    .pipe(z.array(z.object(shape)));
+
+const strategySchema = z.object({
+  diagnosis: text,
+  positioning: text,
+  bigIdea: text,
+  keyMessages: list,
+  audiences: rows({ name: text, pain: text, message: text }, "name", 4),
+  competitorGaps: list,
+  funnel: rows({ stage: text, goal: text, content: text }, "stage", 5),
+  roadmap: rows({ when: text, focus: text }, "focus", 8),
+  experiments: list,
+  budgetAdvice: text,
+});
+
+const adPlanSchema = z.object({
+  format: z.unknown().transform((v): CmoPlanAd["format"] => (/video|reel/i.test(String(v)) ? "video" : /meme/i.test(String(v)) ? "meme" : "static")),
+  persona: text,
+  angle: text,
+  hook: text,
+  brief: text,
+});
+
+/** The company a plan is for. Older plans do not say, and were all for the owner's own. */
+export const brandOf = (plan?: CmoPlan | null) => plan?.brand ?? brandLook(null);
+
 const planSchema = z.object({
+  strategy: strategySchema.nullish().catch(null),
+  ads: z.array(adPlanSchema).max(12).nullish().catch([]),
   summary: z.unknown().transform(asText),
   objective: z.unknown().transform(asText),
   audience: z.unknown().transform(asText),
@@ -71,34 +135,46 @@ const planSchema = z.object({
         brief: z.unknown().transform(asText),
       }),
     )
-    .min(1)
-    .max(14),
-});
+    .max(14)
+    .default([]),
+}).refine((p) => p.posts.length + (p.ads?.length ?? 0) > 0, "The plan needs at least one post or ad.");
 
-export async function strategistPlan(opts: { goal: string; feedback?: string | null; channels: string[]; maxPosts: number; previous?: CmoPlan | null; today: string }): Promise<CmoPlan> {
+export async function strategistPlan(opts: { goal: string; feedback?: string | null; channels: string[]; maxPosts: number; maxAds?: number; adProjectId?: string | null; previous?: CmoPlan | null; today: string }): Promise<CmoPlan> {
+  const maxAds = opts.maxAds ?? 0;
+  const brand = brandLook(await brandProject(opts.adProjectId));
   const out = await aiJson({
     purpose: "CMO plan",
     temperature: 0.6,
     schema: planSchema,
-    system: `You are the Chief Marketing Officer of Plinkmind, leading a team of AI agents. You turn a goal into a concrete organic social plan your team can produce without help.
-Think like a strong CMO: one clear objective, the right audience, 2 to 4 content pillars, a realistic posting rhythm, and measurable KPIs (reach, engagement rate, profile visits, website clicks).
+    system: `You are the Chief Marketing Officer of ${brand.name}, leading a team of AI agents. You turn a goal into a full marketing strategy, then into a concrete plan of posts${maxAds ? " and ads" : ""} your team makes without help.
+${STRATEGY_PLAYBOOK}
+${HOOK_PLAYBOOK}
 Rules:
+- The goal comes first. If it names what to make or how many ("one reel", "5 memes"), plan exactly that and nothing else. Otherwise choose the smallest set that reaches the goal.
 - Only these channels exist: ${opts.channels.join(", ")}. Instagram suits reels, stories, carousels and visual posts; LinkedIn suits B2B proof, carousels, explainers and thought leadership; "devto" (dev.to) and "blog" (the company blog) take SEO articles only.
 - Formats: "image" (one designed picture with a short line of text), "reel" (a 10 to 20 second vertical video made of 3 to 5 scenes with moving pictures and captions), "story" (one vertical picture for Instagram stories, morning or evening, light and timely)${opts.channels.some((c) => c === "instagram" || c === "linkedin") ? ', "carousel" (3 to 6 slides that teach or list something, saved and shared a lot)' : ""}${opts.channels.some((c) => c === "devto" || c === "blog") ? ', "article" (an 800 to 1400 word SEO article answering a question the audience searches for, with a cover picture; channels devto and/or blog, optionally linkedin to announce it)' : ""}.
 - Mix the formats when the channels allow it. Articles only go to devto, blog and linkedin; stories only to instagram.
+${maxAds ? `- "ads" are made by ${AGENT_NAME}, the ads agent: "static" (a designed picture ad), "meme", or "video" (a 9:16 video ad, rendered to a finished file). At most ${maxAds}, each testing a different audience or angle, carrying the same big idea as the posts. Include at least one video when the goal does not say otherwise. Leave "ads" empty when the goal is only about organic posts.` : '- Leave "ads" empty.'}
+- Each "brief" is a real creative brief: the exact hook line, what the viewer sees, the single point it makes, the support for it, and the call to action. A copywriter must be able to start without asking anything.
 - At most ${opts.maxPosts} posts. Spread them over days (day 0 is the first day), at good local times ("HH:MM", 24-hour).
 - "needs" lists what only a human can give that would clearly improve the work, such as real product photos, a demo video or a client permission. Ask for at most 3 things. The team proceeds without them.
-- No paid ads, no spending, no fake engagement, no invented claims.`,
+- The team never spends money. "budgetAdvice" is a suggestion for the owner: whether to boost anything, what to test first with a small amount, and when to stop.
+- No fake engagement, no invented claims, numbers, clients or results. If a KPI has no baseline, say the first week sets it.`,
     prompt: `Today: ${opts.today}
 Goal from the owner: ${opts.goal}
 ${opts.feedback ? `The owner asked for these changes to the last plan: ${opts.feedback}\nLast plan: ${JSON.stringify(opts.previous)}` : ""}
 
-${await companyContext()}
+${await companyContext(opts.adProjectId)}
 
-Return JSON: {"summary": 2 to 3 sentences for the owner, "objective", "audience", "pillars": [], "kpis": [], "needs": [], "posts": [{"title", "format": "image"|"reel"|"story"|"carousel"|"article", "channels": [], "day", "time", "pillar", "brief": what the post says and shows, and why}]}`,
+Return JSON: {"strategy": {"diagnosis": the one barrier to remove, "positioning": one sentence, "bigIdea": one line, "keyMessages": [3 to 5], "audiences": [{"name", "pain", "message"}], "competitorGaps": [], "funnel": [{"stage": "Reach"|"Trust"|"Action", "goal", "content": which posts and ads do this job}], "roadmap": [{"when": "Week 1", "focus"}] (4 entries, continuing after this plan), "experiments": [2 or 3], "budgetAdvice"},
+"summary": 2 to 3 sentences for the owner, "objective", "audience", "pillars": [], "kpis": [], "needs": [], "posts": [{"title", "format": "image"|"reel"|"story"|"carousel"|"article", "channels": [], "day", "time", "pillar", "brief": the creative brief}], "ads": [{"format": "static"|"meme"|"video", "persona", "angle", "hook", "brief"}]}`,
   });
   return {
     ...out,
+    strategy: out.strategy ?? null,
+    ads: (out.ads ?? []).slice(0, maxAds).map((a, i) => ({ ...a, ref: `A${i + 1}` })),
+    adProjectId: opts.adProjectId ?? null,
+    brand,
     needs: out.needs.slice(0, 3),
     posts: out.posts
       .slice(0, opts.maxPosts)
@@ -158,26 +234,31 @@ export async function copywriterDraft(opts: { post: { title: string; format: str
     purpose: "CMO copywriting",
     temperature: 0.8,
     schema: draftSchema,
-    system: `You are the Copywriter on Plinkmind's AI marketing team. You write social posts that stop the scroll and earn real engagement.
-- Instagram "caption": a strong first line (the hook), short lines, one clear call to action (visit plinkmind.world, comment, save or share). Emojis sparingly.
+    system: `You are the Copywriter on ${brandOf(opts.plan).name}'s AI marketing team. You write social posts that stop the scroll and earn real engagement.
+${HOOK_PLAYBOOK}
+${COPY_PLAYBOOK}${opts.post.format === "reel" ? `\n${REEL_PLAYBOOK}` : ""}
+Platform rules:
+- Instagram "caption": a strong first line (the hook), short lines, one clear call to action (visit ${brandOf(opts.plan).site}, comment, save or share). Emojis sparingly.
 - LinkedIn "linkedinText": professional and specific, 600 to 1300 characters, a hook in the first line, a short story or insight, a call to action.
-- "hashtags": 6 to 12 relevant ones without the # sign, mixing broad (AR, VR) and niche (XR training, digital twins).
+- "hashtags": 6 to 12 relevant ones without the # sign, mixing broad and niche ones from this company's own field.
 - "onImageText": at most 8 words shown on the picture or first frame.
 - "onImageText" and each scene's "onScreenText" must work on their own as a scroll-stopping line: a question, a bold claim the brand can back, or a before/after. No vague slogans.
 - For a reel, "scenes": 3 to 5 scenes of 3 to 5 seconds; the first one is the hook, the last one shows the call to action.
 - For a story, "onImageText" is the whole message (at most 10 words) and "caption" can stay short; stories have no caption on Instagram.
 - For a carousel, "slides": 3 to 6 slides; slide 1 is the hook ("heading" only), the middle slides each teach one point ("heading" plus one or two sentences of "body"), and the last slide is the call to action.
-- For an article, "article": {"title" (what people search for, under 70 characters), "description" (under 155 characters), "body" (Markdown, 800 to 1400 words, H2 sections, a short intro, practical steps or examples, a conclusion with a call to visit plinkmind.world), "tags" (4)}. Every fact must come from the company information below or be common knowledge; no invented statistics. "caption" and "linkedinText" announce the article.
+- For an article, "article": {"title" (what people search for, under 70 characters), "description" (under 155 characters), "body" (Markdown, 800 to 1400 words, H2 sections, a short intro, practical steps or examples, a conclusion with a call to visit ${brandOf(opts.plan).site}), "tags" (4)}. Every fact must come from the company information below or be common knowledge; no invented statistics. "caption" and "linkedinText" announce the article.
 - Every visual must show this company's real product or service in use by its real audience, as described in the brand profile and company files below.
 ${IMAGE_PROMPT_GUIDE}
 ${VIDEO_PROMPT_GUIDE}
 ${STOCK_QUERY_GUIDE} Give one "stockQuery" for the picture and one per reel scene.
 - Never invent clients, numbers, awards or results.`,
     prompt: `Plan: ${opts.plan.summary} Audience: ${opts.plan.audience}
+${opts.plan.strategy ? `Strategy every post carries: ${JSON.stringify({ positioning: opts.plan.strategy.positioning, bigIdea: opts.plan.strategy.bigIdea, keyMessages: opts.plan.strategy.keyMessages, audiences: opts.plan.strategy.audiences })}
+Hooks planned for the other pieces, so yours is different: ${opts.plan.posts.map((p) => p.title).filter((t) => t !== opts.post.title).join(" | ")}` : ""}
 Post: ${JSON.stringify(opts.post)}
 ${opts.notes ? `The Reviewer sent your last draft back with these notes. Fix all of them:\n${opts.notes}\nLast draft: ${JSON.stringify(opts.previous)}` : ""}
 
-${await companyContext()}
+${await companyContext(opts.plan.adProjectId)}
 
 Return JSON: {"caption", "linkedinText", "hashtags": [], "onImageText", "imagePrompt", "stockQuery"${opts.post.format === "reel" ? ', "scenes": [{"onScreenText", "aiPrompt", "stockQuery", "durationSec"}]' : ""}${opts.post.format === "carousel" ? ', "slides": [{"heading", "body"}]' : ""}${opts.post.format === "article" ? ', "article": {"title", "description", "body", "tags": []}' : ""}}`,
   });
@@ -189,28 +270,31 @@ const reviewSchema = z.object({
   notes: z.unknown().transform(asList),
 });
 
-export async function reviewerCheck(opts: { post: { title: string; format: string; channels: string[]; brief: string }; draft: Draft }) {
+export async function reviewerCheck(opts: { post: { title: string; format: string; channels: string[]; brief: string }; draft: Draft; plan?: CmoPlan }) {
   return aiJson({
     purpose: "CMO review",
     temperature: 0.2,
     schema: reviewSchema,
-    system: `You are the Reviewer on Plinkmind's AI marketing team: brand guardian and quality editor. Be strict but fair.
-Send the draft back ("revise") if any of these fail: for an article, every fact is supported by the company information or is common knowledge, and it reads as genuinely useful rather than an advert; the first line hooks; it fits each platform; the call to action is clear; hashtags are relevant; it sounds like Plinkmind; it makes no invented or unprovable claims (clients, numbers, awards, guarantees); and the image and video prompts show the real product in a specific, real situation with camera and lighting direction, instead of generic or abstract technology imagery.
-Approve when it is good enough to post. Give at most 4 short, concrete notes.`,
-    prompt: `Post: ${JSON.stringify(opts.post)}\nDraft: ${JSON.stringify(opts.draft)}\n\n${await companyContext()}\n\nReturn JSON: {"verdict": "approve"|"revise", "score": 0-10, "notes": []}`,
+    system: `You are the Reviewer on ${brandOf(opts.plan).name}'s AI marketing team: brand guardian and quality editor. Be strict but fair.
+Ask first: would the target audience stop for this first line, and could a competitor post it unchanged? A hook that fails either test goes back with a sharper line you suggest.
+${HOOK_PLAYBOOK}
+Send the draft back ("revise") if any of these fail: for an article, every fact is supported by the company information or is common knowledge, and it reads as genuinely useful rather than an advert; the first line hooks; it fits each platform; the call to action is clear; hashtags are relevant; it sounds like ${brandOf(opts.plan).name} and names no other company as the sender; it makes no invented or unprovable claims (clients, numbers, awards, guarantees); and the image and video prompts show the real product in a specific, real situation with camera and lighting direction, instead of generic or abstract technology imagery.
+Approve when it is good enough to post. Score 9 or 10 only for work you would put money behind; 7 or 8 is good enough to post. Give at most 4 short notes, each saying exactly what to change and to what.`,
+    prompt: `Post: ${JSON.stringify(opts.post)}\nDraft: ${JSON.stringify(opts.draft)}${opts.plan?.strategy ? `\nBig idea it should carry: ${opts.plan.strategy.bigIdea}` : ""}\n\n${await companyContext(opts.plan?.adProjectId)}\n\nReturn JSON: {"verdict": "approve"|"revise", "score": 0-10, "notes": []}`,
   });
 }
 
 const reportSchema = z.object({ report: z.unknown().transform((v) => asText(v).slice(0, 1500)), learnings: z.unknown().transform(asList) });
 
-export async function analystReport(opts: { goal: string; posts: { title: string; format: string; channels: string[]; status: string; metrics: unknown; pillar: string }[] }) {
+export async function analystReport(opts: { goal: string; posts: { title: string; format: string; channels: string[]; status: string; metrics: unknown; pillar: string }[]; ads?: { hook: string; format: string; status: string; metrics: unknown; verdict: string | null }[]; plan?: CmoPlan | null }) {
   return aiJson({
     purpose: "CMO report",
     temperature: 0.3,
     schema: reportSchema,
-    system: `You are the Analyst on Plinkmind's AI marketing team. Summarise what happened and what to learn, from the numbers given only. If numbers are missing, say so instead of guessing.
-"report" is a short WhatsApp message for the owner: what was posted, the best and weakest post, and the next step. "learnings" are 2 to 4 short lessons the team should reuse next time.`,
-    prompt: `Goal: ${opts.goal}\nPosts: ${JSON.stringify(opts.posts)}\n\nReturn JSON: {"report", "learnings": []}`,
+    system: `You are the Analyst on ${brandOf(opts.plan).name}'s AI marketing team. Summarise what happened and what to learn, from the numbers given only. If numbers are missing, say so instead of guessing.
+${ANALYST_PLAYBOOK}
+"report" is a short WhatsApp message for the owner: what was posted, which ads are ready, the best and weakest piece, and the one next step you recommend. "learnings" are 2 to 4 short marketing lessons the whole team, Ember included, should reuse next time. Never write a lesson about technical failures or missing numbers; return an empty list instead.`,
+    prompt: `Goal: ${opts.goal}\n${opts.plan?.strategy ? `Experiments planned: ${opts.plan.strategy.experiments.join("; ")}\n` : ""}Posts: ${JSON.stringify(opts.posts)}\nAds: ${JSON.stringify(opts.ads ?? [])}\n\nReturn JSON: {"report", "learnings": []}`,
   });
 }
 
@@ -229,16 +313,16 @@ export async function conciergeRoute(message: string, state: unknown) {
     temperature: 0.2,
     schema: conciergeSchema,
     system: `You are the WhatsApp concierge for Plinkmind's AI CMO. The owner writes to you in any language (often Hinglish). Pick one action:
-- "new_goal": they want something achieved (more reach, engagement, followers, website visits, a launch, a campaign). Put a clear one-line goal in "goal".
+- "new_goal": they want something achieved (more reach, engagement, followers, website visits, a launch, a campaign) or made (posts, reels, ads, memes, a video). Put a clear goal in "goal", keeping every number, format, topic, company name and website link they named.
 - "status": they ask how the CMO's missions and posts are going.
-- "report": they ask for today's report, the leads, emails, replies, or what is stuck.
+- "report": they ask for a report, results, or what is ready or stuck.
 - "improve": they tell the team something to do better or differently from now on (a lesson, a rule, a preference). Put it in "feedback".
 - "approve_plan": they approve the plan that is waiting.
 - "change_plan": they want the waiting plan changed. Put their wishes in "feedback".
 - "pause", "resume", "stop": for the running mission.
 - "set_mode": they want to change how much is asked of them. "autonomy": approve_each (approve every post), approve_plan (approve the plan only) or full (never ask). "publishMode": auto (post to Instagram and LinkedIn yourself) or whatsapp (send posts to them to upload).
 - "chat": anything else; answer helpfully.
-"reply" is one or two short, friendly sentences in the owner's language. Never claim something was done before it is. The CMO never spends money.`,
+"reply" is one or two short, friendly sentences in the owner's language. Never claim something was done before it is. The team makes ads but never spends money; launching an ad is done by the owner in the app.`,
     prompt: `State: ${JSON.stringify(state)}\n\nOwner: ${message}`,
   });
 }

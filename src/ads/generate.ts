@@ -10,6 +10,11 @@ import sharp from "sharp";
 import { generateAiImage } from "@/media/images";
 import { getStorage } from "@/lib/storage";
 import { createFileResource } from "@/services/resources";
+import { AD_PLAYBOOK, COPY_PLAYBOOK, HOOK_PLAYBOOK, REEL_PLAYBOOK } from "@/ai/playbook";
+import { IMAGE_PROMPT_GUIDE, IMAGE_PROMPT_SUFFIX, STOCK_QUERY_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
+import { getVoice, voiceBlock } from "@/cmo/voice";
+import { brandLook, isOwnBrand, lessonsKey } from "./brand";
+import { getSetting } from "@/lib/settings";
 import { aiJson, asText } from "./ai";
 import { CTA_TYPES } from "./meta";
 import { renderStaticAd, STATIC_TEMPLATES, type StaticTemplate } from "./templates";
@@ -22,7 +27,7 @@ export const AD_FORMATS = ["static", "meme", "video", "creator_video", "creator_
 export const CREATOR_FORMATS = ["creator_video", "creator_photo"];
 const AI_DISCLOSURE = "The presenter in this ad is AI-generated.";
 
-const sceneSchema = z.object({ voiceover: z.unknown().transform(asText).optional(), onScreenText: z.unknown().transform(asText), visual: z.unknown().transform(asText), aiPrompt: z.unknown().transform(asText), durationSec: z.coerce.number().min(2).max(10).catch(3) });
+const sceneSchema = z.object({ voiceover: z.unknown().transform(asText).optional(), onScreenText: z.unknown().transform(asText), visual: z.unknown().transform(asText), aiPrompt: z.unknown().transform(asText), stockQuery: z.unknown().optional().transform((v) => asText(v).slice(0, 80) || undefined), durationSec: z.coerce.number().min(2).max(10).catch(3) });
 
 const conceptSchema = z.object({
   format: z.enum(AD_FORMATS).catch("static"),
@@ -47,14 +52,22 @@ const FORMAT_GUIDE = `Formats and their "visual" fields:
   "notes": looks like a phone notes app. visual: {"title", "items": 3 to 5 short lines separated by \\n}
   "post": a post from the brand's own account. visual: {"text": the post, under 200 characters}
 - "meme" (template "meme"): visual: {"top": setup line, "bottom": punchline}. Light, on-brand humour. No real people, no copyrighted characters or meme images.
-- "video": a 9:16 video of 3 to 5 scenes. "scenes": [{"onScreenText": under 8 words, "visual": what we see, "aiPrompt": a prompt for an AI video model with subject, action and camera and no text, "durationSec": 2 to 5}]. The first scene is the hook.
+- "video": a 9:16 video of 3 to 5 scenes. "scenes": [{"onScreenText": under 8 words, "visual": what we see, "aiPrompt", "stockQuery", "durationSec": 2 to 5}]. The first scene is the hook.
 - "creator_video": a 9:16 UGC-style video fronted by the AI creator named in the brief, 3 to 5 scenes. Each scene has "voiceover" (the creator's spoken line), "onScreenText" (the caption, under 8 words), "visual", "aiPrompt" (what the creator does on camera, with the product, and the camera, no text) and "durationSec".
 - "creator_photo" (template "bold"): a photo of the AI creator using or showing the product. "imagePrompt" describes that photo. visual: {"sub": one line}.
 Every ad also has "imagePrompt": a photo scene that suits the ad, with no text or logos in it.
 AI creator rules: the creator is a fictional presenter, not a customer. They explain, demonstrate or react to the product as a host. They never claim personal results, time using it, or a before and after, and never say they are a real person.`;
 
+const CRAFT = `${AD_PLAYBOOK}
+${HOOK_PLAYBOOK}
+${COPY_PLAYBOOK}`;
+const VISUAL_CRAFT = `${IMAGE_PROMPT_GUIDE}
+${VIDEO_PROMPT_GUIDE}
+${STOCK_QUERY_GUIDE}
+${REEL_PLAYBOOK}`;
+
 const RULES = `Rules:
-- Write like a strong performance marketer: one clear idea per ad, a specific hook in the first words, plain language.
+- One clear idea per ad, a specific hook in the first words, plain language.
 - Use only facts from the brand profile. No invented numbers, reviews, testimonials, customer names, awards or guarantees.
 - Never present a person, AI character or quote as a real customer.
 - "headline" is the line under the ad, at most 40 characters. "primaryText" is the post text above the ad, 1 to 3 short sentences.
@@ -64,6 +77,12 @@ function learningsText(learnings: AdLearning[]) {
   if (!learnings.length) return "";
   const recent = learnings.slice(-12);
   return `\nWhat results have taught us so far. Do more of what won, avoid what lost:\n${recent.map((l) => `- ${l.kind.toUpperCase()}: ${l.summary}`).join("\n")}\n`;
+}
+
+/** What Ember shares with the CMO team: the owner's voice (for the owner's own company) and the lessons from organic posts. */
+async function teamText(p: Project) {
+  const lessons = await getSetting<string[]>(lessonsKey(p), []);
+  return [isOwnBrand(p) ? voiceBlock(await getVoice()) : "", lessons.length ? `Lessons the CMO team learned from posts:\n${lessons.slice(-10).map((l) => `- ${l}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
 }
 
 function brandText(p: Project) {
@@ -86,7 +105,6 @@ export async function getProject(id: string) {
   return p;
 }
 
-const isPlinkmind = (p: Project) => /plinkmind/i.test(`${p.brand?.name} ${p.url}`);
 
 /** Draws a static ad and saves it to the library. With useAiImage, a photo comes from the image provider first. */
 async function renderAndSave(p: Project, ad: { id: string; template: string; format: string; hook: string; headline: string; visual: Record<string, string>; imagePrompt: string; creatorId?: string | null }, useAiImage: boolean) {
@@ -103,7 +121,7 @@ async function renderAndSave(p: Project, ad: { id: string; template: string; for
     background = (await generateAiImage(`Photorealistic smartphone photo of a fictional person: ${creator.look}. ${ad.imagePrompt}. No text, no logos.`, 1024, 1280)).data;
   } else if (useAiImage && ["bold", "meme"].includes(ad.template) && ad.imagePrompt) {
     try {
-      background = (await generateAiImage(`${ad.imagePrompt}. No text, no logos, no watermarks.`, 1024, 1280)).data;
+      background = (await generateAiImage(`${ad.imagePrompt}. ${IMAGE_PROMPT_SUFFIX}`, 1024, 1280)).data;
     } catch (err) {
       note = ` The AI photo failed (${err instanceof Error ? err.message.slice(0, 120) : "unknown error"}), so brand colors were used.`;
     }
@@ -122,12 +140,12 @@ async function renderAndSave(p: Project, ad: { id: string; template: string; for
     primary: p.brand?.palette.primary,
     ink: p.brand?.palette.ink,
     background,
-    showLogo: isPlinkmind(p),
+    showLogo: isOwnBrand(p),
     aiLabel: Boolean(creator),
   });
   const resource = await createFileResource({
     title: `${p.name} ad: ${ad.hook.slice(0, 60)}`,
-    description: `Ad creative (${ad.template}) from Ads Studio.${background ? " Background photo made by AI." : ""}${creator ? ` Shows ${creator.name}, a fictional AI-generated presenter, labelled as AI-generated.` : ""}`,
+    description: `Ad creative (${ad.template}) made by Ember.${background ? " Background photo made by AI." : ""}${creator ? ` Shows ${creator.name}, a fictional AI-generated presenter, labelled as AI-generated.` : ""}`,
     category: "campaign",
     trustLevel: "ai_draft",
     fileName: "ad.png",
@@ -146,13 +164,14 @@ async function readResource(id: string) {
 /** A video ad becomes a normal video project, so clips, audio and rendering work as they do in Video and Reels Studio. */
 async function createVideoProject(p: Project, c: Concept, creator?: AiCreator | null) {
   const db = await getDb();
-  const scenes = (c.scenes?.length ? c.scenes : [{ voiceover: "", onScreenText: c.hook, visual: c.imagePrompt ?? c.hook, aiPrompt: c.imagePrompt ?? c.hook, durationSec: 3 }]).map((s) => ({
+  const scenes = (c.scenes?.length ? c.scenes : [{ voiceover: "", onScreenText: c.hook, visual: c.imagePrompt ?? c.hook, aiPrompt: c.imagePrompt ?? c.hook, stockQuery: undefined, durationSec: 3 }]).map((s) => ({
     durationSec: Math.round(s.durationSec),
     voiceover: s.voiceover ?? "",
     onScreenText: s.onScreenText,
     visual: s.visual,
     // The same detailed look in every prompt keeps the creator recognisable from scene to scene.
     aiPrompt: creator ? `Photorealistic vertical smartphone video. A fictional presenter: ${creator.look}. ${s.aiPrompt}` : s.aiPrompt,
+    stockQuery: s.stockQuery,
   }));
   const plan: VideoPlan = {
     objective: `Ad: ${c.angle}`,
@@ -168,12 +187,13 @@ async function createVideoProject(p: Project, c: Concept, creator?: AiCreator | 
     alternativeHooks: [],
     performanceMetrics: ["Thumbstop rate", "Hold rate", "Cost per result"],
     aiDisclosure: Boolean(creator),
+    brand: brandLook(p),
   };
   const [row] = await db.insert(schema.videoProjects).values({ title: `${p.name} ad${creator ? ` with ${creator.name} (AI)` : ""}: ${c.hook.slice(0, 50)}`, brief: c.primaryText, format: "vertical", status: "planned", plan }).returning();
   return row.id;
 }
 
-async function saveConcepts(p: Project, concepts: Concept[], opts: { useAiImages: boolean; parentAdId?: string | null; creatorId?: string | null }) {
+async function saveConcepts(p: Project, concepts: Concept[], opts: { useAiImages: boolean; parentAdId?: string | null; creatorId?: string | null; missionId?: string | null }) {
   const db = await getDb();
   const saved: AdRow[] = [];
   for (const [i, c] of concepts.entries()) {
@@ -186,7 +206,7 @@ async function saveConcepts(p: Project, concepts: Concept[], opts: { useAiImages
     const primaryText = isCreator && !c.primaryText.includes(AI_DISCLOSURE) ? `${c.primaryText}\n\n${AI_DISCLOSURE}`.trim() : c.primaryText;
     const [row] = await db
       .insert(schema.ads)
-      .values({ projectId: p.id, parentAdId: opts.parentAdId ?? null, creatorId: creator?.id ?? null, format: c.format, template, persona: c.persona, angle: c.angle, hook: c.hook, headline: c.headline, primaryText, cta: c.cta, visual: c.visual, imagePrompt: c.imagePrompt ?? "", status: "draft" })
+      .values({ projectId: p.id, parentAdId: opts.parentAdId ?? null, missionId: opts.missionId ?? null, creatorId: creator?.id ?? null, format: c.format, template, persona: c.persona, angle: c.angle, hook: c.hook, headline: c.headline, primaryText, cta: c.cta, visual: c.visual, imagePrompt: c.imagePrompt ?? "", status: "draft" })
       .returning();
     try {
       if (c.format === "video" || c.format === "creator_video") {
@@ -203,7 +223,7 @@ async function saveConcepts(p: Project, concepts: Concept[], opts: { useAiImages
   return saved;
 }
 
-export async function generateAds(projectId: string, opts: { count: number; formats: string[]; persona?: string; useAiImages: boolean; note?: string; creatorId?: string }) {
+export async function generateAds(projectId: string, opts: { count: number; formats: string[]; persona?: string; useAiImages: boolean; note?: string; creatorId?: string; missionId?: string }) {
   const p = await getProject(projectId);
   if (!p.brand) throw new ApiError(400, "Scan the brand's website first.", "NO_BRAND");
   const wantsCreators = opts.formats.some((f) => CREATOR_FORMATS.includes(f));
@@ -217,16 +237,17 @@ export async function generateAds(projectId: string, opts: { count: number; form
   const out = await aiJson({
     purpose: "ad concepts",
     schema: batchSchema,
-    system: `You are Plinkmind's ad creative strategist. You write many different, testable ad concepts.\n${FORMAT_GUIDE}\n${RULES}`,
+    system: `You are an ad creative strategist working for ${p.brand!.name.slice(0, 60)}. You write many different, testable ad concepts.\n${CRAFT}\n${FORMAT_GUIDE}\n${VISUAL_CRAFT}\n${RULES}`,
     prompt: `Brand profile: ${brandText(p)}
 ${researchText(p)}
 ${learningsText(p.learnings)}
+${await teamText(p)}
 Write ${opts.count} ad concepts. Use these formats only: ${formats.join(", ")}. Spread them across formats, static templates, audiences and angles, so each ad tests something different.${opts.persona ? ` Focus on the audience "${opts.persona}".` : ""}${opts.note ? `\nExtra direction from the marketer: ${opts.note}` : ""}${creatorBrief}
 
 Return {"ads": [{"format", "template", "persona", "angle", "hook", "headline", "primaryText", "cta", "visual": {}, "imagePrompt", "scenes"}]}.`,
   });
   const concepts = out.ads.filter((c) => formats.includes(c.format)).slice(0, opts.count);
-  const saved = await saveConcepts(p, concepts, { useAiImages: opts.useAiImages, creatorId: opts.creatorId });
+  const saved = await saveConcepts(p, concepts, { useAiImages: opts.useAiImages, creatorId: opts.creatorId, missionId: opts.missionId });
   await agentLog(p.id, `${saved.length} new ad(s) are waiting for your review`, "done");
   await logActivity({ action: "Ads generated", detail: `${p.name}: ${saved.length} ad concepts`, actor: "ads" });
   return saved;
@@ -239,7 +260,7 @@ export async function remixAd(projectId: string, opts: { text: string; competito
   const out = await aiJson({
     purpose: "ad remix",
     schema: batchSchema,
-    system: `You are an ad creative strategist. You study why a competitor's ad works and write original ads for our brand that use the same kind of idea.\n${FORMAT_GUIDE}\n${RULES}
+    system: `You are an ad creative strategist. You study why a competitor's ad works and write original ads for our brand that use the same kind of idea.\n${CRAFT}\n${FORMAT_GUIDE}\n${VISUAL_CRAFT}\n${RULES}
 - Do not copy the competitor's wording, slogans or claims. Do not mention the competitor by name.`,
     prompt: `Brand profile: ${brandText(p)}
 ${researchText(p)}
@@ -266,7 +287,7 @@ export async function makeVariations(adId: string, count: number, useAiImages: b
   const out = await aiJson({
     purpose: "ad variations",
     schema: batchSchema,
-    system: `You are an ad creative strategist making variations of a proven ad.\n${FORMAT_GUIDE}\n${RULES}`,
+    system: `You are an ad creative strategist making variations of a proven ad.\n${CRAFT}\n${FORMAT_GUIDE}\n${VISUAL_CRAFT}\n${RULES}`,
     prompt: `Brand profile: ${brandText(p)}
 ${learningsText(p.learnings)}
 This ad performed well:

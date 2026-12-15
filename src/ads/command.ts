@@ -42,10 +42,10 @@ export async function runCommand(projectId: string, message: string) {
     purpose: "ads command",
     temperature: 0.2,
     schema: decisionSchema,
-    system: `You are ${AGENT_NAME}, the ads agent inside Plinkmind AI Marketing. A marketer gives you an instruction. Choose exactly one action:
+    system: `You are ${AGENT_NAME}, the ads agent on the AI CMO's team inside Plinkmind AI Marketing. A marketer gives you an instruction. Choose exactly one action:
 - "scan": read the brand's website again. Optional "url".
 - "research": research competitors and audiences. Optional "competitors" list.
-- "generate": make ads. "count" (1 to 12), "formats" from ${AD_FORMATS.join(", ")}, optional "persona", optional "creator" (a creator's name), optional "note" with any extra direction.
+- "generate": make ads. "count" (1 to 12), "formats" from ${AD_FORMATS.join(", ")}, optional "persona", optional "creator" (a creator's name), optional "note" with any extra direction. Video ads are filmed and rendered automatically.
 - "remix": write original ads from a competitor ad. "text" is the competitor ad's text, which must be in the message.
 - "creators": design new AI creators. "count" (1 to 4).
 - "results": read the latest results from Meta.

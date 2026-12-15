@@ -1,3 +1,4 @@
+import "./storage";
 import { startStubLlm, defaultBrain } from "./stub-llm.mjs";
 import { getDb, schema } from "@/db";
 import { setSetting } from "@/lib/settings";
@@ -5,6 +6,8 @@ import { setSetting } from "@/lib/settings";
 export { defaultBrain };
 
 export async function setupStub() {
+  // Tests never read the real website. A test that needs a brand sets its own.
+  process.env.CMO_WEBSITE ??= "";
   const stub = await startStubLlm();
   await getDb();
   process.env.LLM_PROVIDER = "custom";

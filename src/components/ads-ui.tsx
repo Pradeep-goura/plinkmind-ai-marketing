@@ -1,4 +1,4 @@
-// Small pieces shared by the Ads Studio pages.
+// Small pieces shared by the ads pages.
 const STATES: Record<string, { label: string; className: string }> = {
   new: { label: "New", className: "bg-idle-soft text-idle" },
   scanning: { label: "Reading website", className: "bg-ultra-soft text-ultra-dark" },

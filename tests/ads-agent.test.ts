@@ -288,9 +288,9 @@ describe("motion video without any video service", () => {
       const diff = (a: Buffer, b: Buffer) => a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) / a.length;
       // Between 1 and 2.4 seconds nothing fades, so any change comes from the zoom and pan.
       expect(diff(await frame("1.0"), await frame("2.4"))).toBeGreaterThan(4);
-      // At the very start the text is still fading in, so the lower part of the frame is darker.
+      // The picture shows from the first frame. The text and the shade behind it arrive after it, so the lower part gets darker.
       const lower = async (t: string) => (await sharp(await frame(t), { raw: { width: 108, height: 192, channels: 3 } }).extract({ left: 5, top: 110, width: 98, height: 40 }).toBuffer()).reduce((n, v) => n + v, 0);
-      expect(await lower("1.0")).toBeGreaterThan(await lower("0.05"));
+      expect(await lower("0.05")).toBeGreaterThan((await lower("1.0")) * 1.05);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

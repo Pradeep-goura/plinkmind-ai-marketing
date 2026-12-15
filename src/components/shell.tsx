@@ -3,13 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { BarChart3, Bot, CalendarDays, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Network, PenLine, Plug, Search, Settings, Target, X, Rocket, Crown, Radar } from "lucide-react";
+import { BarChart3, Bot, CalendarDays, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Network, PenLine, Plug, Search, Settings, Target, X, Crown } from "lucide-react";
 import { api } from "@/lib/client";
 
 const GROUPS = [
   { label: "Command", items: [
-    { href: "/cmo", label: "AI CMO", icon: Crown },
-    { href: "/growth", label: "Leads and Outreach", icon: Radar },
+    { href: "/cmo", label: "AI CMO and Ads", icon: Crown },
     { href: "/", label: "Dashboard", icon: LayoutDashboard },
     { href: "/commander", label: "Marketing Commander", icon: Megaphone },
     { href: "/agents", label: "AI Agents", icon: Bot },
@@ -21,7 +20,6 @@ const GROUPS = [
     { href: "/seo", label: "SEO and Blog Studio", icon: Search },
     { href: "/images", label: "Image and Creative Studio", icon: ImageIcon },
     { href: "/video", label: "Video and Reels Studio", icon: Clapperboard },
-    { href: "/ads", label: "Ads Studio", icon: Rocket },
   ]},
   { label: "Plan", items: [
     { href: "/campaigns", label: "Campaign Manager", icon: Target },
@@ -56,7 +54,7 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
           <p className="px-3 text-xs font-semibold text-ink-3 uppercase tracking-[0.12em] text-[11px] mb-1">{group.label}</p>
           <ul>
             {group.items.map((item) => {
-              const active = item.href === "/" ? path === "/" : path.startsWith(item.href);
+              const active = item.href === "/" ? path === "/" : path.startsWith(item.href) || (item.href === "/cmo" && path.startsWith("/ads"));
               const Icon = item.icon;
               return (
                 <li key={item.href}>

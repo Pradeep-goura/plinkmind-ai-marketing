@@ -98,7 +98,7 @@ afterAll(async () => {
   await llm.close();
   await meta.close();
   delete process.env.PM_TEST_ALLOW_LOCAL_FETCH;
-  await rm("./data/test-files", { recursive: true, force: true });
+  await rm(process.env.STORAGE_DIR!, { recursive: true, force: true });
 });
 
 describe("results math", () => {
@@ -200,7 +200,7 @@ describe("making ads", () => {
     }
   });
 
-  it("makes statics, memes and a video storyboard, and cleans up what the AI sends", async () => {
+  it("makes statics, memes and a finished video, and cleans up what the AI sends", async () => {
     const p = await readyProject();
     startGenerate(p.id, { count: 6, formats: ["static", "meme", "video"], useAiImages: false });
     await waitJob(p.id);
@@ -211,7 +211,8 @@ describe("making ads", () => {
     expect(ads.filter((a) => a.format !== "video").every((a) => a.resourceId)).toBe(true);
     expect(new Set(ads.map((a) => a.cta))).toEqual(new Set(["LEARN_MORE", "SHOP_NOW"]));
     const video = ads.find((a) => a.format === "video")!;
-    expect(video.resourceId).toBeNull();
+    expect(video.error).toBeNull();
+    expect(video.resourceId).toBeTruthy();
     const [vp] = await db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, video.videoProjectId!));
     expect(vp.plan!.scenes.map((s) => s.aiPrompt)).toEqual(["Macro shot of a dropper", "Woman smiling in morning light"]);
     const asked = prompts.findLast((x) => x.system.includes("ad creative strategist"))!;

@@ -3,6 +3,7 @@ node_modules
 .env
 .env.local
 data
+data-backup*
 *.log
 test-results
 playwright-report

@@ -22,7 +22,7 @@ export default defineConfig({
       url: "http://127.0.0.1:3100/login",
       reuseExistingServer: false,
       timeout: 60000,
-      env: { ADMIN_PASSWORD: "e2e-password", AUTH_SECRET: "e2e-secret-value-for-tests-only-123", DATABASE_URL: "", PGLITE_DIR: `${DATA}/pg`, STORAGE_DIR: `${DATA}/files`, LLM_PROVIDER: "", LLM_API_KEY: "", LLM_MODEL: "", LLM_BASE_URL: "" },
+      env: { ADMIN_PASSWORD: "e2e-password", AUTH_SECRET: "e2e-secret-value-for-tests-only-123", DATABASE_URL: "", PGLITE_DIR: `${DATA}/pg`, STORAGE_DIR: `${DATA}/files`, LLM_PROVIDER: "", LLM_API_KEY: "", LLM_MODEL: "", LLM_BASE_URL: "", CMO_WEBSITE: "" },
     },
   ],
 });

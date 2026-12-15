@@ -7,6 +7,7 @@ import { ApiError } from "@/lib/api";
 import { scanBrand } from "./brand-scan";
 import { generateAds, makeVariations, remixAd } from "./generate";
 import { runResearch } from "./research";
+import { finishVideoAds } from "./video-ads";
 import { agentLog, sayFor } from "./log";
 
 const BUSY = ["scanning", "researching", "generating", "launching", "syncing"];
@@ -81,21 +82,24 @@ export async function startResearch(projectId: string, competitors?: string[]) {
   });
 }
 
+/** Video ads are filmed and rendered in the same job, so what Ember hands over is finished. */
+const finish = (projectId: string, ads: { id: string }[]) => finishVideoAds(ads.map((a) => a.id), sayFor(projectId));
+
 export function startGenerate(projectId: string, opts: Parameters<typeof generateAds>[1]) {
   startJob(projectId, "generating", async () => {
-    await generateAds(projectId, opts);
+    await finish(projectId, await generateAds(projectId, opts));
   });
 }
 
 export function startRemix(projectId: string, opts: Parameters<typeof remixAd>[1]) {
   startJob(projectId, "generating", async () => {
-    await remixAd(projectId, opts);
+    await finish(projectId, await remixAd(projectId, opts));
   });
 }
 
 export function startVariations(projectId: string, adId: string, count: number, useAiImages: boolean) {
   startJob(projectId, "generating", async () => {
-    await makeVariations(adId, count, useAiImages);
+    await finish(projectId, await makeVariations(adId, count, useAiImages));
   });
 }
 

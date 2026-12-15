@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, formatDate, useApi } from "@/lib/client";
-import { Button, ErrorBanner, Field, Input, Loading, Notice, PageHeader, Panel, Select, Tabs, useToast } from "@/components/ui";
+import { Button, ErrorBanner, Field, Input, Loading, Notice, PageHeader, Panel, Select, Tabs, Textarea, useToast } from "@/components/ui";
 
 /** A second AI provider that takes over when the main one is busy, down or out of its free allowance. */
 function BackupLlm({ data, busy, save }: { data: any; busy: string | null; save: (key: string, body: object, done?: string) => Promise<void> }) {
@@ -167,9 +167,9 @@ export default function SettingsPage() {
               busy={busy === "videoBackup"}
               onSave={(v, extra) => save("videoBackup", { videoBackup: { ...v, apiKey: v.apiKey || undefined, ...extra } }, extra ? "Key removed" : "Backup provider saved")}
             />
-            <Panel title="Meta Ads (Ads Studio)">
+            <Panel title="Meta Ads">
               <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("meta", { meta: { ...meta, accessToken: meta.accessToken || undefined } }, "Meta Ads saved"); setMeta({ ...meta, accessToken: "" }); }}>
-                <Notice>Lets Ads Studio launch ads, read results and search competitor ads. Ads are always created paused. Nothing spends money until you select Go live and confirm the budget.</Notice>
+                <Notice>Lets Ember launch ads, read results and search competitor ads. Ads are always created paused. Nothing spends money until you select Go live and confirm the budget.</Notice>
                 <details className="text-sm">
                   <summary className="cursor-pointer font-semibold text-ultra">How to get these values</summary>
                   <ol className="list-decimal pl-5 mt-2 space-y-1">
@@ -237,7 +237,7 @@ export default function SettingsPage() {
                 {limitField("maxConcurrentTasks", "Tasks running at once", "Use 1 on free plans")}
                 {limitField("maxOutputTokens", "Longest answer per AI call, in tokens")}
                 {limitField("maxAiClipsPerDay", "AI video clips per 24 hours", "Paid providers charge per clip. 0 turns clips off")}
-                {limitField("maxDailyAdBudget", "Highest daily ad budget", "In your Meta ad account's currency. Ads Studio refuses a higher budget")}
+                {limitField("maxDailyAdBudget", "Highest daily ad budget", "In your Meta ad account's currency. The app refuses a higher budget")}
                 {limitField("taskTimeoutSec", "Task time limit in seconds")}
                 {limitField("maxToolIterations", "Tool rounds per task")}
                 {limitField("maxRevisions", "Revision rounds per task")}
@@ -334,6 +334,7 @@ function VideoProviderPanel({ title, intro, info, presets, busy, onSave }: { tit
 /** The AI CMO, its public address, WhatsApp and LinkedIn. */
 function CmoSettings({ data, busy, save }: { data: any; busy: string | null; save: (key: string, body: object, done?: string) => Promise<void> }) {
   const [cmo, setCmo] = useState({ ...data.cmo });
+  const [voice, setVoice] = useState({ ...data.voice });
   const [publicUrl, setPublicUrl] = useState(data.publicUrl ?? "");
   const [wa, setWa] = useState({ phoneNumberId: data.whatsapp.phoneNumberId, ownerPhone: data.whatsapp.ownerPhone, templateName: data.whatsapp.templateName, templateLang: data.whatsapp.templateLang, token: "", appSecret: "", verifyToken: "" });
   const [li, setLi] = useState({ author: data.linkedin.author, version: data.linkedin.version, token: "" });
@@ -349,9 +350,9 @@ function CmoSettings({ data, busy, save }: { data: any; busy: string | null; sav
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("cmo", { cmo }, "AI CMO settings saved"); }}>
             <Field label="How much it asks you">
               <Select value={cmo.autonomy} onChange={(e) => setCmo({ ...cmo, autonomy: e.target.value })}>
+                <option value="full">Never ask: one goal in, finished work out</option>
                 <option value="approve_plan">Approve the plan once, then it runs by itself</option>
                 <option value="approve_each">Approve every post</option>
-                <option value="full">Never ask, decide everything itself</option>
               </Select>
             </Field>
             <Field label="How posts go out">
@@ -367,13 +368,26 @@ function CmoSettings({ data, busy, save }: { data: any; busy: string | null; sav
             </fieldset>
             <div className="grid sm:grid-cols-2 gap-3">
               <Field label="Most posts per goal"><Input type="number" min={1} max={14} value={cmo.maxPostsPerMission} onChange={(e) => setCmo({ ...cmo, maxPostsPerMission: Number(e.target.value) })} /></Field>
+              <Field label="Most ads per goal" hint="Made by Ember. 0 means posts only."><Input type="number" min={0} max={8} value={cmo.maxAdsPerMission} onChange={(e) => setCmo({ ...cmo, maxAdsPerMission: Number(e.target.value) })} /></Field>
               <Field label="Time zone, minutes from UTC" hint="India is 330."><Input type="number" value={cmo.utcOffsetMinutes} onChange={(e) => setCmo({ ...cmo, utcOffsetMinutes: Number(e.target.value) })} /></Field>
             </div>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cmo.freeImages} onChange={() => setCmo({ ...cmo, freeImages: !cmo.freeImages })} /> Use free AI Horde pictures when no image provider works</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cmo.autoFootage !== false} onChange={() => setCmo({ ...cmo, autoFootage: cmo.autoFootage === false })} /> Make footage for reels automatically: an AI clip for every scene, then free stock video for any scene still empty</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cmo.autoFootage !== false} onChange={() => setCmo({ ...cmo, autoFootage: cmo.autoFootage === false })} /> Make footage for reels and video ads automatically: an AI clip for every scene, then free stock video for any scene still empty</label>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={cmo.enabled} onChange={() => setCmo({ ...cmo, enabled: !cmo.enabled })} /> AI CMO is on</label>
-            <Notice>The CMO never spends money: it makes and posts organic content only. Paid ads stay in Ads Studio, where you confirm every budget.</Notice>
+            <Notice>The team never spends money. Ember makes the ads, but an ad only goes live on the Launch tab, when you confirm its budget.</Notice>
             <Button type="submit" busy={busy === "cmo"}>Save</Button>
+          </form>
+        </Panel>
+        <Panel title="Your voice and rules">
+          <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("voice", { voice }, "Voice and rules saved. Every agent uses them from now on."); }}>
+            <p className="text-[13px] text-ink-3">Every agent reads this, Ember included. The more real detail you give, the less the work sounds like AI.</p>
+            <Field label="What you sell and who you serve"><Textarea rows={3} value={voice.business} onChange={(e) => setVoice({ ...voice, business: e.target.value })} /></Field>
+            <Field label="Your main offer"><Textarea rows={2} value={voice.offer} onChange={(e) => setVoice({ ...voice, offer: e.target.value })} /></Field>
+            <Field label="Prices" hint="Only these are ever quoted. Leave empty to never mention prices."><Input value={voice.prices} onChange={(e) => setVoice({ ...voice, prices: e.target.value })} /></Field>
+            <Field label="How you write" hint="Paste a few posts or messages you are proud of."><Textarea rows={5} value={voice.samples} onChange={(e) => setVoice({ ...voice, samples: e.target.value })} /></Field>
+            <Field label="Never say or do"><Input value={voice.neverSay} onChange={(e) => setVoice({ ...voice, neverSay: e.target.value })} /></Field>
+            <Field label="Your rules"><Textarea rows={3} value={voice.rules} onChange={(e) => setVoice({ ...voice, rules: e.target.value })} /></Field>
+            <Button type="submit" busy={busy === "voice"}>Save voice and rules</Button>
           </form>
         </Panel>
         <Panel title="Public address of this app">
