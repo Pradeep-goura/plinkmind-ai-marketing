@@ -107,7 +107,7 @@ Picked: approach 2, the builder's call, because it gives the strongest isolation
   active, storage used), reset a user's password, disable a workspace.
 
 ### Scheduler and resources
-- The scheduler keeps a list of workspaces with due work (in the main database) and ticks only those.
+- The scheduler keeps a list of workspaces with due work and ticks only those (and the owner's). The list is kept in the server's memory (one server only): a workspace whose tick found no active mission and no weekly company is skipped until other work ends there; after a restart each active workspace is visited once.
 - At most N workspace databases are open at once (setting, default 8); the least recently used is closed.
 
 ## Databases and hosting (owner: "use databases according to the job, host on a free option")
@@ -130,7 +130,7 @@ backups and another way to fail, without doing a job Postgres does not already d
 Storage layout:
 - Local development: PGlite as today. The main database at `data/main/pg`; each workspace at `data/workspaces/<id>/pg`;
   workspace #1 points at the existing `data/pg`.
-- Hosted: one Postgres server (in Docker on the same machine) with a `main` database and one database per workspace
+- Hosted: one Postgres server (in Docker on the same machine) with a `pm_main` database (the main database) and one database per workspace
   (`ws_<id>`), each with a small connection pool that is closed when idle. Files stay on the server disk under
   `data/workspaces/<id>/files`.
 

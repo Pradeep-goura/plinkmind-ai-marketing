@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import type { PgliteDatabase } from "drizzle-orm/pglite";
-import { currentWorkspace, isWorkspaceId, onWorkspaceDone, workspaceBusyCount, workspaceDir, type Workspace } from "@/workspace/context";
+import { currentWorkspace, isSchedulerRun, isWorkspaceId, onWorkspaceDone, workspaceBusyCount, workspaceDir, type Workspace } from "@/workspace/context";
 import { lockDatabase } from "./lock";
 import { closeMainDb } from "./main";
 import * as schema from "./schema";
@@ -24,9 +24,11 @@ const closing = (store.__pmDbClosing ??= new Map<string, Promise<void>>());
 /** Workspaces whose interrupted work was already marked since the server started. */
 const recovered = (store.__pmDbRecovered ??= new Set<string>());
 
-onWorkspaceDone((id) => {
+// The scheduler's own visits do not count as use: otherwise visiting every workspace each half minute would keep
+// all of them open, past MAX_OPEN_WORKSPACES.
+onWorkspaceDone((id, scheduler) => {
   const entry = entries.get(id);
-  if (entry) entry.lastUsed = Date.now();
+  if (entry && !scheduler) entry.lastUsed = Date.now();
 });
 
 /** The Postgres database name for a workspace: `ws_` and the uuid's 32 hex digits. */
@@ -146,9 +148,14 @@ async function closeEntry(id: string, entry: Entry) {
   }
 }
 
+/** MAX_OPEN_WORKSPACES: how many workspace databases may stay open (default 8). */
+export function maxOpenWorkspaces(): number {
+  return Math.max(1, Number(process.env.MAX_OPEN_WORKSPACES) || 8);
+}
+
 /** Closes the least recently used databases beyond MAX_OPEN_WORKSPACES: never the owner's, a busy one, or one used in the last minute. */
 function closeIdle(keep: string) {
-  const max = Math.max(1, Number(process.env.MAX_OPEN_WORKSPACES) || 8);
+  const max = maxOpenWorkspaces();
   // Tests shorten the wait; the app always waits a minute.
   const idleMs = Number(process.env.PM_WORKSPACE_IDLE_MS ?? 60_000);
   const now = Date.now();
@@ -171,14 +178,16 @@ export function getDb(): Promise<Db> {
   } catch (err) {
     return Promise.reject(err);
   }
+  // Only use by people counts: a database the scheduler alone opens stays the first to close.
+  const used = isSchedulerRun() ? 0 : Date.now();
   const existing = entries.get(ws.id);
   if (existing) {
-    existing.lastUsed = Date.now();
+    existing.lastUsed = Math.max(existing.lastUsed, used);
     return existing.opened.then((o) => o.db);
   }
   // A database still closing keeps its folder locked, so wait for that first.
   const pending = closing.get(ws.id) ?? Promise.resolve();
-  const entry: Entry = { ws, lastUsed: Date.now(), opened: Promise.resolve() as unknown as Promise<Opened> };
+  const entry: Entry = { ws, lastUsed: used, opened: Promise.resolve() as unknown as Promise<Opened> };
   entry.opened = pending
     .then(() => open(ws))
     .catch((err) => {
@@ -188,6 +197,11 @@ export function getDb(): Promise<Db> {
   entries.set(ws.id, entry);
   closeIdle(ws.id);
   return entry.opened.then((o) => o.db);
+}
+
+/** Closes idle databases beyond MAX_OPEN_WORKSPACES now. The scheduler calls it after each workspace's visit. */
+export function closeIdleDatabases() {
+  closeIdle("");
 }
 
 /** Ids of the workspaces whose database is open now. */

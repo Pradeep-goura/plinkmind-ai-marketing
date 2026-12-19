@@ -46,7 +46,7 @@ Free AI providers are often busy. In Settings, AI provider, add a **backup** fro
 |---|---|---|
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Yes | The owner's login. `npm run setup` adds both |
 | `AUTH_SECRET` | Yes | Signs logins and encrypts saved keys. If it changes, saved keys must be entered again |
-| `DATABASE_URL` | No | Empty uses the built-in database in `./data/pg`. Set `postgres://...` for a Postgres server whose role may create databases (each workspace gets its own `ws_<id>` database, and sign-up data goes in one called `main`) |
+| `DATABASE_URL` | No | Empty uses the built-in database in `./data/pg`. Set `postgres://...` for a Postgres server whose role may create databases (each workspace gets its own `ws_<id>` database, and sign-up data goes in one called `pm_main`) |
 | `MAX_OPEN_WORKSPACES` | No | How many workspace databases stay open at once (default 8). Idle ones close and reopen when needed |
 | `STORAGE_DIR`, `MAX_UPLOAD_MB` | No | Where files go, and the upload limit |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | No | Override the AI provider set on the Settings page |
@@ -248,7 +248,7 @@ Everything above works in PowerShell. Docker is optional and only needed for the
 
 This app needs a **long-running Node server**, because workflows, rendering and ad jobs run in the background. Serverless hosting is not suitable as it stands. Run one instance only.
 
-`docker-compose.yml` runs three containers: the app, Postgres 17 and Caddy (which gets and renews the HTTPS certificate by itself). Postgres holds one database for the owner, one called `main` (accounts, workspaces, sign-up settings) and one `ws_<id>` per workspace. Uploads live in the `app-data` volume and databases in `pg-data`.
+`docker-compose.yml` runs three containers: the app, Postgres 17 and Caddy (which gets and renews the HTTPS certificate by itself). Postgres holds one database for the owner, one called `pm_main` (accounts, workspaces, sign-up settings) and one `ws_<id>` per workspace. Uploads live in the `app-data` volume and databases in `pg-data`.
 
 **Set up (any host)**
 
@@ -264,7 +264,7 @@ Anyone can then sign up and gets a private workspace with its own database, keys
 - Or use Docker but keep the built-in database: delete the `DATABASE_URL:` line (and the `POSTGRES_PASSWORD` references on the app) from the `app` service's `environment` in `docker-compose.yml`. The app then keeps its database in `/app/data/pg` inside the `app-data` volume. Copy your `data/pg`, `data/files` and `data/voice` folders into that volume before the first start (for example with `docker cp` into a stopped container).
 - Moving to the bundled Postgres is manual: dump your current database and restore it into the `plinkmind` database, and copy `data/files` and `data/voice` into the volume. Back up first with `scripts/backup.sh`.
 
-**Sizing.** The scheduler visits every active workspace every 30 seconds and opens its database. Each open workspace holds up to 2 connections, and at most `MAX_OPEN_WORKSPACES` (default 8) stay open; beyond that the least recently used one closes and reopens on its next visit. For more than a handful of active workspaces, raise `MAX_OPEN_WORKSPACES` and give Postgres more memory (and `max_connections` above 2 x that number plus a margin).
+**Sizing.** Every 30 seconds the scheduler visits the owner's workspace, and each other active workspace that may have due work: one with an active mission or a company on weekly campaigns, or one where something happened (a login, a request, a webhook) since its last visit found nothing due. A quiet workspace's database stays closed. At most `MAX_OPEN_WORKSPACES` (default 8) visits run at once, a visit does not count as use, and after each visit the idle databases beyond `MAX_OPEN_WORKSPACES` close (the least recently used first; never the owner's, one still working, or one a person used in the last minute, so people working at once can briefly keep more open). Each open workspace holds up to 2 Postgres connections, the owner's up to 5 and `pm_main` up to 3. For more than a handful of busy workspaces, raise `MAX_OPEN_WORKSPACES` and give Postgres more memory, with `max_connections` above 2 x that number plus 10 and a margin.
 
 **Where to run it.** None of these is guaranteed free or available; check each provider's current terms yourself.
 
@@ -274,7 +274,7 @@ Anyone can then sign up and gets a private workspace with its own database, keys
 
 The app port and Postgres are not published, so only Caddy can reach the app; keep it that way, because the login limit trusts the visitor address Caddy passes on.
 
-**Backups.** Run `scripts/backup.sh` from the project folder. It writes `backups/<date>/` with a dump of the owner database, `main` and every `ws_*` database, plus `files.tar.gz` of uploads (the `app-data` volume, or `data/` without Docker). It prints no passwords. Copy the folder off the machine. Restore one database with `pg_restore -d <name> --clean <file>.dump`. Without Docker and without `DATABASE_URL`, everything is under `data/` (`data/pg`, `data/main`, `data/workspaces`, `data/files`): stop the app and copy the folder.
+**Backups.** Run `scripts/backup.sh` from the project folder. It writes `backups/<date>/` with a dump of the owner database, `pm_main` and every `ws_*` database, plus `files.tar.gz` of uploads (the `app-data` volume, or `data/` without Docker). It prints no passwords. Copy the folder off the machine. Restore one database with `pg_restore -d <name> --clean <file>.dump`. Without Docker and without `DATABASE_URL`, everything is under `data/` (`data/pg`, `data/main`, `data/workspaces`, `data/files`): stop the app and copy the folder.
 
 **Updating.** Replace the project files (keep `.env`) and run `docker compose up -d --build`.
 
