@@ -8,7 +8,7 @@ import { getLimits, getLlmConfig } from "@/lib/settings";
 import { COMMANDER_ID } from "@/ai/agent-definitions";
 import { LlmError } from "@/ai/llm";
 import { extractJson, type AgentOutput } from "@/ai/output";
-import { COMPANY_RULES, continueIfCutOff, InvalidOutputError, meteredChat, runAgent, type AgentRow } from "@/ai/runner";
+import { companyRules, continueIfCutOff, InvalidOutputError, meteredChat, runAgent, type AgentRow } from "@/ai/runner";
 import { createTextResource } from "@/services/resources";
 import { saveWorkflowDeliverables } from "@/services/content";
 import { z } from "zod";
@@ -150,7 +150,7 @@ async function planWorkflow(workflow: WorkflowRow, signal: AbortSignal): Promise
   const limits = await getLimits();
   const commander = await getAgent(COMMANDER_ID);
   const agents = (await db.select().from(schema.agents).where(eq(schema.agents.enabled, true))).filter((a) => !a.isCommander);
-  const system = [commander.systemPrompt, COMPANY_RULES, plannerPrompt(agents, limits.maxTasksPerWorkflow)].join("\n\n");
+  const system = [commander.systemPrompt, companyRules(), plannerPrompt(agents, limits.maxTasksPerWorkflow)].join("\n\n");
   const history = await conversationHistory(workflow.conversationId);
   const messages: Parameters<typeof meteredChat>[0]["messages"] = [...history, { role: "user", content: workflow.objective }];
   const meta = { agentId: COMMANDER_ID, workflowId: workflow.id, purpose: "planning" };
@@ -370,7 +370,7 @@ const reviewSchema = z.object({ approved: z.boolean(), issues: z.array(z.string(
 
 async function reviewOutput(task: TaskRow, output: AgentOutput, objective: string, signal: AbortSignal) {
   const commander = await getAgent(COMMANDER_ID);
-  const system = `${commander.systemPrompt}\n\n${COMPANY_RULES}\n\nReview a specialist's work. Reject it only for a real problem: wrong for the objective, invented facts or proof presented as fact, off-brand claims, or missing requested parts. Return only JSON: {"approved":true|false,"issues":["..."],"revision_instructions":"specific fixes"}`;
+  const system = `${commander.systemPrompt}\n\n${companyRules()}\n\nReview a specialist's work. Reject it only for a real problem: wrong for the objective, invented facts or proof presented as fact, off-brand claims, or missing requested parts. Return only JSON: {"approved":true|false,"issues":["..."],"revision_instructions":"specific fixes"}`;
   const res = await meteredChat(
     { system, messages: [{ role: "user", content: `Objective: ${objective}\nTask: ${task.title}\n${task.instructions}\n\nWork to review:\n${formatOutputForPrompt(output)}` }], temperature: 0, signal: AbortSignal.any([signal, AbortSignal.timeout(120000)]) },
     { agentId: COMMANDER_ID, workflowId: task.workflowId, purpose: "review" },
@@ -417,7 +417,7 @@ async function finishWorkflow(workflowId: string, signal: AbortSignal) {
     finalOutput = out.body_markdown || out.deliverables.map((d) => `## ${d.title}\n\n${d.body}`).join("\n\n");
   } else {
     const commander = await getAgent(COMMANDER_ID);
-    const system = `${commander.systemPrompt}\n\n${COMPANY_RULES}\n\nConsolidate your team's results into one organized deliverable. Keep concrete copy and plans. Identify conflicting recommendations and state which one you chose and why. Keep unverified assumptions labeled as assumptions. Do not claim anything was published or rendered. Return only JSON: {"summary":"2-3 sentences","final_markdown":"the complete organized package in Markdown","conflicts":["..."],"next_actions":["..."]}`;
+    const system = `${commander.systemPrompt}\n\n${companyRules()}\n\nConsolidate your team's results into one organized deliverable. Keep concrete copy and plans. Identify conflicting recommendations and state which one you chose and why. Keep unverified assumptions labeled as assumptions. Do not claim anything was published or rendered. Return only JSON: {"summary":"2-3 sentences","final_markdown":"the complete organized package in Markdown","conflicts":["..."],"next_actions":["..."]}`;
     const material = tasks
       .map((t) => {
         const out = t.output as AgentOutput;

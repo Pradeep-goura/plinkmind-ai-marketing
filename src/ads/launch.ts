@@ -19,6 +19,7 @@ import { adInsights, budgetOffset, createAd, createAdSet, createCampaign, create
 import { startJob } from "./projects";
 import { agentLog } from "./log";
 import { judge, toMetrics } from "./scoring";
+import { currentWorkspace } from "@/workspace/context";
 
 const run = promisify(execFile);
 
@@ -70,7 +71,7 @@ export async function launchAds(projectId: string, input: LaunchInput) {
     await agentLog(p.id, `Connected to ad account "${account.name}" (${account.currency})`);
     let { campaignId, adsetId } = p.meta ?? {};
     if (!campaignId) await agentLog(p.id, "Creating a paused campaign");
-    if (!campaignId) campaignId = await createCampaign(cfg, `Plinkmind Ads Studio: ${p.name}`);
+    if (!campaignId) campaignId = await createCampaign(cfg, `${currentWorkspace().owner ? "Plinkmind " : ""}Ads Studio: ${p.name}`);
     if (!adsetId) {
       adsetId = await createAdSet(cfg, { campaignId, name: `${p.name}: ${input.countries.join(", ")}`, dailyBudgetMinor: budgetMinor, countries: input.countries });
     } else {

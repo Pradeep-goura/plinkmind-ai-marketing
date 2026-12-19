@@ -9,6 +9,7 @@ import { generateAds, makeVariations, remixAd } from "./generate";
 import { runResearch } from "./research";
 import { finishVideoAds } from "./video-ads";
 import { agentLog, sayFor } from "./log";
+import { currentWorkspace } from "@/workspace/context";
 
 const BUSY = ["scanning", "researching", "generating", "launching", "syncing"];
 const store = globalThis as unknown as { __pmAdJobs?: Map<string, Promise<void>> };
@@ -46,7 +47,7 @@ export async function createProject(url: string, competitors: string[]) {
     try {
       return new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, "");
     } catch {
-      throw new ApiError(400, "Enter a website address, such as plinkmind.tech.", "VALIDATION");
+      throw new ApiError(400, `Enter a website address, such as ${currentWorkspace().owner ? "plinkmind.tech" : "yourcompany.com"}.`, "VALIDATION");
     }
   })();
   const [row] = await db.insert(schema.adProjects).values({ name: host, url, competitorNames: competitors }).returning();

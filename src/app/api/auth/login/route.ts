@@ -34,7 +34,7 @@ export const POST = publicRoute(async (req) => {
     throw err;
   }
   const { user, workspace } = result;
-  const ws = workspace.isOwner ? OWNER : { id: workspace.id, owner: false };
+  const ws = workspace.isOwner ? OWNER : { id: workspace.id, owner: false, name: workspace.name };
   await runInWorkspace(ws, () => logActivity({ action: "Logged in", actor: "user" }));
   const res = NextResponse.json({ ok: true });
   setSessionCookie(req, res, { userId: user.id, workspaceId: workspace.id, tokenVersion: user.tokenVersion });

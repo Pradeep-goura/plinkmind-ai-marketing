@@ -10,6 +10,7 @@ import { AD_FORMATS, getProject } from "./generate";
 import { agentLog, AGENT_NAME } from "./log";
 import { startGenerate, startJob, startRemix, startResearch, startScan } from "./projects";
 import { syncResults } from "./launch";
+import { currentWorkspace } from "@/workspace/context";
 
 const decisionSchema = z.object({
   action: z.enum(["scan", "research", "generate", "remix", "creators", "results", "answer"]).catch("answer"),
@@ -42,7 +43,7 @@ export async function runCommand(projectId: string, message: string) {
     purpose: "ads command",
     temperature: 0.2,
     schema: decisionSchema,
-    system: `You are ${AGENT_NAME}, the ads agent on the AI CMO's team inside Plinkmind AI Marketing. A marketer gives you an instruction. Choose exactly one action:
+    system: `You are ${AGENT_NAME}, the ads agent on the AI CMO's team inside ${currentWorkspace().owner ? "Plinkmind AI Marketing" : "the company's AI marketing app"}. A marketer gives you an instruction. Choose exactly one action:
 - "scan": read the brand's website again. Optional "url".
 - "research": research competitors and audiences. Optional "competitors" list.
 - "generate": make ads. "count" (1 to 12), "formats" from ${AD_FORMATS.join(", ")}, optional "persona", optional "creator" (a creator's name), optional "note" with any extra direction. Video ads are filmed and rendered automatically.

@@ -2,12 +2,22 @@
 // The database stays the source of truth: a file that cannot be written never stops the work.
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { currentWorkspace, workspaceDir } from "@/workspace/context";
 
-const root = () => process.env.OUTPUT_DIR || "./output";
+/** OUTPUT_DIR (or ./output) for the owner, `<workspace folder>/output` for other workspaces. */
+const root = () => {
+  const ws = currentWorkspace();
+  return ws.owner ? process.env.OUTPUT_DIR || "./output" : path.join(/* turbopackIgnore: true */ workspaceDir(ws), "output");
+};
+
+/** The folder one week's files for one company go in. */
+export function weekFolder(weekId: string, site: string) {
+  const company = site.toLowerCase().replace(/[^a-z0-9.-]+/g, "-").replace(/^\.+/, "") || "company";
+  return path.join(/* turbopackIgnore: true */ root(), "campaigns", weekId, company);
+}
 
 export async function writeWeekFile(weekId: string, site: string, name: string, data: unknown): Promise<string | null> {
-  const company = site.toLowerCase().replace(/[^a-z0-9.-]+/g, "-").replace(/^\.+/, "") || "company";
-  const dir = path.join(/* turbopackIgnore: true */ root(), "campaigns", weekId, company);
+  const dir = weekFolder(weekId, site);
   try {
     await mkdir(dir, { recursive: true });
     const file = path.join(dir, name);

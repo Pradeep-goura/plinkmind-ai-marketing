@@ -3,7 +3,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 
-export type Workspace = { id: string; owner: boolean };
+/** `name` is the company name shown when no brand is chosen yet. Optional, so ids alone still name a workspace. */
+export type Workspace = { id: string; owner: boolean; name?: string };
 
 /** The owner's workspace: today's data in `data/`. */
 export const OWNER: Workspace = { id: "owner", owner: true };
@@ -76,4 +77,13 @@ export function workspaceDir(ws: Workspace): string {
   checkWorkspace(ws);
   if (ws.owner) return path.resolve("data");
   return path.resolve(process.env.WORKSPACES_DIR || path.join("data", "workspaces"), ws.id);
+}
+
+/**
+ * A per-workspace setting from the server environment (.env.local). Only the owner's workspace reads these:
+ * every other workspace uses only what it saved itself. Server-wide settings (AUTH_SECRET, DATABASE_URL, ...)
+ * are read from process.env directly.
+ */
+export function ownerEnv(name: string): string | undefined {
+  return currentWorkspace().owner ? process.env[name] : undefined;
 }

@@ -29,7 +29,7 @@ import {
   saveSecret,
   setSetting,
 } from "@/lib/settings";
-import { getImageConfig, getLlmConfig } from "@/lib/settings";
+import { getImageConfig, getLlmConfig, ownerEnv } from "@/lib/settings";
 import { getVoice } from "@/cmo/voice";
 import { resetLlmFailover } from "@/ai/llm";
 
@@ -66,14 +66,14 @@ export const GET = route(async () => {
     })(),
     llm: { saved: savedLlm, effective: { provider: llm.provider, model: llm.model, baseUrl: llm.baseUrl, useTools: llm.useTools, fromEnv: llm.fromEnv, problem: llm.problem }, hasKey: Boolean(llm.apiKey), keySavedHere: Boolean(llmSecret) },
     image: { saved: savedImage, effective: { provider: image.provider, model: image.model, baseUrl: image.baseUrl, problem: image.problem }, hasKey: Boolean(image.apiKey), keySavedHere: Boolean(imageSecret) },
-    video: { effective: { provider: video.provider, model: video.model, baseUrl: video.baseUrl, extraInput: video.extraInput, problem: video.problem }, hasKey: Boolean(video.apiKey), keySavedHere: Boolean(videoSecret), fromEnv: Boolean(process.env.VIDEO_PROVIDER?.trim()) },
+    video: { effective: { provider: video.provider, model: video.model, baseUrl: video.baseUrl, extraInput: video.extraInput, problem: video.problem }, hasKey: Boolean(video.apiKey), keySavedHere: Boolean(videoSecret), fromEnv: Boolean(ownerEnv("VIDEO_PROVIDER")?.trim()) },
     // The backups, tried in order when a provider fails, blocks a clip or reaches its limit.
     videoBackups: await Promise.all(
       Array.from({ length: VIDEO_BACKUP_SLOTS }, async (_, i) => {
         const slot = i + 1;
         const b = await getVideoConfig(slot);
         const secret = await getSecret(videoSecretKey(slot));
-        return { slot, effective: { provider: b.provider, model: b.model, baseUrl: b.baseUrl, extraInput: b.extraInput, problem: b.problem }, hasKey: Boolean(b.apiKey), keySavedHere: Boolean(secret), fromEnv: Boolean(process.env[slot === 1 ? "VIDEO_BACKUP_PROVIDER" : `VIDEO_BACKUP${slot}_PROVIDER`]?.trim()) };
+        return { slot, effective: { provider: b.provider, model: b.model, baseUrl: b.baseUrl, extraInput: b.extraInput, problem: b.problem }, hasKey: Boolean(b.apiKey), keySavedHere: Boolean(secret), fromEnv: Boolean(ownerEnv(slot === 1 ? "VIDEO_BACKUP_PROVIDER" : `VIDEO_BACKUP${slot}_PROVIDER`)?.trim()) };
       }),
     ),
     videoPresets: VIDEO_PRESETS,

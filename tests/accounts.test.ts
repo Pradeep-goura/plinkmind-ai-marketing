@@ -136,7 +136,7 @@ describe("accounts", () => {
     }
 
     // A session is good only for its own user, workspace and token version.
-    expect(await workspaceForSession(user.id, workspace.id, user.tokenVersion)).toEqual({ id: workspace.id, owner: false });
+    expect(await workspaceForSession(user.id, workspace.id, user.tokenVersion)).toEqual({ id: workspace.id, owner: false, name: workspace.name });
     expect(await workspaceForSession(user.id, workspace.id, user.tokenVersion + 1)).toBeNull();
     expect(await workspaceForSession(user.id, "owner", user.tokenVersion)).toBeNull();
     expect(await workspaceForSession("00000000-0000-4000-8000-000000000000", workspace.id, 0)).toBeNull();

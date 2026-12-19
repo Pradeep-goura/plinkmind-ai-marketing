@@ -5,6 +5,7 @@ import { getDb, schema } from "@/db";
 import { getStorage } from "@/lib/storage";
 import { getWhatsAppConfig, type WhatsAppConfig } from "@/lib/settings";
 import { eq } from "drizzle-orm";
+import { currentWorkspace } from "@/workspace/context";
 
 export class WhatsAppError extends Error {
   constructor(message: string, public code?: number) {
@@ -165,7 +166,7 @@ export async function downloadMedia(mediaId: string): Promise<{ data: Buffer; mi
 export const recordInbound = (kind: string, body: string, waId: string) => record("in", kind, body, { waId, status: "received" });
 
 export async function testWhatsApp() {
-  const r = await sendText("Plinkmind CMO is connected. Send me a goal, for example: grow Plinkmind's reach on Instagram this week.");
+  const r = await sendText(currentWorkspace().owner ? "Plinkmind CMO is connected. Send me a goal, for example: grow Plinkmind's reach on Instagram this week." : "Your AI CMO is connected. Send me a goal, for example: grow our reach on Instagram this week.");
   if (!r.sent) throw new WhatsAppError(r.reason === "window_closed" ? "WhatsApp only lets the bot write first after you message it. Send any message to the bot's number, then test again." : String(r.reason));
   return { ok: true };
 }

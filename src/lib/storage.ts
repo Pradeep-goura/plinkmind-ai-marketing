@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { currentWorkspace, workspaceDir } from "@/workspace/context";
 
 export interface FileStorage {
   save(data: Buffer, extension: string): Promise<string>;
@@ -40,6 +41,9 @@ class LocalStorage implements FileStorage {
   }
 }
 
+/** The current workspace's files: STORAGE_DIR (or data/files) for the owner, `<workspace folder>/files` for others. */
 export function getStorage(): FileStorage {
-  return new LocalStorage(path.resolve(/*turbopackIgnore: true*/ process.env.STORAGE_DIR || "./data/files"));
+  const ws = currentWorkspace();
+  if (ws.owner) return new LocalStorage(path.resolve(/*turbopackIgnore: true*/ process.env.STORAGE_DIR || "./data/files"));
+  return new LocalStorage(path.join(/*turbopackIgnore: true*/ workspaceDir(ws), "files"));
 }

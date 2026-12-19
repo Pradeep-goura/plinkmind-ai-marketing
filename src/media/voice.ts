@@ -9,6 +9,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { logActivity } from "@/lib/activity";
 import { getSetting, setSetting } from "@/lib/settings";
+import { currentWorkspace, workspaceDir } from "@/workspace/context";
 import { captionChunks, timeChunks, type Caption } from "./captions";
 
 export type Voice = { id: string; label: string; lang: "en-us" | "en-gb" | "hi"; sid: number };
@@ -37,23 +38,36 @@ const FILES = [
 ];
 export const VOICE_DOWNLOAD_MB = Math.round(FILES.reduce((n, f) => n + f.size, 0) / 1e6);
 
-export const voiceDir = () => path.resolve(/*turbopackIgnore: true*/ process.env.VOICE_DIR || "./data/voice");
+/** The voice files and samples: VOICE_DIR (or data/voice) for the owner, `<workspace folder>/voice` for others. */
+export const voiceDir = () => {
+  const ws = currentWorkspace();
+  if (ws.owner) return path.resolve(/*turbopackIgnore: true*/ process.env.VOICE_DIR || "./data/voice");
+  return path.join(/*turbopackIgnore: true*/ workspaceDir(ws), "voice");
+};
 
 export async function voiceInstalled() {
   const sizes = await Promise.all(FILES.map((f) => stat(path.join(/*turbopackIgnore: true*/ voiceDir(), f.name)).then((s) => s.size === f.size, () => false)));
   return sizes.every(Boolean);
 }
 
-const install: { running: boolean; error: string | null } = { running: false, error: null };
-export const installState = () => ({ ...install });
+type InstallState = { running: boolean; error: string | null };
+/** One download state per voice folder, so one workspace's download never stands in for another's. */
+const installs = new Map<string, InstallState>();
+const installFor = (dir: string) => {
+  let state = installs.get(dir);
+  if (!state) installs.set(dir, (state = { running: false, error: null }));
+  return state;
+};
+export const installState = () => ({ ...installFor(voiceDir()) });
 
 /** Downloads the voice files once. A file counts only when its checksum is right. */
 export async function installVoice() {
+  const dir = voiceDir();
+  const install = installFor(dir);
   if (install.running) return;
   install.running = true;
   install.error = null;
   try {
-    const dir = voiceDir();
     await mkdir(dir, { recursive: true });
     for (const f of FILES) {
       const target = path.join(/*turbopackIgnore: true*/ dir, f.name);

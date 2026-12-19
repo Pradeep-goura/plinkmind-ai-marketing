@@ -61,16 +61,25 @@ async function seedLogo(db: Db) {
   await db.insert(schema.settings).values({ key: "seeded_logo", value: true }).onConflictDoNothing();
 }
 
-// `ws` names the workspace being seeded; every workspace gets the same starting data for now.
+/** The default agents. Outside the owner's workspace their instructions name no company, so nothing says Plinkmind. */
+function startingAgents(ws: Workspace) {
+  if (ws.owner) return DEFAULT_AGENTS;
+  return DEFAULT_AGENTS.map((a) => ({ ...a, systemPrompt: a.systemPrompt.replace(/Plinkmind's/g, "the company's").replace(/Plinkmind/g, "the company") }));
+}
+
+/**
+ * Every workspace gets the agents. Only the owner's workspace gets Plinkmind's logo and company files, and the
+ * one-time plinkmind.tech correction; a new workspace adds its own company files.
+ */
 export async function seedDatabase(db: Db, ws: Workspace) {
-  void ws;
   const saved = new Map((await db.select({ id: schema.agents.id, systemPrompt: schema.agents.systemPrompt }).from(schema.agents)).map((a) => [a.id, a.systemPrompt]));
-  for (const agent of DEFAULT_AGENTS) {
+  for (const agent of startingAgents(ws)) {
     const prompt = saved.get(agent.id);
     if (prompt === undefined) await db.insert(schema.agents).values(agent).onConflictDoNothing();
     // Agents the owner never edited get the better instructions. Edited ones are left alone.
     else if (prompt !== agent.systemPrompt && isOldDefault(agent.id, prompt)) await db.update(schema.agents).set({ systemPrompt: agent.systemPrompt }).where(eq(schema.agents.id, agent.id));
   }
+  if (!ws.owner) return;
   await seedLogo(db);
   await moveToPlinkmindTech(db);
   const done = await db.select().from(schema.settings).where(eq(schema.settings.key, "seeded_v1"));

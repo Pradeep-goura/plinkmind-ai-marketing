@@ -8,6 +8,7 @@ import { brandProject, conciergeRoute, TEAM } from "./agents";
 import { ACTIVE, approvePlan, changePlan, createMission, decidePost, say, setMissionState, drive } from "./engine";
 import { missionAds } from "./ember";
 import { downloadMedia, recordInbound, resendWaiting, sendText, type Inbound } from "./whatsapp";
+import { currentWorkspace } from "@/workspace/context";
 
 const EXT: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4", "application/pdf": "pdf" };
 
@@ -20,7 +21,7 @@ async function latestMission(statuses?: string[]) {
 async function statusText() {
   const db = await getDb();
   const missions = await db.select().from(schema.cmoMissions).orderBy(desc(schema.cmoMissions.createdAt)).limit(3);
-  if (!missions.length) return "No missions yet. Tell me a goal, for example: grow Plinkmind's Instagram reach this week.";
+  if (!missions.length) return `No missions yet. Tell me a goal, for example: grow ${currentWorkspace().owner ? "Plinkmind's" : "our"} Instagram reach this week.`;
   const lines: string[] = [];
   for (const m of missions) {
     const posts = await db.select({ status: schema.cmoPosts.status }).from(schema.cmoPosts).where(eq(schema.cmoPosts.missionId, m.id));

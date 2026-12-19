@@ -1,6 +1,6 @@
 // Buffer's official GraphQL API: channels, media uploads, scheduling and the state of a post.
 // Docs: https://developers.buffer.com. Buffer publishes from its own servers, so this computer can be off.
-import { getSecret } from "@/lib/settings";
+import { getSecret, ownerEnv } from "@/lib/settings";
 
 /**
  * "temporary": nothing was created, and it can be tried again later.
@@ -12,7 +12,7 @@ export class BufferError extends Error {
   }
 }
 
-export const bufferKey = async () => process.env.BUFFER_API_KEY?.trim() || (await getSecret("buffer.apiKey"));
+export const bufferKey = async () => ownerEnv("BUFFER_API_KEY")?.trim() || (await getSecret("buffer.apiKey"));
 const apiUrl = () => (process.env.BUFFER_API_URL?.trim() || "https://api.buffer.com").replace(/\/+$/, "");
 const uploadUrl = () => (process.env.BUFFER_UPLOAD_URL?.trim() || "https://uploads.buffer.com").replace(/\/+$/, "");
 

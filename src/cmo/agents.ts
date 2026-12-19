@@ -15,6 +15,7 @@ import { getVoice, voiceBlock } from "./voice";
 import { any, list, rows, text } from "./weekly/shape";
 import { fitDays } from "./weekly/week";
 import { IMAGE_PROMPT_GUIDE, STOCK_QUERY_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
+import { currentWorkspace } from "@/workspace/context";
 
 export const TEAM = {
   cmo: "CMO",
@@ -29,12 +30,16 @@ export const TEAM = {
   concierge: "WhatsApp concierge",
 } as const;
 
-/** The brand workspace a goal uses: the one chosen for it, or the owner's own, so older goals never pick up another company. */
+/**
+ * The brand workspace a goal uses: the one chosen for it, or the owner's own, so older goals never pick up another
+ * company. Outside the owner's workspace nothing is Plinkmind, so the newest company with a brand profile is used.
+ */
 export async function brandProject(adProjectId?: string | null) {
   const db = await getDb();
   const [chosen] = adProjectId ? await db.select().from(schema.adProjects).where(eq(schema.adProjects.id, adProjectId)) : [];
   if (chosen) return chosen;
   const all = await db.select().from(schema.adProjects).where(isNotNull(schema.adProjects.brand)).orderBy(desc(schema.adProjects.createdAt));
+  if (!currentWorkspace().owner) return all[0] ?? null;
   return all.find(isOwnBrand) ?? null;
 }
 
@@ -59,7 +64,7 @@ export async function companyContext(adProjectId?: string | null) {
   const r = project?.research;
   const adLessons = (project?.learnings ?? []).slice(-8);
   return [
-    own ? XR_CREATIVE_PLAYBOOK : `This work is for ${brandLook(project).name} (${brandLook(project).site}), not for Plinkmind. Never mention Plinkmind, its products or its website.`,
+    own ? XR_CREATIVE_PLAYBOOK : currentWorkspace().owner ? `This work is for ${brandLook(project).name} (${brandLook(project).site}), not for Plinkmind. Never mention Plinkmind, its products or its website.` : `This work is for ${brandLook(project).name}${brandLook(project).site ? ` (${brandLook(project).site})` : ""}.`,
     voice,
     b ? `Brand profile from the website: ${JSON.stringify({ name: b.name, oneLiner: b.oneLiner, products: b.products, audience: b.audience, tone: b.tone, valueProps: b.valueProps, proofPoints: b.proofPoints, offers: b.offers, avoid: b.avoid, website: b.url })}` : "No brand scan yet. Use the company rules and files below.",
     r
@@ -317,7 +322,7 @@ export async function conciergeRoute(message: string, state: unknown) {
     purpose: "WhatsApp concierge",
     temperature: 0.2,
     schema: conciergeSchema,
-    system: `You are the WhatsApp concierge for Plinkmind's AI CMO. The owner writes to you in any language (often Hinglish). Pick one action:
+    system: `You are the WhatsApp concierge for ${currentWorkspace().owner ? "Plinkmind's" : "the company's"} AI CMO. The owner writes to you in any language (often Hinglish). Pick one action:
 - "new_goal": they want something achieved (more reach, engagement, followers, website visits, a launch, a campaign) or made (posts, reels, ads, memes, a video). Put a clear goal in "goal", keeping every number, format, topic, company name and website link they named.
 - "status": they ask how the CMO's missions and posts are going.
 - "report": they ask for a report, results, or what is ready or stuck.

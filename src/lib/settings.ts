@@ -1,7 +1,12 @@
-// Reads settings from the database. Environment variables take priority over saved values.
+// Reads settings from the database. In the owner's workspace, environment variables take priority over saved values;
+// every other workspace uses only its own saved values (see ownerEnv). Service addresses (*_GRAPH_URL, *_BASE_URL of
+// the publishing APIs) and PUBLIC_BASE_URL are server-wide and read from the environment as before.
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { ownerEnv } from "@/workspace/context";
 import { decrypt, encrypt, getAuthSecret } from "./crypto";
+
+export { ownerEnv };
 
 export type LlmProviderId = "gemini" | "groq" | "openrouter" | "ollama" | "openai" | "anthropic" | "custom" | "mistral";
 
@@ -107,7 +112,7 @@ export async function getLlmConfig(slot: "main" | "backup" = "main"): Promise<Ll
   const key = slot === "main" ? "llm" : "llmBackup";
   const envPrefix = slot === "main" ? "LLM_" : "LLM_BACKUP_";
   const saved = await getSetting<{ provider?: LlmProviderId; model?: string; baseUrl?: string; useTools?: boolean }>(key, {});
-  const envProvider = process.env[`${envPrefix}PROVIDER`]?.trim() as LlmProviderId | undefined;
+  const envProvider = ownerEnv(`${envPrefix}PROVIDER`)?.trim() as LlmProviderId | undefined;
   const provider = (envProvider || saved.provider || null) as LlmProviderId | null;
   const fromEnv = Boolean(envProvider);
   if (!provider || !LLM_PRESETS[provider]) {
@@ -115,9 +120,9 @@ export async function getLlmConfig(slot: "main" | "backup" = "main"): Promise<Ll
   }
   const preset = LLM_PRESETS[provider];
   const sameAsSaved = saved.provider === provider;
-  const model = process.env[`${envPrefix}MODEL`]?.trim() || (sameAsSaved ? saved.model : "") || preset.model;
-  const baseUrl = (process.env[`${envPrefix}BASE_URL`]?.trim() || (sameAsSaved ? saved.baseUrl : "") || preset.baseUrl).replace(/\/+$/, "");
-  const apiKey = process.env[`${envPrefix}API_KEY`]?.trim() || (await getSecret(`${key}.apiKey`));
+  const model = ownerEnv(`${envPrefix}MODEL`)?.trim() || (sameAsSaved ? saved.model : "") || preset.model;
+  const baseUrl = (ownerEnv(`${envPrefix}BASE_URL`)?.trim() || (sameAsSaved ? saved.baseUrl : "") || preset.baseUrl).replace(/\/+$/, "");
+  const apiKey = ownerEnv(`${envPrefix}API_KEY`)?.trim() || (await getSecret(`${key}.apiKey`));
   let problem: string | null = null;
   if (preset.needsKey && !apiKey) problem = `Add your ${preset.label} API key in Settings to use ${slot === "main" ? "the AI agents" : "it as the backup"}.`;
   else if (!model) problem = `Choose a model for ${preset.label} in Settings.`;
@@ -134,10 +139,10 @@ export const AI_HORDE_ANON_KEY = "0000000000";
 
 export async function getImageConfig() {
   const saved = await getSetting<{ provider?: ImageProviderId; model?: string; baseUrl?: string }>("image", {});
-  const provider = (process.env.IMAGE_PROVIDER?.trim() || saved.provider || null) as ImageProviderId | null;
-  const model = process.env.IMAGE_MODEL?.trim() || saved.model || "";
-  const baseUrl = (process.env.IMAGE_BASE_URL?.trim() || saved.baseUrl || "").replace(/\/+$/, "");
-  const apiKey = process.env.IMAGE_API_KEY?.trim() || (await getSecret("image.apiKey"));
+  const provider = (ownerEnv("IMAGE_PROVIDER")?.trim() || saved.provider || null) as ImageProviderId | null;
+  const model = ownerEnv("IMAGE_MODEL")?.trim() || saved.model || "";
+  const baseUrl = (ownerEnv("IMAGE_BASE_URL")?.trim() || saved.baseUrl || "").replace(/\/+$/, "");
+  const apiKey = ownerEnv("IMAGE_API_KEY")?.trim() || (await getSecret("image.apiKey"));
   // AI Horde needs no key or model. Without them it runs anonymously on its default models.
   if (provider === "aihorde") return { provider, model, baseUrl: baseUrl || "https://aihorde.net/api/v2", apiKey: apiKey || AI_HORDE_ANON_KEY, problem: null as string | null };
   let problem: string | null = null;
@@ -226,7 +231,7 @@ export const videoSlotLabel = (slot: VideoSlot) => (slotNumber(slot) === 0 ? "ma
 export async function getVideoConfig(slot: VideoSlot = "main"): Promise<VideoConfig> {
   const n = slotNumber(slot);
   const saved = await getSetting<{ provider?: VideoProviderId; model?: string; baseUrl?: string; extraInput?: Record<string, unknown> }>(videoSettingKey(n), {});
-  const env = (name: string) => process.env[videoEnvName(name, n)]?.trim() || undefined;
+  const env = (name: string) => ownerEnv(videoEnvName(name, n))?.trim() || undefined;
   const envProvider = env("VIDEO_PROVIDER") as VideoProviderId | undefined;
   const provider = (envProvider || saved.provider || null) as VideoProviderId | null;
   if (!provider || !VIDEO_PRESETS[provider]) {
@@ -271,10 +276,10 @@ export const META_DEFAULT_VERSION = "v26.0";
 
 export async function getMetaConfig(): Promise<MetaConfig> {
   const saved = await getSetting<{ apiVersion?: string; adAccountId?: string; pageId?: string; instagramUserId?: string; adLibraryCountries?: string[] }>("meta", {});
-  const accessToken = process.env.META_ACCESS_TOKEN?.trim() || (await getSecret("meta.accessToken"));
-  const rawAccount = (process.env.META_AD_ACCOUNT_ID?.trim() || saved.adAccountId || "").replace(/^act_/, "");
+  const accessToken = ownerEnv("META_ACCESS_TOKEN")?.trim() || (await getSecret("meta.accessToken"));
+  const rawAccount = (ownerEnv("META_AD_ACCOUNT_ID")?.trim() || saved.adAccountId || "").replace(/^act_/, "");
   const adAccountId = rawAccount ? `act_${rawAccount}` : "";
-  const pageId = process.env.META_PAGE_ID?.trim() || saved.pageId || "";
+  const pageId = ownerEnv("META_PAGE_ID")?.trim() || saved.pageId || "";
   let problem: string | null = null;
   if (!accessToken) problem = "Add a Meta access token in Settings to launch ads and read results.";
   else if (!adAccountId) problem = "Add your Meta ad account ID in Settings.";
@@ -293,12 +298,12 @@ export async function getMetaConfig(): Promise<MetaConfig> {
 
 /** Free stock video from Pexels. A key is free at pexels.com/api. */
 export async function getPexelsKey() {
-  return process.env.PEXELS_API_KEY?.trim() || (await getSecret("stock.pexelsKey"));
+  return ownerEnv("PEXELS_API_KEY")?.trim() || (await getSecret("stock.pexelsKey"));
 }
 
 /** Free stock video from Pixabay. A key is free with a Pixabay account, at pixabay.com/api/docs. */
 export async function getPixabayKey() {
-  return process.env.PIXABAY_API_KEY?.trim() || (await getSecret("stock.pixabayKey"));
+  return ownerEnv("PIXABAY_API_KEY")?.trim() || (await getSecret("stock.pixabayKey"));
 }
 
 export type CmoAutonomy = "approve_each" | "approve_plan" | "full";
@@ -341,11 +346,11 @@ export type WhatsAppConfig = { graphUrl: string; apiVersion: string; token: stri
 
 export async function getWhatsAppConfig(): Promise<WhatsAppConfig> {
   const saved = await getSetting<{ phoneNumberId?: string; ownerPhone?: string; apiVersion?: string; templateName?: string; templateLang?: string }>("whatsapp", {});
-  const token = process.env.WHATSAPP_TOKEN?.trim() || (await getSecret("whatsapp.token"));
-  const appSecret = process.env.WHATSAPP_APP_SECRET?.trim() || (await getSecret("whatsapp.appSecret"));
-  const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN?.trim() || (await getSecret("whatsapp.verifyToken"));
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || saved.phoneNumberId || "";
-  const ownerPhone = (process.env.WHATSAPP_OWNER_PHONE?.trim() || saved.ownerPhone || "").replace(/\D/g, "");
+  const token = ownerEnv("WHATSAPP_TOKEN")?.trim() || (await getSecret("whatsapp.token"));
+  const appSecret = ownerEnv("WHATSAPP_APP_SECRET")?.trim() || (await getSecret("whatsapp.appSecret"));
+  const verifyToken = ownerEnv("WHATSAPP_VERIFY_TOKEN")?.trim() || (await getSecret("whatsapp.verifyToken"));
+  const phoneNumberId = ownerEnv("WHATSAPP_PHONE_NUMBER_ID")?.trim() || saved.phoneNumberId || "";
+  const ownerPhone = (ownerEnv("WHATSAPP_OWNER_PHONE")?.trim() || saved.ownerPhone || "").replace(/\D/g, "");
   let problem: string | null = null;
   if (!token) problem = "Add the WhatsApp access token in Settings.";
   else if (!phoneNumberId) problem = "Add the WhatsApp phone number ID in Settings.";
@@ -369,8 +374,8 @@ export type LinkedInConfig = { baseUrl: string; version: string; token: string |
 
 export async function getLinkedInConfig(): Promise<LinkedInConfig> {
   const saved = await getSetting<{ author?: string; version?: string }>("linkedin", {});
-  const token = process.env.LINKEDIN_TOKEN?.trim() || (await getSecret("linkedin.token"));
-  const author = process.env.LINKEDIN_AUTHOR?.trim() || saved.author || "";
+  const token = ownerEnv("LINKEDIN_TOKEN")?.trim() || (await getSecret("linkedin.token"));
+  const author = ownerEnv("LINKEDIN_AUTHOR")?.trim() || saved.author || "";
   let problem: string | null = null;
   if (!token) problem = "Add a LinkedIn access token in Settings.";
   else if (!/^urn:li:(person|organization):[A-Za-z0-9_-]+$/.test(author)) problem = "Add who posts on LinkedIn in Settings: urn:li:organization:<id> for the company page, or urn:li:person:<id> for your profile.";
@@ -388,7 +393,7 @@ export type DevtoConfig = { baseUrl: string; apiKey: string | null; publish: boo
 /** dev.to (Forem): articles are posted with the owner's API key, as published posts or as drafts. */
 export async function getDevtoConfig(): Promise<DevtoConfig> {
   const saved = await getSetting<{ publish?: boolean }>("devto", {});
-  const apiKey = process.env.DEVTO_API_KEY?.trim() || (await getSecret("devto.apiKey"));
+  const apiKey = ownerEnv("DEVTO_API_KEY")?.trim() || (await getSecret("devto.apiKey"));
   return { baseUrl: (process.env.DEVTO_BASE_URL?.trim() || "https://dev.to/api").replace(/\/+$/, ""), apiKey, publish: saved.publish ?? true, problem: apiKey ? null : "Add a dev.to API key in Settings, under AI CMO (dev.to, Settings, Extensions, DEV Community API Keys)." };
 }
 
@@ -397,8 +402,8 @@ export type BlogConfig = { apiUrl: string; token: string | null; repo: string; b
 /** A GitHub Pages blog (Jekyll): each article is committed as a Markdown post with its cover picture. */
 export async function getBlogConfig(): Promise<BlogConfig> {
   const saved = await getSetting<{ repo?: string; branch?: string; folder?: string; siteUrl?: string }>("blog", {});
-  const token = process.env.BLOG_GITHUB_TOKEN?.trim() || (await getSecret("blog.githubToken"));
-  const repo = (process.env.BLOG_REPO?.trim() || saved.repo || "").replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "");
+  const token = ownerEnv("BLOG_GITHUB_TOKEN")?.trim() || (await getSecret("blog.githubToken"));
+  const repo = (ownerEnv("BLOG_REPO")?.trim() || saved.repo || "").replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "");
   let problem: string | null = null;
   if (!token) problem = "Add a GitHub token with access to the blog repository in Settings, under AI CMO.";
   else if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) problem = "Enter the blog repository as owner/name in Settings, under AI CMO.";
@@ -415,9 +420,9 @@ export async function getBlogConfig(): Promise<BlogConfig> {
 }
 
 export async function getTavilyKey() {
-  return process.env.TAVILY_API_KEY?.trim() || (await getSecret("search.tavilyKey"));
+  return ownerEnv("TAVILY_API_KEY")?.trim() || (await getSecret("search.tavilyKey"));
 }
 
 export async function getPublishWebhook() {
-  return process.env.PUBLISH_WEBHOOK_URL?.trim() || (await getSecret("publish.webhookUrl"));
+  return ownerEnv("PUBLISH_WEBHOOK_URL")?.trim() || (await getSecret("publish.webhookUrl"));
 }

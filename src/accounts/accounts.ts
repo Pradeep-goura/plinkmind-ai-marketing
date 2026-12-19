@@ -201,7 +201,7 @@ export async function workspaceForSession(userId: string, workspaceId: string, t
   if (!UUID.test(userId) || !(workspaceId === OWNER.id || isWorkspaceId(workspaceId)) || !Number.isInteger(tokenVersion)) return null;
   const db = await getMainDb();
   const [row] = await db
-    .select({ isOwner: workspaces.isOwner, lastActiveAt: workspaces.lastActiveAt })
+    .select({ isOwner: workspaces.isOwner, name: workspaces.name, lastActiveAt: workspaces.lastActiveAt })
     .from(workspaces)
     .innerJoin(users, eq(users.id, workspaces.ownerUserId))
     .where(
@@ -222,7 +222,7 @@ export async function workspaceForSession(userId: string, workspaceId: string, t
       .set({ lastActiveAt: new Date(now) })
       .where(and(eq(workspaces.id, workspaceId), lt(workspaces.lastActiveAt, new Date(now - ACTIVE_WRITE_MS))));
   }
-  return row.isOwner ? OWNER : { id: workspaceId, owner: false };
+  return row.isOwner ? OWNER : { id: workspaceId, owner: false, name: row.name };
 }
 
 let ensuring: Promise<void> | undefined;

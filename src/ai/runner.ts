@@ -7,16 +7,24 @@ import { retrieveContext } from "@/services/resources";
 import { chat, LlmError, type ChatMessage, type ChatRequest, type ChatResponse } from "./llm";
 import { OUTPUT_CONTRACT, parseAgentOutput, salvageOutput, VIDEO_PLAN_CONTRACT, type AgentOutput } from "./output";
 import { BRAND_PLAYBOOK, DESIGN_PLAYBOOK, XR_CREATIVE_PLAYBOOK } from "./playbook";
+import { currentWorkspace } from "@/workspace/context";
 import { runTool, toolsForAgent, type ToolContext } from "./tools";
 
 export type AgentRow = typeof schema.agents.$inferSelect;
 
-export const COMPANY_RULES = `Company: Plinkmind (https://plinkmind.tech/), an Indian AVGC-XR, digital-twin and spatial-computing company. Positioning: Building Realities in AR and VR. Identity: We are XR Optimizers.
-Rules for all work:
+const PLINKMIND_LINE = "Company: Plinkmind (https://plinkmind.tech/), an Indian AVGC-XR, digital-twin and spatial-computing company. Positioning: Building Realities in AR and VR. Identity: We are XR Optimizers.";
+const OTHER_LINE = "Company: the one this workspace markets. Learn its facts from the shared library and the brand profile; never guess them.";
+const RULES = `Rules for all work:
 - Marketing only. Sales negotiation, deal closing and pipeline management are out of scope.
 - Never invent customers, testimonials, statistics, rankings, results or product capabilities. Label anything unconfirmed as an assumption.
 - Never claim something was published, generated, sent or measured unless a tool result shows it.
 - Respect platform rules, privacy, consent and copyright. No spam or fake engagement.`;
+
+/** The owner's company line and the rules for all work. Kept for the owner's workspace; see companyRules(). */
+export const COMPANY_RULES = `${PLINKMIND_LINE}\n${RULES}`;
+
+/** The company line and the rules for all work. Plinkmind is named only in the owner's workspace. */
+export const companyRules = () => `${currentWorkspace().owner ? PLINKMIND_LINE : OTHER_LINE}\n${RULES}`;
 
 type CallMeta = { agentId?: string; workflowId?: string | null; purpose: string };
 
@@ -94,9 +102,11 @@ type RunOptions = {
 
 export type RunResult = { text: string; output: AgentOutput | null; tokens: number; resourceIds: string[] };
 
-async function buildSystemPrompt(agent: AgentRow, mode: "task" | "chat", retrievalQuery: string, others: AgentRow[], canAskOthers: boolean) {
+export async function buildSystemPrompt(agent: AgentRow, mode: "task" | "chat", retrievalQuery: string, others: AgentRow[], canAskOthers: boolean) {
   const library = await retrieveContext(retrievalQuery, agent.resourceCategories);
-  const parts = [agent.systemPrompt, COMPANY_RULES, BRAND_PLAYBOOK, DESIGN_PLAYBOOK, XR_CREATIVE_PLAYBOOK];
+  const owner = currentWorkspace().owner;
+  // Plinkmind's XR creative direction is only for the owner's workspace.
+  const parts = [agent.systemPrompt, companyRules(), BRAND_PLAYBOOK, DESIGN_PLAYBOOK, ...(owner ? [XR_CREATIVE_PLAYBOOK] : [])];
   if (library.text) parts.push(`Relevant items from the shared library (only these are confirmed to exist):\n${library.text}`);
   else parts.push("The shared library had no matching items for this request.");
   if (canAskOthers) parts.push(`Agents you can ask with request_info:\n${others.map((a) => `- ${a.id}: ${a.role}`).join("\n")}`);
@@ -104,7 +114,7 @@ async function buildSystemPrompt(agent: AgentRow, mode: "task" | "chat", retriev
     parts.push(OUTPUT_CONTRACT);
     if (agent.id === "video") parts.push(VIDEO_PLAN_CONTRACT);
   } else {
-    parts.push("You are chatting directly with the person who runs Plinkmind's marketing. Answer in clear Markdown. Follow the language they write in.");
+    parts.push(`You are chatting directly with the person who runs ${owner ? "Plinkmind's" : "the company's"} marketing. Answer in clear Markdown. Follow the language they write in.`);
   }
   return { system: parts.join("\n\n"), resourceIds: library.ids };
 }
