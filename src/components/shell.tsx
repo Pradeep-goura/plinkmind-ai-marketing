@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, Bot, CalendarDays, CircleCheckBig, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Network, PenLine, Plug, Search, Settings, Target, X, Crown } from "lucide-react";
+import { BarChart3, Bot, CalendarDays, CircleCheckBig, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Network, PenLine, Plug, Search, Settings, ShieldCheck, Target, X, Crown } from "lucide-react";
 import { api, useApi } from "@/lib/client";
 import type { SetupData } from "@/lib/setup-client";
 
@@ -37,6 +37,9 @@ const GROUPS = [
   ]},
 ];
 
+/** Shown only to the admin. The server refuses the admin API to everyone else whatever the menu shows. */
+const ADMIN_ITEM = { href: "/admin", label: "Admin", icon: ShieldCheck };
+
 type Me = { name: string; email: string; isAdmin: boolean; workspace: { name: string; owner: boolean } };
 
 /** Plinkmind's logo and name in the owner's workspace; the workspace's own name everywhere else. */
@@ -62,12 +65,13 @@ function Brand({ me }: { me: Me | null }) {
   );
 }
 
-function Nav({ onNavigate, setup }: { onNavigate?: () => void; setup: SetupData | null }) {
+function Nav({ onNavigate, setup, isAdmin }: { onNavigate?: () => void; setup: SetupData | null; isAdmin: boolean }) {
   const path = usePathname();
+  const groups = isAdmin ? GROUPS.map((g) => (g.label === "System" ? { ...g, items: [...g.items, ADMIN_ITEM] } : g)) : GROUPS;
   const doneCount = setup ? `${setup.items.filter((i) => i.done).length}/${setup.items.length}` : null;
   return (
     <nav aria-label="Main" className="space-y-4 mt-5">
-      {GROUPS.map((group) => (
+      {groups.map((group) => (
         <div key={group.label}>
           <p className="px-3 text-xs font-semibold text-ink-3 uppercase tracking-[0.12em] text-[11px] mb-1">{group.label}</p>
           <ul>
@@ -137,7 +141,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <div className="min-h-dvh lg:pl-[248px]">
       <aside className="rail hidden lg:flex fixed inset-y-0 left-0 w-[248px] bg-rail border-r border-line flex-col p-3 overflow-y-auto">
         <Brand me={me} />
-        <Nav setup={setup} />
+        <Nav setup={setup} isAdmin={me?.isAdmin === true} />
         <div className="mt-auto pt-4"><AccountMenu me={me} /></div>
       </aside>
       <div className="rail lg:hidden sticky top-0 z-30 bg-rail flex items-center justify-between px-2 py-2">
@@ -146,7 +150,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </div>
       {open && (
         <div className="rail lg:hidden fixed inset-x-0 top-[56px] bottom-0 z-30 bg-rail p-3 overflow-y-auto">
-          <Nav onNavigate={() => setOpen(false)} setup={setup} />
+          <Nav onNavigate={() => setOpen(false)} setup={setup} isAdmin={me?.isAdmin === true} />
           <div className="mt-4"><AccountMenu me={me} /></div>
         </div>
       )}
