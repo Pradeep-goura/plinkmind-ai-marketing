@@ -9,7 +9,7 @@ import { generateAds, makeVariations, remixAd } from "./generate";
 import { runResearch } from "./research";
 import { finishVideoAds } from "./video-ads";
 import { agentLog, sayFor } from "./log";
-import { currentWorkspace } from "@/workspace/context";
+import { currentWorkspace, inBackground } from "@/workspace/context";
 
 const BUSY = ["scanning", "researching", "generating", "launching", "syncing"];
 const store = globalThis as unknown as { __pmAdJobs?: Map<string, Promise<void>> };
@@ -26,7 +26,8 @@ async function setProject(id: string, fields: Partial<typeof schema.adProjects.$
 /** Starts work in the background and records how it ended, so a failure is shown instead of lost. */
 export function startJob(projectId: string, status: string, work: () => Promise<void>) {
   if (jobs.has(projectId)) throw new ApiError(409, "This project is already working on something. Wait for it to finish.", "BUSY");
-  const run = (async () => {
+  // Held in the workspace until it ends, so the request ending does not let its database close.
+  const run = inBackground(async () => {
     await setProject(projectId, { status, error: null });
     try {
       await work();
@@ -37,7 +38,7 @@ export function startJob(projectId: string, status: string, work: () => Promise<
       await setProject(projectId, { status: "failed", error: message.slice(0, 500) });
       await logActivity({ level: "error", action: `Ads ${status} failed`, detail: message.slice(0, 300), actor: "ads" });
     }
-  })().finally(() => jobs.delete(projectId));
+  }).finally(() => jobs.delete(projectId));
   jobs.set(projectId, run);
 }
 

@@ -150,6 +150,26 @@ export function parseInbound(body: unknown): Inbound[] {
   return out;
 }
 
+/**
+ * The messages of a webhook body, grouped by the business phone number id they were sent to
+ * (`value.metadata.phone_number_id`). Numbers with only delivery receipts are listed with no messages.
+ * Changes without a number are grouped under "".
+ */
+export function inboundByNumber(body: unknown): Map<string, Inbound[]> {
+  const out = new Map<string, Inbound[]>();
+  const entries = (body as { entry?: { changes?: { value?: { metadata?: { phone_number_id?: unknown } } }[] }[] })?.entry ?? [];
+  for (const e of Array.isArray(entries) ? entries : []) {
+    for (const c of Array.isArray(e?.changes) ? e.changes : []) {
+      const raw = c?.value?.metadata?.phone_number_id;
+      const number = typeof raw === "string" || typeof raw === "number" ? String(raw) : "";
+      const list = out.get(number) ?? [];
+      list.push(...parseInbound({ entry: [{ changes: [c] }] }));
+      out.set(number, list);
+    }
+  }
+  return out;
+}
+
 /** Downloads a file the owner sent: WhatsApp gives a short-lived link that needs the token. */
 export async function downloadMedia(mediaId: string): Promise<{ data: Buffer; mimeType: string }> {
   const cfg = await getWhatsAppConfig();

@@ -2,6 +2,7 @@
 // Nothing is generated without a person asking, because a clip can cost money.
 import { and, desc, eq, gte } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { inBackground } from "@/workspace/context";
 import { logActivity } from "@/lib/activity";
 import { ApiError } from "@/lib/api";
 import { getLimits, getVideoConfig, getVideoSlots, slotNumber, videoSlotLabel, VIDEO_PRESETS, type VideoConfig, type VideoSlot } from "@/lib/settings";
@@ -68,7 +69,7 @@ async function finish(clip: ClipRow, video: Buffer) {
       .update(schema.videoProjects)
       .set({ plan: { ...project.plan, scenes }, ...(project.status === "rendered" ? { status: "planned" } : {}), updatedAt: new Date() })
       .where(eq(schema.videoProjects.id, project.id));
-    void renderLateClips(project.id).catch(() => {});
+    void inBackground(() => renderLateClips(project.id)).catch(() => {});
   }
   await logActivity({ action: "AI clip generated", detail: `${project?.title ?? "Video"}, scene ${clip.sceneIndex + 1}, ${(video.length / 1048576).toFixed(1)} MB`, actor: "video" });
 }
@@ -81,7 +82,7 @@ const BUSY_ATTEMPTS_WITH_BACKUP = 3;
 /** Asks a busy or unreachable provider again every minute: for 3 minutes when a backup is ready, else for 20. */
 function retryWhenBusy(clip: ClipRow, cfg: VideoConfig, req: ClipRequest) {
   if (active.has(clip.id)) return;
-  const run = (async () => {
+  const run = held(clip, "The clip could not be started.", async () => {
     const hasBackup = Boolean(await nextSlot(clip));
     const attempts = hasBackup ? BUSY_ATTEMPTS_WITH_BACKUP : BUSY_ATTEMPTS;
     let last = "";
@@ -100,12 +101,18 @@ function retryWhenBusy(clip: ClipRow, cfg: VideoConfig, req: ClipRequest) {
       }
     }
     await failAndFallBack(clip, `${last} It still did not work after ${attempts} minutes.${hasBackup ? "" : " Try again later."}`);
-  })()
-    .catch((err) => fail(clip, err instanceof Error ? err.message : "The clip could not be started."))
-    .finally(() => {
-      if (active.get(clip.id) === run) active.delete(clip.id);
-    });
+  }).finally(() => {
+    if (active.get(clip.id) === run) active.delete(clip.id);
+  });
   active.set(clip.id, run);
+}
+
+/**
+ * Runs clip work in the background, held in its workspace until it ends so the request ending does not let its
+ * database close, and records a failure on the clip.
+ */
+function held(clip: ClipRow, why: string, work: () => Promise<unknown>): Promise<void> {
+  return inBackground(() => work().then(() => {}, (err) => fail(clip, err instanceof Error ? err.message : why)));
 }
 
 async function fail(clip: ClipRow, message: string) {
@@ -155,7 +162,7 @@ async function failAndFallBack(clip: ClipRow, message: string) {
 function follow(clip: ClipRow, cfg: VideoConfig) {
   if (active.has(clip.id)) return;
   const job: ClipJob = { externalId: clip.externalId!, pollUrl: clip.pollUrl, resultUrl: clip.resultUrl };
-  const run = (async () => {
+  const run = held(clip, "The clip could not be saved.", async () => {
     const started = clip.createdAt.getTime();
     let hiccups = 0;
     for (;;) {
@@ -172,9 +179,7 @@ function follow(clip: ClipRow, cfg: VideoConfig) {
         if (/rejected the API key|does not know/i.test(message) || ++hiccups >= 5) return void (await failAndFallBack(clip, message));
       }
     }
-  })()
-    .catch((err) => fail(clip, err instanceof Error ? err.message : "The clip could not be saved."))
-    .finally(() => active.delete(clip.id));
+  }).finally(() => active.delete(clip.id));
   active.set(clip.id, run);
 }
 
@@ -243,9 +248,8 @@ export async function startClip(input: { projectId: string; sceneIndex: number; 
 async function started(clip: ClipRow, cfg: VideoConfig, job: ClipJob) {
   const saved = await setClip(clip.id, { externalId: job.externalId, pollUrl: job.pollUrl ?? null, resultUrl: job.resultUrl ?? null, error: null });
   if (job.video) {
-    const done = finish(saved, job.video)
-      .catch((err) => fail(saved, err instanceof Error ? err.message : "The clip could not be saved."))
-      .finally(() => active.delete(saved.id));
+    const video = job.video;
+    const done = held(saved, "The clip could not be saved.", () => finish(saved, video)).finally(() => active.delete(saved.id));
     active.set(saved.id, done);
   } else {
     follow(saved, cfg);

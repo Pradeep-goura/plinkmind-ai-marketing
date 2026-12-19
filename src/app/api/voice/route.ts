@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ApiError, parseBody, route } from "@/lib/api";
 import { logActivity } from "@/lib/activity";
+import { inBackground } from "@/workspace/context";
 import { chosenVoice, installState, installVoice, setDefaultVoice, VOICE_DOWNLOAD_MB, voiceById, voiceInstalled, VOICES } from "@/media/voice";
 
 export const GET = route(async () => {
@@ -20,7 +21,8 @@ const inputSchema = z.union([z.object({ action: z.literal("install") }), z.objec
 export const POST = route(async (req) => {
   const input = await parseBody(req, inputSchema);
   if ("action" in input) {
-    void installVoice();
+    // The download outlives this request, so it holds the workspace until it ends.
+    void inBackground(() => installVoice());
     return { ok: true };
   }
   const voice = voiceById(input.voice);

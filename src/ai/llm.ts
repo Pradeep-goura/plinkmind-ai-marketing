@@ -1,6 +1,7 @@
 // One interface for every AI text provider. To add a provider, add a function here
 // that takes a ChatRequest and returns a ChatResponse.
 import { getLlmConfig, type LlmConfig } from "@/lib/settings";
+import { currentWorkspace } from "@/workspace/context";
 
 export type ToolDef = { name: string; description: string; parameters: Record<string, unknown> };
 export type ToolCall = { id: string; name: string; args: Record<string, unknown>; raw?: unknown };
@@ -186,10 +187,23 @@ async function chatWith(config: LlmConfig, req: ChatRequest, delays?: number[]):
 const FAILOVER: LlmErrorCode[] = ["SERVER", "NETWORK", "RATE_LIMIT", "TIMEOUT", "LIMIT"];
 /** After the main provider fails, the backup goes first for this long, so every request does not wait on a provider that is down. */
 export const MAIN_REST_MS = 10 * 60000;
-const llmState = globalThis as unknown as { __pmLlmMainDownUntil?: number };
+// Per workspace: one workspace's main provider being down says nothing about another's, which has its own keys.
+const llmState = globalThis as unknown as { __pmLlmMainDown?: Map<string, number> };
+const mainDownUntil = (llmState.__pmLlmMainDown ??= new Map());
 
+/** Forgets every workspace's rest, so the main provider is tried first again. */
 export function resetLlmFailover() {
-  llmState.__pmLlmMainDownUntil = 0;
+  mainDownUntil.clear();
+}
+
+/** Lets this workspace's backup go first for the next ten minutes. */
+export function markMainDown() {
+  mainDownUntil.set(currentWorkspace().id, Date.now() + MAIN_REST_MS);
+}
+
+/** True while this workspace's main provider rests after failing. */
+export function mainResting(): boolean {
+  return Date.now() < (mainDownUntil.get(currentWorkspace().id) ?? 0);
 }
 
 /**
@@ -204,7 +218,7 @@ export async function chat(req: ChatRequest, cfg?: LlmConfig): Promise<ChatRespo
   if (!hasBackup) return chatWith(main, req);
   if (main.problem || !main.provider) return chatWith(backup, req);
   const canFailOver = (err: unknown) => err instanceof LlmError && FAILOVER.includes(err.code);
-  if (Date.now() < (llmState.__pmLlmMainDownUntil ?? 0)) {
+  if (mainResting()) {
     try {
       return await chatWith(backup, req, SHORT_WAITS);
     } catch (err) {
@@ -217,7 +231,7 @@ export async function chat(req: ChatRequest, cfg?: LlmConfig): Promise<ChatRespo
     return await chatWith(main, req, SHORT_WAITS);
   } catch (err) {
     if (!canFailOver(err)) throw err;
-    llmState.__pmLlmMainDownUntil = Date.now() + MAIN_REST_MS;
+    markMainDown();
     try {
       return await chatWith(backup, req);
     } catch (err2) {

@@ -2,6 +2,7 @@
 // Task lifecycle: PENDING -> RUNNING -> REVIEW -> COMPLETED, with FAILED and CANCELLED where applicable.
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { inBackground } from "@/workspace/context";
 import type { WorkflowMeta } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
 import { getLimits, getLlmConfig } from "@/lib/settings";
@@ -32,13 +33,14 @@ async function sendMessage(m: { workflowId: string; taskId?: string | null; from
 function launch(workflowId: string) {
   if (running.has(workflowId)) return;
   const controller = new AbortController();
-  const done = runWorkflow(workflowId, controller.signal)
-    .catch(async (err) => {
+  // Held in the workspace until it ends, so the request ending does not let its database close.
+  const done = inBackground(() =>
+    runWorkflow(workflowId, controller.signal).catch(async (err) => {
       await failWorkflow(workflowId, describeError(err));
-    })
-    .finally(() => {
-      running.delete(workflowId);
-    });
+    }),
+  ).finally(() => {
+    running.delete(workflowId);
+  });
   running.set(workflowId, { controller, done });
 }
 

@@ -1,6 +1,7 @@
 // Canva's official REST API: sign-in with OAuth and PKCE, import a file as a design, export it again.
 // Docs: https://www.canva.dev/docs/apps/rest-apis. None of these calls is listed as needing a paid Canva plan.
 import { createHash, randomBytes } from "node:crypto";
+import { safeEqual } from "@/lib/crypto";
 import { getSecret, getSetting, saveSecret, setSetting } from "@/lib/settings";
 import { currentWorkspace, runInWorkspace, type Workspace } from "@/workspace/context";
 
@@ -45,29 +46,35 @@ async function credentials() {
   return { clientId, basic: `Basic ${Buffer.from(`${clientId}:${secret}`).toString("base64")}` };
 }
 
-// One sign-in at a time, kept for ten minutes. The state proves that the answer belongs to a sign-in started here.
-const store = globalThis as unknown as { __pmCanvaLogin?: { state: string; verifier: string; redirect: string; back: string; until: number; workspace: Workspace } | null; __pmCanvaProblem?: string | null; __pmCanvaRefresh?: Promise<Tokens> | null };
+type Login = { state: string; verifier: string; redirect: string; back: string; until: number; workspace: Workspace };
+// One sign-in at a time per workspace, kept for ten minutes. The state proves that the answer belongs to a sign-in
+// started here, and names the workspace it returns to. Problems and token refreshes are per workspace too.
+const store = globalThis as unknown as { __pmCanvaLogins?: Map<string, Login>; __pmCanvaProblems?: Map<string, string>; __pmCanvaRefreshes?: Map<string, Promise<Tokens>> };
+const logins = (store.__pmCanvaLogins ??= new Map());
+const problems = (store.__pmCanvaProblems ??= new Map());
+const refreshes = (store.__pmCanvaRefreshes ??= new Map());
 
-/** Why the last sign-in did not work, for the Settings page. */
-export const loginProblem = () => store.__pmCanvaProblem ?? null;
+/** Why this workspace's last sign-in did not work, for the Settings page. */
+export const loginProblem = () => problems.get(currentWorkspace().id) ?? null;
 
 /** "back" is the address the owner came from, where they are logged in. */
 export async function startLogin(redirect: string, back: string) {
   const { clientId } = await credentials();
   const verifier = randomBytes(64).toString("base64url");
   const state = randomBytes(32).toString("base64url");
-  store.__pmCanvaProblem = null;
-  store.__pmCanvaLogin = { state, verifier, redirect, back, until: Date.now() + 10 * 60000, workspace: currentWorkspace() };
+  const workspace = currentWorkspace();
+  problems.delete(workspace.id);
+  logins.set(workspace.id, { state, verifier, redirect, back, until: Date.now() + 10 * 60000, workspace });
   const url = new URL(authorizeUrl());
   url.search = new URLSearchParams({ code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "s256", scope: CANVA_SCOPES.join(" "), response_type: "code", client_id: clientId, state, redirect_uri: redirect }).toString();
   return url.toString();
 }
 
 export async function finishLogin(state: string, code: string | null): Promise<{ ok: boolean; back: string; workspace?: Workspace }> {
-  const login = store.__pmCanvaLogin;
   // A wrong state changes nothing, so a stranger cannot disturb a sign-in that is under way.
-  if (!login || !state || login.state !== state) return { ok: false, back: "" };
-  store.__pmCanvaLogin = null;
+  const login = state ? [...logins.values()].find((l) => safeEqual(l.state, state)) : undefined;
+  if (!login) return { ok: false, back: "" };
+  logins.delete(login.workspace.id);
   try {
     if (login.until < Date.now()) throw new CanvaError("The Canva sign-in took too long. Try again.");
     if (!code) throw new CanvaError("You did not allow the connection in Canva.");
@@ -75,7 +82,7 @@ export async function finishLogin(state: string, code: string | null): Promise<{
     await runInWorkspace(login.workspace, () => connect(login, code));
     return { ok: true, back: login.back, workspace: login.workspace };
   } catch (err) {
-    store.__pmCanvaProblem = err instanceof CanvaError ? err.message : "The Canva sign-in could not be finished.";
+    problems.set(login.workspace.id, err instanceof CanvaError ? err.message : "The Canva sign-in could not be finished.");
     return { ok: false, back: login.back };
   }
 }
@@ -109,23 +116,30 @@ async function accessToken(stale?: string): Promise<string> {
   if (!saved) throw new CanvaError(RECONNECT, "reconnect");
   const tokens = JSON.parse(saved) as Tokens;
   if (tokens.access !== stale && tokens.expiresAt > Date.now() + 60000) return tokens.access;
-  // Canva takes a refresh token only once, so two requests must share one refresh.
-  store.__pmCanvaRefresh ??= (async () => {
-    try {
-      // Read again: another request may have renewed it in the meantime.
-      const latest = JSON.parse((await getSecret("canva.tokens")) ?? saved) as Tokens;
-      if (latest.refresh !== tokens.refresh) return latest;
-      const next = await askToken({ grant_type: "refresh_token", refresh_token: tokens.refresh });
-      await saveSecret("canva.tokens", JSON.stringify(next));
-      return next;
-    } catch (err) {
-      if (err instanceof CanvaError && err.message === RECONNECT) await forget();
-      throw err;
-    } finally {
-      store.__pmCanvaRefresh = null;
-    }
-  })();
-  return (await store.__pmCanvaRefresh).access;
+  // Canva takes a refresh token only once, so two requests of a workspace must share one refresh.
+  const ws = currentWorkspace().id;
+  let refresh = refreshes.get(ws);
+  if (!refresh) {
+    let mine: Promise<Tokens> | undefined = undefined;
+    mine = (async () => {
+      try {
+        // Read again: another request may have renewed it in the meantime.
+        const latest = JSON.parse((await getSecret("canva.tokens")) ?? saved) as Tokens;
+        if (latest.refresh !== tokens.refresh) return latest;
+        const next = await askToken({ grant_type: "refresh_token", refresh_token: tokens.refresh });
+        await saveSecret("canva.tokens", JSON.stringify(next));
+        return next;
+      } catch (err) {
+        if (err instanceof CanvaError && err.message === RECONNECT) await forget();
+        throw err;
+      } finally {
+        if (refreshes.get(ws) === mine) refreshes.delete(ws);
+      }
+    })();
+    refresh = mine;
+    refreshes.set(ws, mine);
+  }
+  return (await refresh).access;
 }
 
 async function call<T>(path: string, init: { method?: string; headers?: Record<string, string>; body?: BodyInit } = {}, stale?: string): Promise<T> {

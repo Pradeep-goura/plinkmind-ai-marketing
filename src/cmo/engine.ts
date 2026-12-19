@@ -3,6 +3,7 @@
 // The scheduler calls tick() every half minute; each call does at most one step per mission.
 import { and, asc, eq, inArray, isNotNull, lte } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { currentWorkspace, inBackground } from "@/workspace/context";
 import sharp from "sharp";
 import type { CmoLogEntry, CmoPlan, CreativeSource } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
@@ -789,7 +790,12 @@ async function step(missionId: string, now: Date): Promise<boolean> {
  * Keeps a goal moving from planning to the last finished video, without waiting for the scheduler between steps.
  * It stops by itself when the goal needs the owner, is published on a schedule, or waits for a busy provider.
  */
-export async function drive(missionId: string) {
+export function drive(missionId: string): Promise<void> {
+  // Callers start it without waiting, so it holds its workspace until it ends and the database stays open.
+  return inBackground(() => driveNow(missionId));
+}
+
+async function driveNow(missionId: string) {
   const db = await getDb();
   for (let i = 0; i < 200; i++) {
     const [m] = await db.select({ status: schema.cmoMissions.status }).from(schema.cmoMissions).where(eq(schema.cmoMissions.id, missionId));
@@ -798,18 +804,20 @@ export async function drive(missionId: string) {
   }
 }
 
-let ticking = false;
+/** Workspaces whose tick is running now. */
+const ticking = new Set<string>();
 
-/** Runs one step for every active mission. Called by the scheduler; overlapping calls are skipped. */
+/** Runs one step for every active mission of this workspace. Called by the scheduler; overlapping calls are skipped. */
 export async function tick(now = new Date()) {
-  if (ticking) return;
-  ticking = true;
+  const ws = currentWorkspace().id;
+  if (ticking.has(ws)) return;
+  ticking.add(ws);
   try {
     const db = await getDb();
     const missions = await db.select({ id: schema.cmoMissions.id }).from(schema.cmoMissions).where(inArray(schema.cmoMissions.status, ACTIVE)).orderBy(asc(schema.cmoMissions.createdAt));
     for (const m of missions) await stepMission(m.id, now);
   } finally {
-    ticking = false;
+    ticking.delete(ws);
   }
 }
 

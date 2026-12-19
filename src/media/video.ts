@@ -12,7 +12,7 @@ import type { BrandLook } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
 import { brandLook } from "@/ads/brand";
 import { getSetting } from "@/lib/settings";
-import { currentWorkspace } from "@/workspace/context";
+import { currentWorkspace, inBackground } from "@/workspace/context";
 import { getStorage } from "@/lib/storage";
 import { createFileResource } from "@/services/resources";
 import { captionStrip, captionStripHeight, type Caption } from "./captions";
@@ -244,7 +244,7 @@ export async function startRender(projectId: string) {
   activeRenders.add(projectId);
   const db = await getDb();
   await db.update(schema.videoProjects).set({ status: "rendering", error: null, updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
-  const job = (async () => {
+  const job = async () => {
     const [project] = await db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId));
     if (!project?.plan) throw new Error("This project has no storyboard yet.");
     const look = videoBrand(project.plan);
@@ -279,14 +279,15 @@ export async function startRender(projectId: string) {
     await db.update(schema.cmoPosts).set({ resourceId: resource.id }).where(and(eq(schema.cmoPosts.videoProjectId, projectId), ne(schema.cmoPosts.status, "published")));
     await db.update(schema.ads).set({ resourceId: resource.id, updatedAt: new Date() }).where(eq(schema.ads.videoProjectId, projectId));
     await logActivity({ action: "Video rendered", detail: `${project.title}, ${(data.length / 1048576).toFixed(1)} MB`, actor: "video" });
-  })();
-  const finished = job
-    .catch(async (err) => {
+  };
+  // Held in the workspace until it ends, so the request ending does not let its database close.
+  const finished = inBackground(() =>
+    job().catch(async (err) => {
       const message = err instanceof Error ? err.message.slice(-400) : "The render failed.";
       await db.update(schema.videoProjects).set({ status: "failed", error: message, updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
       await logActivity({ level: "error", action: "Video render failed", detail: message, actor: "video" });
-    })
-    .finally(() => activeRenders.delete(projectId));
+    }),
+  ).finally(() => activeRenders.delete(projectId));
   renders.set(projectId, finished);
 }
 

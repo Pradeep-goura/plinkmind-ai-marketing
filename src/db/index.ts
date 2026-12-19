@@ -18,9 +18,11 @@ type Opened = { db: Db; close: () => Promise<void> };
 type Entry = { ws: Workspace; opened: Promise<Opened>; lastUsed: number };
 
 // Kept on globalThis so a reloaded module in development reuses the open databases.
-const store = globalThis as unknown as { __pmDbs?: Map<string, Entry>; __pmDbClosing?: Map<string, Promise<void>> };
+const store = globalThis as unknown as { __pmDbs?: Map<string, Entry>; __pmDbClosing?: Map<string, Promise<void>>; __pmDbRecovered?: Set<string> };
 const entries = (store.__pmDbs ??= new Map<string, Entry>());
 const closing = (store.__pmDbClosing ??= new Map<string, Promise<void>>());
+/** Workspaces whose interrupted work was already marked since the server started. */
+const recovered = (store.__pmDbRecovered ??= new Set<string>());
 
 onWorkspaceDone((id) => {
   const entry = entries.get(id);
@@ -116,7 +118,12 @@ async function open(ws: Workspace): Promise<Opened> {
 
   try {
     await seedDatabase(opened.db, ws);
-    await recoverInterruptedWork(opened.db);
+    // Only work cut off by a server restart is marked: a database that the LRU closed and opens again had no
+    // work running (running work holds its workspace busy), so it is left alone.
+    if (!recovered.has(ws.id)) {
+      await recoverInterruptedWork(opened.db);
+      recovered.add(ws.id);
+    }
   } catch (err) {
     // The next request opens it again, which needs this one closed.
     await opened.close().catch(() => {});

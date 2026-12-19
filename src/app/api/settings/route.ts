@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { ApiError, parseBody, route } from "@/lib/api";
 import { logActivity } from "@/lib/activity";
+import { saveWhatsAppNumber } from "@/accounts/whatsapp-numbers";
 import { getAuthSecret } from "@/lib/crypto";
 import {
   DEFAULT_LIMITS,
@@ -297,6 +298,8 @@ export const PUT = route(async (req) => {
   }
   if (input.whatsapp) {
     const { token, appSecret, verifyToken, ...rest } = input.whatsapp;
+    // Incoming messages find their workspace by this number, so it is recorded (and refused if taken) first.
+    await saveWhatsAppNumber(rest.phoneNumberId);
     await setSetting("whatsapp", rest);
     if (token) await saveSecret("whatsapp.token", token);
     if (appSecret) await saveSecret("whatsapp.appSecret", appSecret);

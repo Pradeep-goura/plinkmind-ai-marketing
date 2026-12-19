@@ -126,7 +126,7 @@ describe("free pictures from AI Horde", () => {
 describe("public media links", () => {
   it("only opens with an untouched, unexpired signature", async () => {
     const t = mediaToken("00000000-0000-0000-0000-000000000001", "jpg", 1000, 0);
-    expect(readMediaToken(t, 500)).toEqual({ resourceId: "00000000-0000-0000-0000-000000000001", format: "jpg" });
+    expect(readMediaToken(t, 500)).toEqual({ resourceId: "00000000-0000-0000-0000-000000000001", format: "jpg", workspaceId: "owner" });
     expect(readMediaToken(t, 2000)).toBeNull();
     expect(readMediaToken(t.replace(/.$/, (c) => (c === "A" ? "B" : "A")), 500)).toBeNull();
     const forged = `${Buffer.from(JSON.stringify({ r: "other", f: "original", e: 9e15 })).toString("base64url")}.${t.split(".")[1]}`;
@@ -244,7 +244,7 @@ describe("the AI CMO", () => {
       // Instagram downloads the picture as a JPEG from a signed public link.
       const container = social.requests.find((r) => r.path.endsWith("/1789/media") && r.body.image_url)!;
       const token = new URL(container.body.image_url).pathname.split("/")[4];
-      expect(readMediaToken(token)).toEqual({ resourceId: posts[0].resourceId, format: "jpg" });
+      expect(readMediaToken(token)).toEqual({ resourceId: posts[0].resourceId, format: "jpg", workspaceId: "owner" });
       expect(container.body.caption).toContain("#XR");
       const reelContainer = social.requests.find((r) => r.path.endsWith("/1789/media") && r.body.media_type === "REELS")!;
       expect(reelContainer.body.video_url).toMatch(/^https:\/\/public\.test\/api\/public\/media\//);

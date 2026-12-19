@@ -4,6 +4,7 @@
 // Scenes that still have nothing keep their still picture, so a render always works.
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { inBackground } from "@/workspace/context";
 import { logActivity } from "@/lib/activity";
 import { ApiError } from "@/lib/api";
 import { firstReadyVideo, getLimits, VIDEO_PRESETS } from "@/lib/settings";
@@ -120,13 +121,14 @@ export async function makeFootage(projectId: string, opts: { maxWaitMs?: number;
 export function startFootage(projectId: string, opts: { maxWaitMs?: number } = {}) {
   const existing = running.get(projectId);
   if (existing) return existing;
-  const job = makeFootage(projectId, opts)
-    .catch(async (err) => {
+  // Held in the workspace until it ends, so the request ending does not let its database close.
+  const job = inBackground(() =>
+    makeFootage(projectId, opts).catch(async (err) => {
       const message = err instanceof Error ? err.message : "Footage could not be made.";
       await logActivity({ level: "error", action: "Footage failed", detail: message.slice(0, 300), actor: "video" });
       return { ai: [], stock: [], empty: [], notes: [message] } as FootageResult;
-    })
-    .finally(() => running.delete(projectId));
+    }),
+  ).finally(() => running.delete(projectId));
   running.set(projectId, job);
   return job;
 }

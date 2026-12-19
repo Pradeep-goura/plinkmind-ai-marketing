@@ -1,7 +1,7 @@
 // Sign-up, login and the owner's account, kept in the main database.
 // Passwords and their hashes are never logged or returned.
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt, ne, sql } from "drizzle-orm";
 import { getMainDb } from "@/db/main";
 import { adminSettings, users, workspaces, type User, type WorkspaceRow } from "@/db/main-schema";
 import { ApiError } from "@/lib/api";
@@ -260,4 +260,43 @@ async function createOwner(): Promise<void> {
     if (isUniqueViolation(err)) return;
     throw err;
   }
+}
+
+/** Background work skips workspaces nobody has used for this long. */
+const ACTIVE_DAYS = 30;
+
+/**
+ * The workspaces background work runs for: the owner's first, then every turned-on workspace used in the last
+ * 30 days, oldest first.
+ */
+export async function activeWorkspaces(): Promise<Workspace[]> {
+  const db = await getMainDb();
+  const rows = await db
+    .select({ id: workspaces.id, name: workspaces.name })
+    .from(workspaces)
+    .where(
+      and(
+        eq(workspaces.status, "active"),
+        eq(workspaces.isOwner, false),
+        gte(workspaces.lastActiveAt, new Date(Date.now() - ACTIVE_DAYS * 86400000)),
+      ),
+    )
+    .orderBy(asc(workspaces.createdAt));
+  return [OWNER, ...rows.filter((r) => isWorkspaceId(r.id)).map((r): Workspace => ({ id: r.id, owner: false, name: r.name }))];
+}
+
+/**
+ * A turned-on workspace by id, for public links and webhooks that name one. The owner's workspace is always found,
+ * even before its account exists.
+ */
+export async function workspaceById(id: string): Promise<Workspace | null> {
+  if (id === OWNER.id) return OWNER;
+  if (!isWorkspaceId(id)) return null;
+  const db = await getMainDb();
+  const [row] = await db
+    .select({ name: workspaces.name, isOwner: workspaces.isOwner })
+    .from(workspaces)
+    .where(and(eq(workspaces.id, id), eq(workspaces.status, "active")));
+  if (!row || row.isOwner) return null;
+  return { id, owner: false, name: row.name };
 }

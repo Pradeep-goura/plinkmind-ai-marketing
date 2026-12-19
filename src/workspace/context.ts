@@ -59,6 +59,21 @@ export async function runInWorkspace<T>(ws: Workspace, fn: () => Promise<T>): Pr
   }
 }
 
+/**
+ * Starts work that outlives the request: it runs in the current workspace and keeps that workspace busy until it
+ * ends, so its database is never closed under it. Work started with plain `void fn()` keeps the workspace but not
+ * the busy count, so every background job goes through here.
+ */
+export function inBackground<T>(fn: () => Promise<T>): Promise<T> {
+  let ws: Workspace;
+  try {
+    ws = currentWorkspace();
+  } catch (err) {
+    return Promise.reject(err);
+  }
+  return runInWorkspace(ws, fn);
+}
+
 /** The workspace this code runs in, or null outside one. No fallback. */
 export function tryCurrentWorkspace(): Workspace | null {
   return als.getStore() ?? null;
