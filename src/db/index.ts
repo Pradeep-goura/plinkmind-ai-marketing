@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm";
 import type { PgliteDatabase } from "drizzle-orm/pglite";
 import { currentWorkspace, isWorkspaceId, onWorkspaceDone, workspaceBusyCount, workspaceDir, type Workspace } from "@/workspace/context";
 import { lockDatabase } from "./lock";
+import { closeMainDb } from "./main";
 import * as schema from "./schema";
 import { seedDatabase, recoverInterruptedWork } from "./seed";
 
@@ -193,10 +194,11 @@ export async function closeWorkspaceDb(id: string) {
   else await closing.get(id);
 }
 
-/** Closes every open database. */
+/** Closes every open database, the main database included. */
 export async function closeDb() {
   await Promise.all([...entries].map(([id, entry]) => closeEntry(id, entry)));
   await Promise.all([...closing.values()]);
+  await closeMainDb();
 }
 
 /** Runs a raw SQL statement and returns rows on both database drivers. */
