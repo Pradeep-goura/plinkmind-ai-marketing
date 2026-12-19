@@ -134,11 +134,14 @@ Storage layout:
   (`ws_<id>`), each with a small connection pool that is closed when idle. Files stay on the server disk under
   `data/workspaces/<id>/files`.
 
-Hosting: **Oracle Cloud Always Free** Ampere A1 server (ARM, up to 4 cores and 24 GB, persistent disk, never sleeps),
-already prepared in the README, `docker-compose.yml`, `Caddyfile` and `scripts/oracle-retry.mjs`. It runs the app,
-Postgres, ffmpeg and the scheduler together, with free HTTPS from Caddy. Free platform hosts (Render, Vercel,
-Koyeb) were ruled out: they sleep when idle or have no lasting disk, which stops the scheduler and loses files.
-`docker-compose.yml` gains a Postgres service; `.env` gets `DATABASE_URL`.
+Hosting (checked 2026-12-19, corrected): Oracle's Always Free ARM allowance was halved on 2026-06-15 to **2 OCPUs
+and 12 GB**, and free servers can only be created in the home region. The owner's home region is Hyderabad
+(`ap-hyderabad-1`, one availability domain), where `scripts/oracle-retry.mjs` has hit "Out of host capacity" for weeks.
+So the app must not depend on Oracle: it ships as Docker Compose (app + Postgres) that runs on any Linux server or PC.
+Free platform hosts were ruled out (Render and Railway sleep and lose files; Render's free Postgres expires after
+30 days; Koyeb and Northflank need a card and give too little memory for ffmpeg). The final host is chosen with the
+owner in Task 8 of the plan, from: their own PC with a free tunnel, Oracle if capacity appears (retry at 1 OCPU / 6 GB,
+then resize), or a small paid server.
 
 ## Left to the builder
 - Exact table columns, the LRU size, and the order of the work, in the plan.

@@ -6,7 +6,7 @@
 
 **Architecture:** A small main database (users, workspaces, WhatsApp numbers, admin settings) plus one database per workspace holding today's tables unchanged. Every request and every background job runs inside an `AsyncLocalStorage` workspace context; `getDb()`, settings, secrets, files and env fallbacks read the workspace from it. The `route()` wrapper in `src/lib/api.ts` is the single place requests enter a workspace.
 
-**Tech Stack:** Next.js 16, Drizzle, PGlite (local) / Postgres (hosted, one database per workspace), zod 4, vitest, Playwright, Docker Compose on Oracle Cloud Always Free.
+**Tech Stack:** Next.js 16, Drizzle, PGlite (local) / Postgres (hosted, one database per workspace), zod 4, vitest, Playwright, Docker Compose (app + Postgres) on any Linux server or PC; the host is chosen with the owner in Task 8.
 
 **Spec:** `docs/superpowers/specs/2026-12-19-multi-user-design.md`
 
@@ -121,13 +121,14 @@
 - [ ] **Step 1: Failing tests**: `only the admin can open the admin API` (403 for others); `opening sign-up lets new users in`; `a reset password logs the user out everywhere`; `the owner's workspace cannot be disabled`.
 - [ ] **Step 2–5:** run → FAIL, implement, run → PASS, commit "Admin page for sign-up and workspaces".
 
-### Task 8: Free hosting on Oracle with Postgres
+### Task 8: Docker Compose with Postgres, host chosen with the owner
 
 **Files:**
-- Modify: `docker-compose.yml` (add `postgres:17-alpine` service with a named volume, healthcheck, app `depends_on`), `.env.example` (`DATABASE_URL=postgres://plinkmind:…@postgres:5432/plinkmind`, `ADMIN_EMAIL`, `MAX_OPEN_WORKSPACES`), `README.md` (Deploying: Oracle Always Free steps, sign-up and admin, backups of the Postgres volume and `data/`), `scripts/backup.sh` (dump `main` and every `ws_*` database)
+- Modify: `docker-compose.yml` (add `postgres:17-alpine` service with a named volume, healthcheck, app `depends_on`), `.env.example` (`DATABASE_URL=postgres://plinkmind:…@postgres:5432/plinkmind`, `ADMIN_EMAIL`, `MAX_OPEN_WORKSPACES`), `README.md` (Deploying: any Linux server or PC with Docker; Oracle notes corrected to 2 OCPU / 12 GB and the Hyderabad capacity problem; sign-up and admin; backups of the Postgres volume and `data/`), `scripts/backup.sh` (dump `main` and every `ws_*` database)
 - Test: `tests/workspace-db.test.ts` gains `names a workspace database safely` (`ws_` + 32 hex characters, rejects anything else)
 
-- [ ] **Step 1–4:** failing test, implement, run all tests plus `docker compose config` (valid), commit "Host on Oracle Always Free with Postgres per workspace".
+- [ ] **Step 0:** ask the owner which host to use (own PC with a free tunnel, Oracle if capacity appears, or a small paid server) and add that host's steps to the README.
+- [ ] **Step 1–4:** failing test, implement, run all tests plus `docker compose config` (valid), commit "Docker Compose with Postgres per workspace".
 
 ### Task 9: Whole-branch check
 
