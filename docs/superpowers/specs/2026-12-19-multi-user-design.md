@@ -1,6 +1,6 @@
 # Multi-user Plinkmind AI Marketing — design
 
-Date: 2026-12-19. Status: draft, waiting for the owner's approval.
+Date: 2026-12-19. Status: approved by the owner on 2026-12-19.
 
 ## Intent and why
 
@@ -109,6 +109,36 @@ Picked: approach 2, the builder's call, because it gives the strongest isolation
 ### Scheduler and resources
 - The scheduler keeps a list of workspaces with due work (in the main database) and ticks only those.
 - At most N workspace databases are open at once (setting, default 8); the least recently used is closed.
+
+## Databases and hosting (owner: "use databases according to the job, host on a free option")
+
+The owner shared a chart that matches each job to a database (transactions → Postgres, flexible data → MongoDB,
+speed → Redis, heavy writes → Cassandra, search → Elasticsearch, relationships → Neo4j). The builder's call,
+for this app's real jobs:
+
+| Job in this app | Store | Why |
+|---|---|---|
+| Accounts, sessions, workspaces, every post/ad/mission (transactions, relationships) | **Postgres** | Already used everywhere; foreign keys cover the relationships |
+| Flexible data (brand scans, research, plans, metrics) | **Postgres JSONB** | Already 40 JSON columns; no second database to keep in step |
+| Library search | **Postgres full-text search** | Already built on a GIN index (`resources_fts_idx`) |
+| Speed (sessions, rate limits, caches, job queue) | in-process now, **Redis later** | One app server today; add Redis (free, on the same server) when there is more than one app instance |
+| Heavy writes, graph queries | not needed | Tens to hundreds of workspaces write little; nothing needs graph traversal |
+
+MongoDB, Cassandra, Elasticsearch and Neo4j are left out on purpose: on a free server each one costs RAM, its own
+backups and another way to fail, without doing a job Postgres does not already do here.
+
+Storage layout:
+- Local development: PGlite as today. The main database at `data/main/pg`; each workspace at `data/workspaces/<id>/pg`;
+  workspace #1 points at the existing `data/pg`.
+- Hosted: one Postgres server (in Docker on the same machine) with a `main` database and one database per workspace
+  (`ws_<id>`), each with a small connection pool that is closed when idle. Files stay on the server disk under
+  `data/workspaces/<id>/files`.
+
+Hosting: **Oracle Cloud Always Free** Ampere A1 server (ARM, up to 4 cores and 24 GB, persistent disk, never sleeps),
+already prepared in the README, `docker-compose.yml`, `Caddyfile` and `scripts/oracle-retry.mjs`. It runs the app,
+Postgres, ffmpeg and the scheduler together, with free HTTPS from Caddy. Free platform hosts (Render, Vercel,
+Koyeb) were ruled out: they sleep when idle or have no lasting disk, which stops the scheduler and loses files.
+`docker-compose.yml` gains a Postgres service; `.env` gets `DATABASE_URL`.
 
 ## Left to the builder
 - Exact table columns, the LRU size, and the order of the work, in the plan.
