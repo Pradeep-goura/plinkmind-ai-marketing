@@ -5,11 +5,33 @@ services:
     build: .
     restart: unless-stopped
     env_file: .env
+    environment:
+      # One Postgres server holds the owner's database, `main` and one `ws_<id>` database per workspace.
+      DATABASE_URL: postgres://plinkmind:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the .env file}@postgres:5432/plinkmind
     volumes:
       - app-data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
     # Not published to the internet. Only Caddy can reach it, so login limits see real visitor addresses.
     expose:
       - "3000"
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    # The app creates a database per workspace, so this role is the server's superuser (it is not published).
+    environment:
+      POSTGRES_USER: plinkmind
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the .env file}
+      POSTGRES_DB: plinkmind
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U plinkmind -d plinkmind"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
   caddy:
     image: caddy:2
@@ -28,7 +50,9 @@ services:
       - app
 
 volumes:
-  # The database and uploaded files. Back this up.
+  # Every database (owner, main, one per workspace). Back this up with scripts/backup.sh.
+  pg-data:
+  # Uploaded and generated files. Back this up too.
   app-data:
   caddy-data:
   caddy-config:

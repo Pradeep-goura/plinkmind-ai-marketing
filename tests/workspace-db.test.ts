@@ -1,6 +1,6 @@
 // Each workspace has its own database, chosen from the workspace the code runs in.
 import { randomUUID } from "node:crypto";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeDb, getDb, openWorkspaceIds, workspaceDbName } from "@/db";
@@ -113,5 +113,26 @@ describe("one database per workspace", () => {
     await runInWorkspace(ws(), () => getSetting("x", 0));
     expect(openWorkspaceIds()).toContain(OWNER.id);
     expect(await runInWorkspace(OWNER, () => getSetting("ownerKey", ""))).toBe("kept");
+  });
+});
+
+describe("deployment files", () => {
+  it("names a workspace database safely", () => {
+    expect(workspaceDbName(randomUUID())).toMatch(/^ws_[0-9a-f]{32}$/);
+    for (const bad of ["", "ws_abc", "owner", "main", "0f8fad5b-d9cb-469f-a165-70867728950e; drop", "../x"]) {
+      expect(() => workspaceDbName(bad)).toThrow();
+    }
+  });
+
+  it("lists in .env.example the server settings the code reads, and compose provides the database", () => {
+    const example = readFileSync(path.join(process.cwd(), ".env.example"), "utf8");
+    for (const key of ["ADMIN_EMAIL", "ADMIN_PASSWORD", "AUTH_SECRET", "DATABASE_URL", "MAX_OPEN_WORKSPACES", "POSTGRES_PASSWORD"]) {
+      expect(example).toMatch(new RegExp(`^${key}=`, "m"));
+    }
+    expect(example).not.toMatch(/postgres:\/\/[^:\s]+:[^@\s]+@/);
+    const compose = readFileSync(path.join(process.cwd(), "docker-compose.yml"), "utf8");
+    expect(compose).toContain("postgres:17-alpine");
+    expect(compose).toContain("service_healthy");
+    expect(compose).toMatch(/@postgres:5432\/plinkmind/);
   });
 });

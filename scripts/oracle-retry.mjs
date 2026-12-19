@@ -3,6 +3,9 @@
 // It runs "Apply" on your Resource Manager stack, waits for the result, and tries again a few minutes later
 // whenever Oracle answers "Out of host capacity". Any other error stops it, so it never loops on a real problem.
 //
+// The stack's server must ask for no more than 2 OCPUs and 12 GB (the whole Always Free ARM allowance since 2026-06-15);
+// try 1 OCPU / 6 GB first if capacity is short, then resize. This script does not change the size itself.
+//
 // Needs an API key in ~/.oci/config (Oracle console: your profile, API keys, Add API key).
 // Usage: node scripts/oracle-retry.mjs [stack name] [minutes between tries]
 //        node scripts/oracle-retry.mjs plinkmind-stack 3

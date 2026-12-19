@@ -44,9 +44,10 @@ Free AI providers are often busy. In Settings, AI provider, add a **backup** fro
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `ADMIN_PASSWORD` | Yes | Login password |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Yes | The owner's login. `npm run setup` adds both |
 | `AUTH_SECRET` | Yes | Signs logins and encrypts saved keys. If it changes, saved keys must be entered again |
-| `DATABASE_URL` | No | Empty uses the built-in database in `./data/pg`. Set `postgres://...` for Supabase or another server |
+| `DATABASE_URL` | No | Empty uses the built-in database in `./data/pg`. Set `postgres://...` for a Postgres server whose role may create databases (each workspace gets its own `ws_<id>` database, and sign-up data goes in one called `main`) |
+| `MAX_OPEN_WORKSPACES` | No | How many workspace databases stay open at once (default 8). Idle ones close and reopen when needed |
 | `STORAGE_DIR`, `MAX_UPLOAD_MB` | No | Where files go, and the upload limit |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | No | Override the AI provider set on the Settings page |
 | `IMAGE_PROVIDER`, `IMAGE_API_KEY`, `IMAGE_MODEL`, `IMAGE_BASE_URL` | No | AI images |
@@ -247,17 +248,29 @@ Everything above works in PowerShell. Docker is optional and only needed for the
 
 This app needs a **long-running Node server**, because workflows, rendering and ad jobs run in the background. Serverless hosting is not suitable as it stands. Run one instance only.
 
-The simplest setup is a VPS with Docker. `docker-compose.yml` runs the app behind Caddy, which gets and renews the HTTPS certificate by itself.
+`docker-compose.yml` runs three containers: the app, Postgres 17 and Caddy (which gets and renews the HTTPS certificate by itself). Postgres holds one database for the owner, one called `main` (accounts, workspaces, sign-up settings) and one `ws_<id>` per workspace. Uploads live in the `app-data` volume and databases in `pg-data`.
 
-1. Get a VPS with Ubuntu and at least 2 GB of memory. Point your domain's A record to its IP address.
-2. Copy the project to the server, then in the project folder create `.env` with `DOMAIN`, `ADMIN_PASSWORD` and `AUTH_SECRET` (for example from `openssl rand -hex 32`), and run `chmod 600 .env`.
-3. Run `docker compose up -d --build`, then open `https://` and your domain.
+**Set up (any host)**
 
-**Free server with a Wix domain.** An Oracle Cloud "Always Free" Ampere A1 server (2 cores, 12 GB since June 2026, ARM) runs this fine. To use a subdomain such as `agent.plinkmind.tech` while the main site stays on Wix: in Wix, open Domains, then Domain Actions, then Manage DNS Records, and add an A record with host name `agent` and the server's public IP. Put `DOMAIN=agent.plinkmind.tech` and `PUBLIC_BASE_URL=https://agent.plinkmind.tech` in `.env`. Open ports 80 and 443 in the Oracle security list and in the server firewall.
+1. Get a machine with Docker and at least 2 GB of memory (see Sizing). Point your domain's A record at its public address.
+2. Copy the project there. In the project folder create `.env` from `.env.example` and fill in `DOMAIN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `AUTH_SECRET` and `POSTGRES_PASSWORD` (make the secrets with `openssl rand -hex 32`; use only letters and digits in `POSTGRES_PASSWORD`). Set `PUBLIC_BASE_URL=https://` plus your domain. Run `chmod 600 .env`. Leave `DATABASE_URL` empty, because compose sets it.
+3. Run `docker compose up -d --build`, then open `https://` and your domain. Log in with `ADMIN_EMAIL` and `ADMIN_PASSWORD` to reach the owner workspace.
 
-The database and uploads live in the `app-data` volume. Run `scripts/backup.sh` to save a copy to `backups/`. To update, replace the project files (keep `.env`) and run `docker compose up -d --build` again. The app port is not published, so only Caddy can reach it; keep it that way, because the login limit trusts the visitor address Caddy passes on.
+Anyone can then sign up and gets a private workspace with its own database, keys and files. As owner you can turn sign-up on or off and manage workspaces in Admin.
 
-For a quick free test from your own computer, run the app and then `cloudflared tunnel --url http://localhost:3000`. The link changes every time and stops when your computer does.
+**Sizing.** The scheduler visits every active workspace every 30 seconds and opens its database. Each open workspace holds up to 2 connections, and at most `MAX_OPEN_WORKSPACES` (default 8) stay open; beyond that the least recently used one closes and reopens on its next visit. For more than a handful of active workspaces, raise `MAX_OPEN_WORKSPACES` and give Postgres more memory (and `max_connections` above 2 x that number plus a margin).
+
+**Where to run it.** None of these is guaranteed free or available; check each provider's current terms yourself.
+
+- **Your own Windows PC.** Install Docker Desktop, run the steps above with `DOMAIN=localhost`, and expose it with a free Cloudflare Tunnel: `cloudflared tunnel --url http://localhost:80` gives a temporary public address (set `PUBLIC_BASE_URL` to it). A named tunnel on your own domain keeps the address fixed. The PC must stay on, awake and online, or the site and all background jobs stop.
+- **Any Linux server (VPS) with Docker.** Follow the steps above as they are. Open ports 80 and 443 in the provider's firewall and on the server.
+- **Oracle Cloud Always Free.** As checked on 2026-12-19: since 2026-06-15 the free Ampere A1 (ARM) allowance is 2 OCPUs and 12 GB of memory in total, and free instances can only be created in your home region. "Out of host capacity" errors are common, and Hyderabad has a single availability domain, so there is nowhere else to try in that region. Ask for 1 OCPU / 6 GB first, then resize up to 2 OCPUs / 12 GB once it exists. `node scripts/oracle-retry.mjs` keeps retrying your Resource Manager stack until Oracle has room; make sure the stack's shape asks for no more than 2 OCPUs and 12 GB. Terms can change, so confirm them in Oracle's console. To use a subdomain such as `agent.plinkmind.tech` while the main site stays on Wix, add an A record with host name `agent` and the server's public IP in Wix (Domains, Manage DNS Records), and open ports 80 and 443 in the Oracle security list and the server firewall.
+
+The app port and Postgres are not published, so only Caddy can reach the app; keep it that way, because the login limit trusts the visitor address Caddy passes on.
+
+**Backups.** Run `scripts/backup.sh` from the project folder. It writes `backups/<date>/` with a dump of the owner database, `main` and every `ws_*` database, plus `files.tar.gz` of uploads (the `app-data` volume, or `data/` without Docker). It prints no passwords. Copy the folder off the machine. Restore one database with `pg_restore -d <name> --clean <file>.dump`. Without Docker and without `DATABASE_URL`, everything is under `data/` (`data/pg`, `data/main`, `data/workspaces`, `data/files`): stop the app and copy the folder.
+
+**Updating.** Replace the project files (keep `.env`) and run `docker compose up -d --build`.
 
 ## Project layout
 
