@@ -1,12 +1,22 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { formatDate, useApi } from "@/lib/client";
+import { shouldOpenSetup, type SetupData } from "@/lib/setup-client";
 import { Button, Empty, ErrorBanner, Loading, Notice, PageHeader, Panel, RelayTrack, StatusBadge } from "@/components/ui";
 
 export default function DashboardPage() {
   const { data, error, loading, reload } = useApi<any>("/api/dashboard", { poll: 4000 });
-  if (loading && !data) return <Loading />;
+  const setup = useApi<SetupData>("/api/setup");
+  const router = useRouter();
+  const openSetup = shouldOpenSetup(setup.data);
+  // A new workspace starts on the setup checklist until its company and AI provider are added. The owner never does.
+  useEffect(() => {
+    if (openSetup) router.replace("/setup");
+  }, [openSetup, router]);
+  if (openSetup || (loading && !data)) return <Loading />;
   if (error && !data) return <ErrorBanner error={error} onRetry={reload} />;
   const running = (data.tasks.RUNNING ?? 0) + (data.tasks.REVIEW ?? 0);
   const usagePct = Math.min(100, (data.tokensToday / data.dailyTokenLimit) * 100);

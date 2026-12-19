@@ -393,3 +393,32 @@ test("the Plinkmind logo appears on login, in the menu and in the library", asyn
   await page.goto("/images");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/images2.png` });
 });
+
+test("a new user signs up and sees the setup checklist", async ({ page }) => {
+  // Sign-up is opened in the main database before the server starts (scripts/e2e-server.mjs).
+  await page.goto("/signup");
+  await page.getByLabel("Your name", { exact: true }).fill("Gia");
+  await page.getByLabel("Email", { exact: true }).fill(`gia-${Date.now()}@e2e.test`);
+  await page.getByRole("textbox", { name: /^Password/ }).fill("a long password");
+  await page.getByRole("textbox", { name: /^Company \(optional\)/ }).fill("Gia Bakes");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page).toHaveURL(/\/setup$/);
+  await expect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible({ timeout: 30000 });
+  for (const id of ["company", "ai"]) {
+    await expect(page.getByTestId(`setup-${id}`)).toHaveAttribute("data-done", "false");
+    await expect(page.getByTestId(`setup-${id}`)).toContainText("Needed to start");
+  }
+  await expect(page.getByTestId("setup-count").first()).toHaveText("0/8");
+  // The new workspace has its own name in the menu, and no Plinkmind logo.
+  await expect(page.locator("aside")).toContainText("Gia Bakes");
+  await expect(page.locator('aside img[src="/brand/logo-white.svg"]')).toHaveCount(0);
+  // Until the company and AI provider are added, the dashboard sends a new workspace here, unless skipped.
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/setup$/);
+  await page.getByRole("button", { name: "Skip for now and open the dashboard" }).click();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  // A checklist link opens the right Settings tab.
+  await page.goto("/setup");
+  await page.getByTestId("setup-ai").getByRole("link", { name: "Set up" }).click();
+  await expect(page.getByRole("heading", { name: "AI text provider" })).toBeVisible();
+});

@@ -57,12 +57,13 @@ export default function SettingsPage() {
   const [saveError, setSaveError] = useState<unknown>(null);
   const { toast, toastNode } = useToast();
 
-  // Canva sends the owner back with ?tab=cmo&canva=connected.
+  // Links open a tab with ?tab=, such as the setup checklist. Canva sends the owner back with ?tab=cmo&canva=connected.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    if (q.get("tab") !== "cmo") return;
-    setTab("cmo");
-    if (q.get("canva") === "connected") toast("Canva connected");
+    const wanted = q.get("tab") ?? "";
+    if (!["ai", "cmo", "media", "limits", "brand", "audit"].includes(wanted)) return;
+    setTab(wanted);
+    if (wanted === "cmo" && q.get("canva") === "connected") toast("Canva connected");
     window.history.replaceState(null, "", "/settings");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

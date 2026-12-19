@@ -20,7 +20,7 @@ export default function SignupPage() {
     setError(null);
     try {
       await api("/api/auth/signup", { method: "POST", body: { ...form, company: form.company.trim() || null } });
-      window.location.href = "/";
+      window.location.href = "/setup";
     } catch (err) {
       setError(err);
       setBusy(false);
