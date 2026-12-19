@@ -24,7 +24,7 @@ export default defineConfig({
       url: "http://127.0.0.1:3100/login",
       reuseExistingServer: false,
       timeout: 60000,
-      env: { ADMIN_PASSWORD: "e2e-password", AUTH_SECRET: "e2e-secret-value-for-tests-only-123", DATABASE_URL: "", PGLITE_DIR: `${DATA}/pg`, STORAGE_DIR: `${DATA}/files`, OUTPUT_DIR: `${DATA}/output`, VOICE_DIR: process.env.E2E_VOICE_DIR || `${DATA}/voice`, BUFFER_API_KEY: "", BUFFER_API_URL: "http://127.0.0.1:4011", BUFFER_UPLOAD_URL: "http://127.0.0.1:4011", CANVA_API_URL: "http://127.0.0.1:4012", CANVA_AUTHORIZE_URL: "http://127.0.0.1:4012/authorize", LLM_PROVIDER: "", LLM_API_KEY: "", LLM_MODEL: "", LLM_BASE_URL: "", CMO_WEBSITE: "" },
+      env: { ADMIN_EMAIL: "owner@e2e.test", ADMIN_PASSWORD: "e2e-password", MAIN_PGLITE_DIR: `${DATA}/main`, WORKSPACES_DIR: `${DATA}/workspaces`, AUTH_SECRET: "e2e-secret-value-for-tests-only-123", DATABASE_URL: "", PGLITE_DIR: `${DATA}/pg`, STORAGE_DIR: `${DATA}/files`, OUTPUT_DIR: `${DATA}/output`, VOICE_DIR: process.env.E2E_VOICE_DIR || `${DATA}/voice`, BUFFER_API_KEY: "", BUFFER_API_URL: "http://127.0.0.1:4011", BUFFER_UPLOAD_URL: "http://127.0.0.1:4011", CANVA_API_URL: "http://127.0.0.1:4012", CANVA_AUTHORIZE_URL: "http://127.0.0.1:4012/authorize", LLM_PROVIDER: "", LLM_API_KEY: "", LLM_MODEL: "", LLM_BASE_URL: "", CMO_WEBSITE: "" },
     },
   ],
 });

@@ -3,7 +3,7 @@ import { requestedWaitMs } from "@/ai/llm";
 import { extractJson, parseAgentOutput, salvageOutput } from "@/ai/output";
 import { assertPublicUrl, htmlToText, isPrivateAddress } from "@/ai/tools";
 import { contentMatchesType, extractText } from "@/lib/extract";
-import { createSessionToken, decrypt, encrypt, isValidSessionToken } from "@/lib/crypto";
+import { createSessionToken, decrypt, encrypt, readSessionToken } from "@/lib/crypto";
 import { validatePlanTasks, type PlanTask } from "@/orchestrator/plan";
 import { WORKFLOW_TEMPLATES } from "@/orchestrator/templates";
 import { DEFAULT_AGENTS } from "@/ai/agent-definitions";
@@ -51,11 +51,12 @@ describe("security helpers", () => {
     expect(() => decrypt(parts.join("."))).toThrow();
   });
   it("validates session tokens", () => {
-    const token = createSessionToken();
-    expect(isValidSessionToken(token)).toBe(true);
-    expect(isValidSessionToken(token + "x")).toBe(false);
-    expect(isValidSessionToken(undefined)).toBe(false);
-    expect(isValidSessionToken(createSessionToken(0))).toBe(false);
+    const data = { userId: "6a1f6f0e-6f0a-4d38-9a39-0d9b7d0c1a11", workspaceId: "owner", tokenVersion: 0 };
+    const token = createSessionToken(data);
+    expect(readSessionToken(token)).toEqual(data);
+    expect(readSessionToken(token + "x")).toBeNull();
+    expect(readSessionToken(undefined)).toBeNull();
+    expect(readSessionToken(createSessionToken(data, 0))).toBeNull();
   });
   it("blocks private network addresses", async () => {
     for (const ip of ["127.0.0.1", "10.0.0.5", "192.168.1.1", "172.16.0.1", "169.254.169.254", "::1", "fd00::1", "::ffff:10.0.0.1"]) expect(isPrivateAddress(ip)).toBe(true);

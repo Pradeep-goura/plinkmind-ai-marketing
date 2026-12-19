@@ -1,10 +1,11 @@
 // Sign-up, login and the owner's account, kept in the main database.
 // Passwords and their hashes are never logged or returned.
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
 import { getMainDb } from "@/db/main";
 import { adminSettings, users, workspaces, type User, type WorkspaceRow } from "@/db/main-schema";
 import { ApiError } from "@/lib/api";
+import { safeEqual } from "@/lib/crypto";
 import { OWNER, isWorkspaceId, type Workspace } from "@/workspace/context";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, checkPassword, hashPassword } from "./passwords";
 
@@ -117,6 +118,79 @@ export async function logIn(email: string, password: string): Promise<{ user: Ac
   }
   const [touched] = await db.update(workspaces).set({ lastActiveAt: new Date() }).where(eq(workspaces.id, workspace.id)).returning();
   return { user: publicUser(user), workspace: touched ?? workspace };
+}
+
+/** True when these are the owner's login details from `.env.local` (ADMIN_EMAIL and ADMIN_PASSWORD). */
+function isOwnerFromEnv(email: string, password: string): boolean {
+  const ownerEmail = normalizeEmail(process.env.ADMIN_EMAIL ?? "");
+  const ownerPassword = process.env.ADMIN_PASSWORD?.trim() ?? "";
+  if (!ownerEmail || !ownerPassword || ownerPassword === "change-me") return false;
+  return normalizeEmail(email) === ownerEmail && safeEqual(password, ownerPassword);
+}
+
+/**
+ * Logs in like `logIn`, and also always lets the owner in with ADMIN_EMAIL and the current ADMIN_PASSWORD,
+ * so changing either in `.env.local` never locks the owner out. That login stores the new password's hash
+ * (and the new email) on the owner's account, so the account matches `.env.local` again.
+ */
+export async function logInAccount(email: string, password: string): Promise<{ user: AccountUser; workspace: WorkspaceRow }> {
+  try {
+    return await logIn(email, password);
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.code !== "BAD_LOGIN" || !isOwnerFromEnv(email, password)) throw err;
+  }
+  await ensureOwnerAccount();
+  const db = await getMainDb();
+  const [owner] = await db
+    .select({ userId: workspaces.ownerUserId })
+    .from(workspaces)
+    .where(eq(workspaces.id, OWNER.id));
+  if (!owner) throw new ApiError(401, "That email or password is incorrect.", "BAD_LOGIN");
+  const ownerEmail = normalizeEmail(email);
+  const [other] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(sql`lower(${users.email}) = ${ownerEmail}`, ne(users.id, owner.userId)));
+  // ADMIN_EMAIL now names somebody else's account: leave both alone.
+  if (other) throw new ApiError(401, "That email or password is incorrect.", "BAD_LOGIN");
+  await db
+    .update(users)
+    .set({ email: ownerEmail, passwordHash: await hashPassword(password.trim()) })
+    .where(eq(users.id, owner.userId));
+  return logIn(email, password.trim());
+}
+
+/** Who is logged in and where, for the menu: never the password hash. */
+export async function accountSummary(userId: string, workspaceId: string): Promise<{
+  name: string;
+  email: string;
+  isAdmin: boolean;
+  workspace: { name: string; owner: boolean };
+} | null> {
+  if (!UUID.test(userId)) return null;
+  const db = await getMainDb();
+  const [row] = await db
+    .select({ name: users.name, email: users.email, isAdmin: users.isAdmin, workspaceName: workspaces.name, isOwner: workspaces.isOwner })
+    .from(users)
+    .innerJoin(workspaces, eq(workspaces.ownerUserId, users.id))
+    .where(and(eq(users.id, userId), eq(workspaces.id, workspaceId)));
+  if (!row) return null;
+  return { name: row.name, email: row.email, isAdmin: row.isAdmin, workspace: { name: row.workspaceName, owner: row.isOwner } };
+}
+
+/** True once the owner's account exists (made from ADMIN_EMAIL and ADMIN_PASSWORD). */
+export async function ownerAccountExists(): Promise<boolean> {
+  const db = await getMainDb();
+  const [row] = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, OWNER.id));
+  return Boolean(row);
+}
+
+/** True when this user is the server's admin. */
+export async function isAdminUser(userId: string): Promise<boolean> {
+  if (!UUID.test(userId)) return false;
+  const db = await getMainDb();
+  const [row] = await db.select({ isAdmin: users.isAdmin }).from(users).where(eq(users.id, userId));
+  return row?.isAdmin === true;
 }
 
 /**

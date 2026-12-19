@@ -1,31 +1,42 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { ApiError, parseBody, route } from "@/lib/api";
+import { ensureOwnerAccount, logInAccount, ownerAccountExists } from "@/accounts/accounts";
+import { setSessionCookie } from "@/accounts/session";
+import { ApiError, parseBody, publicRoute } from "@/lib/api";
 import { logActivity } from "@/lib/activity";
-import { createSessionToken, getAuthSecret, safeEqual, SESSION_COOKIE, SESSION_MAX_AGE } from "@/lib/crypto";
+import { getAuthSecret } from "@/lib/crypto";
 import { checkLimit, countHit } from "@/lib/rate-limit";
+import { OWNER, runInWorkspace } from "@/workspace/context";
 
-export const POST = route(async (req) => {
-  const password = process.env.ADMIN_PASSWORD?.trim();
-  if (!password || password === "change-me" || !getAuthSecret()) {
+export const POST = publicRoute(async (req) => {
+  if (!getAuthSecret()) {
     throw new ApiError(503, "Login is not set up. Run npm run setup, then restart the app.", "AUTH_NOT_CONFIGURED");
   }
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   // Only wrong passwords count. Once locked out, even the right password must wait.
   checkLimit(`login:${ip}`, 8, 5 * 60 * 1000);
-  const body = await parseBody(req, z.object({ password: z.string().min(1, "Enter your password.") }));
-  if (!safeEqual(body.password, password)) {
-    countHit(`login:${ip}`);
-    throw new ApiError(401, "That password is incorrect.", "BAD_PASSWORD");
+  const body = await parseBody(
+    req,
+    z.object({ email: z.string().trim().min(1, "Enter your email."), password: z.string().min(1, "Enter your password.") }),
+  );
+  await ensureOwnerAccount();
+  let result: Awaited<ReturnType<typeof logInAccount>>;
+  try {
+    result = await logInAccount(body.email, body.password);
+  } catch (err) {
+    if (err instanceof ApiError && err.code === "BAD_LOGIN") {
+      countHit(`login:${ip}`);
+      // Before accounts, the owner logged in with a password only. Say what is missing instead of "incorrect".
+      if (!(await ownerAccountExists())) {
+        throw new ApiError(503, "Login is not set up. Add ADMIN_EMAIL to .env.local (npm run setup does it), then restart the app.", "AUTH_NOT_CONFIGURED");
+      }
+    }
+    throw err;
   }
-  await logActivity({ action: "Logged in", actor: "user" });
+  const { user, workspace } = result;
+  const ws = workspace.isOwner ? OWNER : { id: workspace.id, owner: false };
+  await runInWorkspace(ws, () => logActivity({ action: "Logged in", actor: "user" }));
   const res = NextResponse.json({ ok: true });
-  res.cookies.set(SESSION_COOKIE, createSessionToken(), {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: req.headers.get("x-forwarded-proto") === "https" || req.nextUrl.protocol === "https:",
-    path: "/",
-    maxAge: SESSION_MAX_AGE,
-  });
+  setSessionCookie(req, res, { userId: user.id, workspaceId: workspace.id, tokenVersion: user.tokenVersion });
   return res;
 });

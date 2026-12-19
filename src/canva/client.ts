@@ -2,6 +2,7 @@
 // Docs: https://www.canva.dev/docs/apps/rest-apis. None of these calls is listed as needing a paid Canva plan.
 import { createHash, randomBytes } from "node:crypto";
 import { getSecret, getSetting, saveSecret, setSetting } from "@/lib/settings";
+import { currentWorkspace, runInWorkspace, type Workspace } from "@/workspace/context";
 
 export class CanvaError extends Error {
   constructor(message: string, readonly kind: "refused" | "temporary" | "reconnect" | "gone" = "refused") {
@@ -45,7 +46,7 @@ async function credentials() {
 }
 
 // One sign-in at a time, kept for ten minutes. The state proves that the answer belongs to a sign-in started here.
-const store = globalThis as unknown as { __pmCanvaLogin?: { state: string; verifier: string; redirect: string; back: string; until: number } | null; __pmCanvaProblem?: string | null; __pmCanvaRefresh?: Promise<Tokens> | null };
+const store = globalThis as unknown as { __pmCanvaLogin?: { state: string; verifier: string; redirect: string; back: string; until: number; workspace: Workspace } | null; __pmCanvaProblem?: string | null; __pmCanvaRefresh?: Promise<Tokens> | null };
 
 /** Why the last sign-in did not work, for the Settings page. */
 export const loginProblem = () => store.__pmCanvaProblem ?? null;
@@ -56,13 +57,13 @@ export async function startLogin(redirect: string, back: string) {
   const verifier = randomBytes(64).toString("base64url");
   const state = randomBytes(32).toString("base64url");
   store.__pmCanvaProblem = null;
-  store.__pmCanvaLogin = { state, verifier, redirect, back, until: Date.now() + 10 * 60000 };
+  store.__pmCanvaLogin = { state, verifier, redirect, back, until: Date.now() + 10 * 60000, workspace: currentWorkspace() };
   const url = new URL(authorizeUrl());
   url.search = new URLSearchParams({ code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "s256", scope: CANVA_SCOPES.join(" "), response_type: "code", client_id: clientId, state, redirect_uri: redirect }).toString();
   return url.toString();
 }
 
-export async function finishLogin(state: string, code: string | null): Promise<{ ok: boolean; back: string }> {
+export async function finishLogin(state: string, code: string | null): Promise<{ ok: boolean; back: string; workspace?: Workspace }> {
   const login = store.__pmCanvaLogin;
   // A wrong state changes nothing, so a stranger cannot disturb a sign-in that is under way.
   if (!login || !state || login.state !== state) return { ok: false, back: "" };
@@ -70,8 +71,9 @@ export async function finishLogin(state: string, code: string | null): Promise<{
   try {
     if (login.until < Date.now()) throw new CanvaError("The Canva sign-in took too long. Try again.");
     if (!code) throw new CanvaError("You did not allow the connection in Canva.");
-    await connect(login, code);
-    return { ok: true, back: login.back };
+    // The callback is open without a login, so it saves the connection in the workspace that started the sign-in.
+    await runInWorkspace(login.workspace, () => connect(login, code));
+    return { ok: true, back: login.back, workspace: login.workspace };
   } catch (err) {
     store.__pmCanvaProblem = err instanceof CanvaError ? err.message : "The Canva sign-in could not be finished.";
     return { ok: false, back: login.back };

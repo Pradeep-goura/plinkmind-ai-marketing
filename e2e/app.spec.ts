@@ -2,10 +2,13 @@ import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
 const SHOTS = process.env.SHOTS_DIR;
+// The owner's login, as playwright.config.ts gives it to the server.
+const OWNER_EMAIL = "owner@e2e.test";
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
 async function login(page: Page) {
   await page.goto("/login");
+  await page.getByLabel("Email").fill(OWNER_EMAIL);
   await page.getByLabel("Password").fill("e2e-password");
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
@@ -21,6 +24,7 @@ test("private pages and APIs need a login", async ({ page, request }) => {
   await expect(page).toHaveURL(/\/login/);
   const res = await request.get("/api/resources");
   expect(res.status()).toBe(401);
+  await page.getByLabel("Email").fill(OWNER_EMAIL);
   await page.getByLabel("Password").fill("wrong");
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(alert(page)).toContainText("incorrect");
@@ -330,6 +334,7 @@ test("Buffer takes a checked key, and a channel belongs to one company", async (
 test("Canva connects from localhost and returns there, still logged in", async ({ page }) => {
   const home = "http://localhost:3100";
   await page.goto(`${home}/login`);
+  await page.getByLabel("Email").fill(OWNER_EMAIL);
   await page.getByLabel("Password").fill("e2e-password");
   await page.getByRole("button", { name: /log in/i }).click();
   await expect(page).not.toHaveURL(/login/);

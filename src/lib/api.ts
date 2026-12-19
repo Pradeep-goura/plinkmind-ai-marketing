@@ -3,6 +3,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { ZodError, type ZodType } from "zod";
 import { LlmError } from "@/ai/llm";
 import { DatabaseBusyError } from "@/db/lock";
+import { isAdminUser } from "@/accounts/accounts";
+import { currentSession, runWithSession, sessionFromRequest } from "@/accounts/session";
+import { runInWorkspace } from "@/workspace/context";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public code = "ERROR") {
@@ -14,17 +17,49 @@ export const notFound = (what = "Item") => new ApiError(404, `${what} not found.
 
 type Ctx<P> = { params: Promise<P> };
 
+/**
+ * Wraps an API route that needs a login. It checks the session against the main database and runs the
+ * handler inside the user's workspace, so the database, settings and files are that workspace's.
+ */
 export function route<P = Record<string, string>>(fn: (req: NextRequest, params: P) => Promise<unknown>) {
   return async (req: NextRequest, ctx: Ctx<P>) => {
     try {
-      const params = ctx?.params ? await ctx.params : ({} as P);
-      const result = await fn(req, params);
-      if (result instanceof Response) return result;
-      return NextResponse.json(result ?? { ok: true });
+      const session = await sessionFromRequest(req);
+      if (!session) return NextResponse.json({ error: "Log in to continue.", code: "UNAUTHORIZED" }, { status: 401 });
+      return await runInWorkspace(session.workspace, () => runWithSession(session, () => handle(fn, req, ctx)));
     } catch (err) {
       return errorResponse(err);
     }
   };
+}
+
+/**
+ * Wraps an API route that is open without a login: login, sign-up, logout and callbacks that prove
+ * themselves. It runs outside any workspace; a handler that needs one enters it with `runInWorkspace`.
+ */
+export function publicRoute<P = Record<string, string>>(fn: (req: NextRequest, params: P) => Promise<unknown>) {
+  return async (req: NextRequest, ctx: Ctx<P>) => {
+    try {
+      return await handle(fn, req, ctx);
+    } catch (err) {
+      return errorResponse(err);
+    }
+  };
+}
+
+async function handle<P>(fn: (req: NextRequest, params: P) => Promise<unknown>, req: NextRequest, ctx: Ctx<P>) {
+  const params = ctx?.params ? await ctx.params : ({} as P);
+  const result = await fn(req, params);
+  if (result instanceof Response) return result;
+  return NextResponse.json(result ?? { ok: true });
+}
+
+/** Throws 403 unless the logged-in user is the server's admin. Use inside `route()`. */
+export async function requireAdmin(): Promise<void> {
+  const session = currentSession();
+  if (!session || !(await isAdminUser(session.userId))) {
+    throw new ApiError(403, "Only the admin can do this.", "FORBIDDEN");
+  }
 }
 
 export function errorResponse(err: unknown) {

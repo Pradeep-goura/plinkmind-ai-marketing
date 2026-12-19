@@ -1,8 +1,8 @@
 // Runs before every request: nothing private is reachable without a valid login.
 import { NextResponse, type NextRequest } from "next/server";
-import { isValidSessionToken, SESSION_COOKIE } from "@/lib/crypto";
+import { readSessionToken, SESSION_COOKIE } from "@/lib/crypto";
 
-const PUBLIC_PATHS = new Set(["/login", "/api/auth/login"]);
+const PUBLIC_PATHS = new Set(["/login", "/signup", "/api/auth/login", "/api/auth/signup", "/api/auth/logout"]);
 
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -22,7 +22,9 @@ export function proxy(req: NextRequest) {
   if (pathname === "/api/canva/callback" && req.method === "GET") return NextResponse.next();
   // Signed single-file links for Instagram, and the WhatsApp webhook, which checks Meta's signature itself.
   if (pathname.startsWith("/api/public/media/") || pathname === "/api/whatsapp/webhook") return NextResponse.next();
-  if (isValidSessionToken(req.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
+  // Only the signature and expiry are checked here, without the database. route() checks that the user and
+  // workspace still allow the session, and runs the request in that workspace.
+  if (readSessionToken(req.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
 
   if (isApi) return NextResponse.json({ error: "Log in to continue.", code: "UNAUTHORIZED" }, { status: 401 });
   const url = req.nextUrl.clone();

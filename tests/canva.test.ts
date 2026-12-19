@@ -17,13 +17,19 @@ import { getStorage } from "@/lib/storage";
 import { proxy } from "@/proxy";
 import { createFileResource } from "@/services/resources";
 import { setupStub } from "./helpers/setup";
+import { ownerRequest, signInOwner } from "./helpers/session";
 import { CANVA_ID, CANVA_SECRET, startStubCanva } from "./helpers/stub-canva.mjs";
+
+// API routes need a login: these tests call them as the owner.
+beforeAll(async () => {
+  await signInOwner();
+});
 
 // These tests send more requests in a minute than one owner would.
 vi.mock("@/lib/rate-limit", () => ({ rateLimit: () => {}, checkLimit: () => {}, countHit: () => {} }));
 
 const json = async (res: Response) => ({ status: res.status, body: await res.json() });
-const call = async (body: unknown, host = "localhost:3000") => json(await settings(new NextRequest(`http://${host}/api/canva`, { method: "POST", headers: { host, "content-type": "application/json" }, body: JSON.stringify(body) }), { params: Promise.resolve({}) } as never));
+const call = async (body: unknown, host = "localhost:3000") => json(await settings(ownerRequest(`http://${host}/api/canva`, { method: "POST", headers: { host, "content-type": "application/json" }, body: JSON.stringify(body) }), { params: Promise.resolve({}) } as never));
 const back = (url: string) => callback(new NextRequest(url), { params: Promise.resolve({}) } as never);
 const picture = (width: number, height: number, background = "#22aa66") => sharp({ create: { width, height, channels: 3, background } }).png().toBuffer();
 
@@ -33,11 +39,11 @@ describe("Canva", () => {
   let missionId: string;
   const get = async (id: string) => (await (await getDb()).select().from(schema.cmoPosts).where(eq(schema.cmoPosts.id, id)))[0];
   const ctx = (postId: string) => ({ params: Promise.resolve({ postId }) }) as never;
-  const run = async (id: string, action: string) => json(await act(new NextRequest("http://localhost/x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) }), ctx(id)));
+  const run = async (id: string, action: string) => json(await act(ownerRequest("http://localhost/x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) }), ctx(id)));
   const put = async (id: string, files: [string, Buffer][]) => {
     const form = new FormData();
     for (const [name, data] of files) form.append("files", new File([new Uint8Array(data)], name));
-    return json(await upload(new NextRequest("http://localhost/x", { method: "PUT", body: form }), ctx(id)));
+    return json(await upload(ownerRequest("http://localhost/x", { method: "PUT", body: form }), ctx(id)));
   };
   const file = async (description = "Made by the AI CMO. Picture from AI Horde.", h = 1350) => (await createFileResource({ title: "Post", description, category: "campaign", trustLevel: "ai_draft", fileName: "post.png", data: await picture(1080, h), createdBy: "cmo" })).id;
   const source = (heading: string, backgroundId: string | null = null) => ({ width: 1080, height: 1350, heading, body: "Small steps win", footer: "acme.test", primary: "#3A2BE0", ink: "#14123F", showLogo: true, backgroundId });
@@ -91,7 +97,7 @@ describe("Canva", () => {
     expect((await back(there)).headers.get("location")).toBe("http://localhost:3000/settings?tab=cmo&canva=connected");
     // The same answer does not work twice.
     expect((await back(there)).headers.get("location")).toContain("canva=failed");
-    const shown = await (await status(new NextRequest("http://localhost:3000/api/canva", { headers: { host: "localhost:3000" } }), { params: Promise.resolve({}) } as never)).text();
+    const shown = await (await status(ownerRequest("http://localhost:3000/api/canva", { headers: { host: "localhost:3000" } }), { params: Promise.resolve({}) } as never)).text();
     expect(JSON.parse(shown)).toMatchObject({ connected: true, account: "Test Owner", hasSecret: true });
     for (const secret of [CANVA_SECRET, ...canva.state.access, ...canva.state.refresh]) expect(shown).not.toContain(secret);
   });
@@ -101,7 +107,7 @@ describe("Canva", () => {
     const { body } = await call({ connect: true });
     const there = (await fetch(body.url, { redirect: "manual" })).headers.get("location")!;
     expect((await back(there)).headers.get("location")).toContain("canva=failed");
-    const res = await json(await status(new NextRequest("http://localhost:3000/api/canva"), { params: Promise.resolve({}) } as never));
+    const res = await json(await status(ownerRequest("http://localhost:3000/api/canva"), { params: Promise.resolve({}) } as never));
     expect(res.body).toMatchObject({ connected: false, problem: expect.stringContaining("client ID and secret") });
     expect(proxy(new NextRequest("http://127.0.0.1:3000/api/canva/callback?state=x")).status).toBe(200);
     expect(proxy(new NextRequest("http://127.0.0.1:3000/api/canva")).status).toBe(401);
@@ -207,7 +213,7 @@ describe("Canva", () => {
     await saveSecret("canva.tokens", null);
     const ids = [await file(), await file()];
     const p = await post({ format: "carousel", resourceId: ids[0], extraResourceIds: [ids[1]], creative: [], canva: { id: "D9", createdAt: "" } });
-    const res = await download(new NextRequest("http://localhost/x"), ctx(p.id));
+    const res = await download(ownerRequest("http://localhost/x"), ctx(p.id));
     expect(res.headers.get("content-disposition")).toContain("P1-design.pptx");
     expect(await slidesOf(Buffer.from(await res.arrayBuffer()))).toHaveLength(2);
     expect((await put(p.id, [["10.png", await picture(1080, 1350, "#0000ff")], ["2.png", await picture(1080, 1350, "#ff0000")]])).status).toBe(200);

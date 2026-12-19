@@ -1,11 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
-import { api } from "@/lib/client";
+import { api, useApi } from "@/lib/client";
 import { Button, ErrorBanner, Field, Input } from "@/components/ui";
 
 export default function LoginPage() {
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const signup = useApi<{ open: boolean }>("/api/auth/signup");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -14,7 +17,7 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      await api("/api/auth/login", { method: "POST", body: { password } });
+      await api("/api/auth/login", { method: "POST", body: { email, password } });
       window.location.href = "/";
     } catch (err) {
       setError(err);
@@ -41,11 +44,19 @@ export default function LoginPage() {
       <section className="flex items-center justify-center p-6">
         <form onSubmit={submit} className="w-full max-w-sm space-y-4">
           <h1 className="text-3xl">Log in</h1>
+          <Field label="Email">
+            <Input type="email" autoFocus autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          </Field>
           <Field label="Password">
-            <Input type="password" autoFocus autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
           <ErrorBanner error={error} />
           <Button type="submit" busy={busy} className="w-full">Log in</Button>
+          {signup.data?.open && (
+            <p className="text-sm text-ink-2 text-center">
+              New here? <Link href="/signup" className="font-semibold underline">Create an account</Link>
+            </p>
+          )}
         </form>
       </section>
     </main>

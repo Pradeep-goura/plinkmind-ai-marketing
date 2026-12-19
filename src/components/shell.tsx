@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { BarChart3, Bot, CalendarDays, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Network, PenLine, Plug, Search, Settings, Target, X, Crown } from "lucide-react";
-import { api } from "@/lib/client";
+import { api, useApi } from "@/lib/client";
 
 const GROUPS = [
   { label: "Command", items: [
@@ -72,6 +72,24 @@ function Nav({ onNavigate }: { onNavigate?: () => void }) {
   );
 }
 
+type Me = { name: string; email: string; isAdmin: boolean; workspace: { name: string; owner: boolean } };
+
+/** Who is logged in and in which workspace, with the Log out button. */
+function AccountMenu() {
+  const me = useApi<Me>("/api/auth/me");
+  return (
+    <div className="space-y-1">
+      {me.data && (
+        <div className="px-3 py-1 leading-tight" data-testid="account">
+          <p className="text-[14px] font-semibold text-white truncate" title={me.data.email}>{me.data.name}</p>
+          <p className="text-[13px] text-rail-text truncate">{me.data.workspace.name}</p>
+        </div>
+      )}
+      <LogoutButton />
+    </div>
+  );
+}
+
 function LogoutButton() {
   return (
     <button
@@ -93,7 +111,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <aside className="rail hidden lg:flex fixed inset-y-0 left-0 w-[248px] bg-rail border-r border-line flex-col p-3 overflow-y-auto">
         <Brand />
         <Nav />
-        <div className="mt-auto pt-4"><LogoutButton /></div>
+        <div className="mt-auto pt-4"><AccountMenu /></div>
       </aside>
       <div className="rail lg:hidden sticky top-0 z-30 bg-rail flex items-center justify-between px-2 py-2">
         <Brand />
@@ -102,7 +120,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {open && (
         <div className="rail lg:hidden fixed inset-x-0 top-[56px] bottom-0 z-30 bg-rail p-3 overflow-y-auto">
           <Nav onNavigate={() => setOpen(false)} />
-          <div className="mt-4"><LogoutButton /></div>
+          <div className="mt-4"><AccountMenu /></div>
         </div>
       )}
       <main className="px-4 sm:px-7 py-5 sm:py-7 max-w-[1320px]">{children}</main>

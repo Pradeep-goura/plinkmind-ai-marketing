@@ -1,7 +1,6 @@
 // Buffer: only approved posts go there, only on the company's own channels, and never twice.
 import { rm } from "node:fs/promises";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { NextRequest } from "next/server";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import { getDb, schema } from "@/db";
@@ -14,11 +13,17 @@ import { forbidden, reviewPost, unknownPrices } from "@/cmo/review";
 import { getSecret, saveSecret, setSetting } from "@/lib/settings";
 import { createFileResource } from "@/services/resources";
 import { setupStub } from "./helpers/setup";
+import { ownerRequest, signInOwner } from "./helpers/session";
 import { BUFFER_KEY, startStubBuffer } from "./helpers/stub-buffer.mjs";
+
+// API routes need a login: these tests call them as the owner.
+beforeAll(async () => {
+  await signInOwner();
+});
 
 const MIN = 60000;
 const call = async (body: unknown) => {
-  const res = await postBuffer(new NextRequest("http://localhost/api/buffer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), { params: Promise.resolve({}) } as never);
+  const res = await postBuffer(ownerRequest("http://localhost/api/buffer", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), { params: Promise.resolve({}) } as never);
   return { status: res.status, body: await res.json() };
 };
 
@@ -46,7 +51,7 @@ describe("Buffer", () => {
   const get = async (id: string) => (await (await getDb()).select().from(schema.cmoPosts).where(eq(schema.cmoPosts.id, id)))[0];
   const mission = async () => (await (await getDb()).select().from(schema.cmoMissions).where(eq(schema.cmoMissions.id, missionId)))[0];
   const post = async (fields: Partial<typeof schema.cmoPosts.$inferInsert> = {}) => (await (await getDb()).insert(schema.cmoPosts).values({ missionId, ref: "P1", title: "Glow", format: "image", channels: ["instagram", "linkedin"], caption: "Hello", linkedinText: "Hello there", hashtags: ["glow"], trackedLinks: { linkedin: "https://acme.test/?utm_source=linkedin" }, resourceId: picture, scheduledAt: due, status: "awaiting_approval", ...fields }).returning())[0];
-  const act = async (id: string, action: string) => (await postAction(new NextRequest("http://localhost/x", { method: "POST" }), { params: Promise.resolve({ postId: id, action }) } as never));
+  const act = async (id: string, action: string) => (await postAction(ownerRequest("http://localhost/x", { method: "POST" }), { params: Promise.resolve({ postId: id, action }) } as never));
   const run = async (at: Date) => { for (let i = 0; i < 10 && (await stepMission(missionId, at)); i++); };
 
   beforeAll(async () => {
@@ -78,7 +83,7 @@ describe("Buffer", () => {
     expect(await call({ apiKey: "a-wrong-buffer-key" })).toMatchObject({ status: 400, body: { code: "BUFFER" } });
     expect(await getSecret("buffer.apiKey")).toBeFalsy();
     expect((await call({ apiKey: BUFFER_KEY })).status).toBe(200);
-    const res = await getBuffer(new NextRequest("http://localhost/api/buffer"), { params: Promise.resolve({}) } as never);
+    const res = await getBuffer(ownerRequest("http://localhost/api/buffer"), { params: Promise.resolve({}) } as never);
     const text = await res.text();
     expect(text).not.toContain(BUFFER_KEY);
     expect(JSON.parse(text)).toMatchObject({ hasKey: true, problem: null });
@@ -178,7 +183,7 @@ describe("Buffer", () => {
     await decidePost(p.id, true);
     await run(now);
     expect((await act(p.id, "publish-now")).status).toBe(400);
-    const edit = () => patchPost(new NextRequest("http://localhost/x", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ caption: "New" }) }), { params: Promise.resolve({ postId: p.id }) } as never);
+    const edit = () => patchPost(ownerRequest("http://localhost/x", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ caption: "New" }) }), { params: Promise.resolve({ postId: p.id }) } as never);
     expect((await edit()).status).toBe(400);
     await takeBack(p.id);
     expect(buffer.state.posts.size).toBe(0);
