@@ -5,7 +5,6 @@ import { and, asc, desc, eq, gte, lt, ne, sql } from "drizzle-orm";
 import { getMainDb } from "@/db/main";
 import { adminSettings, users, workspaces, type User, type WorkspaceRow } from "@/db/main-schema";
 import { ApiError } from "@/lib/api";
-import { safeEqual } from "@/lib/crypto";
 import { OWNER, isWorkspaceId, type Workspace } from "@/workspace/context";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, checkPassword, hashPassword } from "./passwords";
 
@@ -120,44 +119,13 @@ export async function logIn(email: string, password: string): Promise<{ user: Ac
   return { user: publicUser(user), workspace: touched ?? workspace };
 }
 
-/** True when these are the owner's login details from `.env.local` (ADMIN_EMAIL and ADMIN_PASSWORD). */
-function isOwnerFromEnv(email: string, password: string): boolean {
-  const ownerEmail = normalizeEmail(process.env.ADMIN_EMAIL ?? "");
-  const ownerPassword = process.env.ADMIN_PASSWORD?.trim() ?? "";
-  if (!ownerEmail || !ownerPassword || ownerPassword === "change-me") return false;
-  return normalizeEmail(email) === ownerEmail && safeEqual(password, ownerPassword);
-}
-
 /**
- * Logs in like `logIn`, and also always lets the owner in with ADMIN_EMAIL and the current ADMIN_PASSWORD,
- * so changing either in `.env.local` never locks the owner out. That login stores the new password's hash
- * (and the new email) on the owner's account, so the account matches `.env.local` again.
+ * Logs in like `logIn`, after bringing the owner's account in line with ADMIN_EMAIL and ADMIN_PASSWORD in
+ * `.env.local`: changing either there never locks the owner out, and the old password stops working at once.
  */
 export async function logInAccount(email: string, password: string): Promise<{ user: AccountUser; workspace: WorkspaceRow }> {
-  try {
-    return await logIn(email, password);
-  } catch (err) {
-    if (!(err instanceof ApiError) || err.code !== "BAD_LOGIN" || !isOwnerFromEnv(email, password)) throw err;
-  }
   await ensureOwnerAccount();
-  const db = await getMainDb();
-  const [owner] = await db
-    .select({ userId: workspaces.ownerUserId })
-    .from(workspaces)
-    .where(eq(workspaces.id, OWNER.id));
-  if (!owner) throw new ApiError(401, "That email or password is incorrect.", "BAD_LOGIN");
-  const ownerEmail = normalizeEmail(email);
-  const [other] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(and(sql`lower(${users.email}) = ${ownerEmail}`, ne(users.id, owner.userId)));
-  // ADMIN_EMAIL now names somebody else's account: leave both alone.
-  if (other) throw new ApiError(401, "That email or password is incorrect.", "BAD_LOGIN");
-  await db
-    .update(users)
-    .set({ email: ownerEmail, passwordHash: await hashPassword(password.trim()) })
-    .where(eq(users.id, owner.userId));
-  return logIn(email, password.trim());
+  return logIn(email, password);
 }
 
 /** Who is logged in and where, for the menu: never the password hash. */
@@ -228,23 +196,30 @@ export async function workspaceForSession(userId: string, workspaceId: string, t
 let ensuring: Promise<void> | undefined;
 
 /**
- * Creates the owner's account from ADMIN_EMAIL and ADMIN_PASSWORD the first time, marked admin and linked to the
- * existing database as workspace "owner". Does nothing once an admin exists, or when either setting is missing.
+ * Keeps the owner's account in line with ADMIN_EMAIL and ADMIN_PASSWORD. Runs when the server starts and before
+ * every login. The first time it creates the account, marked admin and linked to the existing database as workspace
+ * "owner". Afterwards, when ADMIN_PASSWORD no longer matches the stored password, or ADMIN_EMAIL changed (and no other
+ * account has that email), it stores the new ones and signs the owner out everywhere, so the old password and old
+ * sessions stop working. With either setting missing it changes nothing.
  */
 export function ensureOwnerAccount(): Promise<void> {
-  ensuring ??= createOwner().finally(() => {
+  ensuring ??= syncOwner().finally(() => {
     ensuring = undefined;
   });
   return ensuring;
 }
 
-async function createOwner(): Promise<void> {
+async function syncOwner(): Promise<void> {
   const email = normalizeEmail(process.env.ADMIN_EMAIL ?? "");
   const password = process.env.ADMIN_PASSWORD?.trim() ?? "";
+  const complete = Boolean(email && EMAIL.test(email) && password && password !== "change-me");
   const db = await getMainDb();
   const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.isAdmin, true)).limit(1);
-  if (admin) return;
-  if (!email || !EMAIL.test(email) || !password || password === "change-me") {
+  if (admin) {
+    if (complete) await updateOwner(email, password);
+    return;
+  }
+  if (!complete) {
     console.warn("No owner account yet: set ADMIN_EMAIL and ADMIN_PASSWORD in .env.local, then restart the app.");
     return;
   }
@@ -259,6 +234,42 @@ async function createOwner(): Promise<void> {
     // Another app process created the owner a moment ago.
     if (isUniqueViolation(err)) return;
     throw err;
+  }
+}
+
+/** Stores a changed ADMIN_EMAIL or ADMIN_PASSWORD on the owner's account and ends the owner's older sessions. */
+async function updateOwner(email: string, password: string): Promise<void> {
+  const db = await getMainDb();
+  const [owner] = await db
+    .select({ id: users.id, email: users.email, passwordHash: users.passwordHash })
+    .from(workspaces)
+    .innerJoin(users, eq(users.id, workspaces.ownerUserId))
+    .where(eq(workspaces.id, OWNER.id));
+  if (!owner) return;
+  const change: { email?: string; passwordHash?: string } = {};
+  if (normalizeEmail(owner.email) !== email) {
+    const [other] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(sql`lower(${users.email}) = ${email}`, ne(users.id, owner.id)));
+    // ADMIN_EMAIL now names somebody else's account: the owner keeps the old email.
+    if (other) console.warn("ADMIN_EMAIL belongs to another account, so the owner's email was not changed.");
+    else change.email = email;
+  }
+  if (!(await checkPassword(password, owner.passwordHash))) change.passwordHash = await hashPassword(password);
+  if (!change.email && !change.passwordHash) return;
+  try {
+    await db
+      .update(users)
+      .set({ ...change, tokenVersion: sql`${users.tokenVersion} + 1` })
+      .where(eq(users.id, owner.id));
+  } catch (err) {
+    // Another account took the email a moment ago: keep the old one, but still store the new password.
+    if (!isUniqueViolation(err) || !change.passwordHash) throw err;
+    await db
+      .update(users)
+      .set({ passwordHash: change.passwordHash, tokenVersion: sql`${users.tokenVersion} + 1` })
+      .where(eq(users.id, owner.id));
   }
 }
 

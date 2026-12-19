@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { eq } from "drizzle-orm";
-import { setSignupOpen, signUp } from "@/accounts/accounts";
+import { ensureOwnerAccount, setSignupOpen, signUp } from "@/accounts/accounts";
 import { closeMainDb, getMainDb } from "@/db/main";
 import { users, workspaces } from "@/db/main-schema";
 import { route, requireAdmin } from "@/lib/api";
@@ -180,9 +180,9 @@ describe("sign-up, login, me and logout", () => {
     await signInOwner();
     process.env.ADMIN_EMAIL = TEST_OWNER.email;
     process.env.ADMIN_PASSWORD = "a-new-owner-password";
-    // The stored password still works, and so does the new one from .env.local.
+    // The old password stops working at once; the new one from .env.local works.
     const before = await login(post("http://localhost/api/auth/login", { email: TEST_OWNER.email, password: TEST_OWNER.password }), noParams);
-    expect(before.status).toBe(200);
+    expect(before.status).toBe(401);
     const res = await login(post("http://localhost/api/auth/login", { email: "Owner@Example.test", password: "a-new-owner-password" }), noParams);
     expect(res.status).toBe(200);
     expect((await whereWith(cookieOf(res))).body.id).toBe(OWNER.id);
@@ -191,6 +191,40 @@ describe("sign-up, login, me and logout", () => {
     // The new password is now stored, so it keeps working if .env.local is cleared.
     delete process.env.ADMIN_PASSWORD;
     expect((await login(post("http://localhost/api/auth/login", { email: TEST_OWNER.email, password: "a-new-owner-password" }), noParams)).status).toBe(200);
+  });
+
+  it("a changed ADMIN_PASSWORD signs out old owner sessions and refuses the old password", async () => {
+    const oldCookie = /pm_session=([^;]*)/.exec(await signInOwner())![1];
+    expect((await whereWith(oldCookie)).status).toBe(200);
+    process.env.ADMIN_EMAIL = TEST_OWNER.email;
+    process.env.ADMIN_PASSWORD = "  a-changed-owner-password  ";
+    // What the server does when it starts.
+    await ensureOwnerAccount();
+    expect((await whereWith(oldCookie)).status).toBe(401);
+    expect((await login(post("http://localhost/api/auth/login", { email: TEST_OWNER.email, password: TEST_OWNER.password }), noParams)).status).toBe(401);
+    const res = await login(post("http://localhost/api/auth/login", { email: TEST_OWNER.email, password: "a-changed-owner-password" }), noParams);
+    expect(res.status).toBe(200);
+    expect((await whereWith(cookieOf(res))).body.id).toBe(OWNER.id);
+    // Starting again with the same settings changes nothing, so the new session keeps working.
+    await ensureOwnerAccount();
+    expect((await whereWith(cookieOf(res))).status).toBe(200);
+  });
+
+  it("a changed ADMIN_EMAIL is stored on the owner unless another account has it", async () => {
+    await signInOwner();
+    const b = await newUser("Taken");
+    process.env.ADMIN_PASSWORD = TEST_OWNER.password;
+    process.env.ADMIN_EMAIL = b.user.email;
+    await ensureOwnerAccount();
+    // b's account is left alone, and the owner keeps the old email.
+    expect((await login(post("http://localhost/api/auth/login", { email: b.user.email, password: "a long password" }), noParams)).status).toBe(200);
+    expect((await login(post("http://localhost/api/auth/login", { email: TEST_OWNER.email, password: TEST_OWNER.password }), noParams)).status).toBe(200);
+    process.env.ADMIN_EMAIL = "New-Owner@Example.test";
+    await ensureOwnerAccount();
+    const res = await login(post("http://localhost/api/auth/login", { email: "new-owner@example.test", password: TEST_OWNER.password }), noParams);
+    expect(res.status).toBe(200);
+    expect((await whereWith(cookieOf(res))).body.id).toBe(OWNER.id);
+    expect((await login(post("http://localhost/api/auth/login", { email: TEST_OWNER.email, password: TEST_OWNER.password }), noParams)).status).toBe(401);
   });
 
   it("says login is not set up while there is no owner account (ADMIN_EMAIL missing)", async () => {
