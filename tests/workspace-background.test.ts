@@ -94,7 +94,8 @@ describe("background jobs", () => {
     expect(workspaceBusyCount(a.id)).toBe(0);
     expect(await runInWorkspace(a, () => getSetting("background.result", null))).toEqual({ from: a.id });
     expect(await runInWorkspace(OWNER, () => getSetting("background.result", null))).toBeNull();
-  });
+    // Opens three new databases (and the owner's) from cold, which is slow when other test files run alongside.
+  }, 90000);
 
   it("every background launcher holds its workspace open while it runs", async () => {
     const a: Workspace = { id: randomUUID(), owner: false };
@@ -110,6 +111,11 @@ describe("background jobs", () => {
     });
   });
 });
+
+/** One scheduler pass, waiting for the work it started. */
+const settle = async (work: () => Promise<unknown>) => {
+  await Promise.all(await runScheduledWork(work));
+};
 
 describe("scheduler", () => {
   it("the scheduler ticks each active workspace in its own database", async () => {
@@ -128,7 +134,7 @@ describe("scheduler", () => {
     expect(active).not.toContain(old.ws.id);
 
     const ticked: string[] = [];
-    await runScheduledWork(async () => {
+    await settle(async () => {
       const id = currentWorkspace().id;
       ticked.push(id);
       // One workspace failing does not stop the others.
@@ -140,6 +146,36 @@ describe("scheduler", () => {
     expect(await runInWorkspace(OWNER, () => getSetting("scheduler.ticked", null))).toBe(OWNER.id);
     expect(await runInWorkspace(a.ws, () => getSetting("scheduler.ticked", null))).toBeNull();
     expect(await runInWorkspace(off.ws, () => getSetting("scheduler.ticked", null))).toBeNull();
+  });
+
+  it("a slow workspace does not hold up the others, and never runs twice at once", async () => {
+    const a = await account("Slow");
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const runs = new Map<string, number>();
+    const work = async () => {
+      const id = currentWorkspace().id;
+      runs.set(id, (runs.get(id) ?? 0) + 1);
+      // a's step takes as long as a reel waiting for its footage.
+      if (id === a.ws.id) await gate;
+    };
+
+    const first = await runScheduledWork(work);
+    // The pass returns while a's step is still running, and the owner's work ran in it too.
+    await first[0]; // the owner's run: the owner comes first
+    expect(runs.get(OWNER.id)).toBe(1);
+    expect(runs.get(a.ws.id)).toBe(1);
+    expect(workspaceBusyCount(a.ws.id)).toBeGreaterThan(0);
+
+    // The next pass runs the others again but does not start a second run for a.
+    await (await runScheduledWork(work))[0];
+    expect(runs.get(OWNER.id)).toBe(2);
+    expect(runs.get(a.ws.id)).toBe(1);
+
+    release();
+    await Promise.all(first);
+    await settle(work);
+    expect(runs.get(a.ws.id)).toBe(2);
   });
 });
 

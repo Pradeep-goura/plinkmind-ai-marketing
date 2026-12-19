@@ -15,12 +15,17 @@ async function dueWork() {
   await tick();
 }
 
+// Workspaces whose scheduled work is still running. A workspace never has two at once.
+const running = ((globalThis as unknown as { __pmCmoRunning?: Set<string> }).__pmCmoRunning ??= new Set<string>());
+
 /**
- * Runs `work` in each active workspace, one at a time. A workspace that fails is logged and the others still run.
- * Overlapping passes are skipped.
+ * Starts `work` in each active workspace, one after another, without waiting for it: a slow step in one workspace
+ * (a reel waiting for footage can take 15 minutes) never holds up the others. Each run holds its workspace until it
+ * ends; a workspace whose last run is still going is skipped until the next pass. Errors are logged per workspace.
+ * Returns the runs it started, so tests can wait for them.
  */
-export async function runScheduledWork(work: () => Promise<unknown> = dueWork) {
-  if (store.__pmCmoPass) return;
+export async function runScheduledWork(work: () => Promise<unknown> = dueWork): Promise<Promise<void>[]> {
+  if (store.__pmCmoPass) return [];
   store.__pmCmoPass = true;
   try {
     let list: Workspace[];
@@ -28,15 +33,21 @@ export async function runScheduledWork(work: () => Promise<unknown> = dueWork) {
       list = await activeWorkspaces();
     } catch (err) {
       console.error("[cmo] Could not list the workspaces:", message(err));
-      return;
+      return [];
     }
+    const started: Promise<void>[] = [];
     for (const ws of list) {
-      try {
-        await runInWorkspace(ws, work);
-      } catch (err) {
-        console.error(`[cmo] Workspace ${ws.id}:`, message(err));
-      }
+      if (running.has(ws.id)) continue;
+      running.add(ws.id);
+      const run = runInWorkspace(ws, work)
+        .then(
+          () => {},
+          (err) => console.error(`[cmo] Workspace ${ws.id}:`, message(err)),
+        )
+        .finally(() => running.delete(ws.id));
+      started.push(run);
     }
+    return started;
   } finally {
     store.__pmCmoPass = false;
   }
@@ -45,9 +56,10 @@ export async function runScheduledWork(work: () => Promise<unknown> = dueWork) {
 export function startScheduler() {
   if (store.__pmCmoTimer || process.env.CMO_SCHEDULER === "off") return;
   const every = Number(process.env.CMO_TICK_MS) || 30000;
-  // Work cut off by the restart is put back in line in every workspace before the first pass.
-  const recovered = runScheduledWork(recoverCmo).catch(() => {});
+  // Work cut off by the restart is put back in line in every workspace first. A workspace still recovering is
+  // skipped by the passes until it is done.
+  void runScheduledWork(recoverCmo).catch(() => {});
   store.__pmCmoTimer = setInterval(() => {
-    void recovered.then(() => runScheduledWork());
+    void runScheduledWork().catch(() => {});
   }, every);
 }
