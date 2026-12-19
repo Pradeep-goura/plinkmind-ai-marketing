@@ -123,6 +123,9 @@ describe("admin API", () => {
     const { temporaryPassword } = await res.json();
     expect(typeof temporaryPassword).toBe("string");
     expect(temporaryPassword.length).toBeGreaterThanOrEqual(10);
+    expect(temporaryPassword).toMatch(/^[A-HJ-NP-Za-km-z2-9]{16}$/);
+    // A password in the answer must not be kept by a browser or proxy cache.
+    expect(res.headers.get("cache-control")).toBe("no-store");
 
     expect((await ping(asUser(b.token, "http://localhost/api/x"), noParams)).status).toBe(401);
     expect((await ping(asUser(otherDevice, "http://localhost/api/x"), noParams)).status).toBe(401);

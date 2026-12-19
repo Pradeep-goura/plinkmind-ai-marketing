@@ -329,5 +329,16 @@ describe("AI provider rest", () => {
     expect(await runInWorkspace(b, async () => mainResting())).toBe(false);
     expect(await runInWorkspace(OWNER, async () => mainResting())).toBe(false);
   });
+
+  it("forgetting the rest in one workspace leaves the other workspaces' rest alone", async () => {
+    const { markMainDown, mainResting, resetLlmFailover } = await import("@/ai/llm");
+    const a: Workspace = { id: randomUUID(), owner: false };
+    const b: Workspace = { id: randomUUID(), owner: false };
+    await runInWorkspace(a, async () => markMainDown());
+    await runInWorkspace(b, async () => markMainDown());
+    await runInWorkspace(a, async () => resetLlmFailover());
+    expect(await runInWorkspace(a, async () => mainResting())).toBe(false);
+    expect(await runInWorkspace(b, async () => mainResting())).toBe(true);
+  });
 });
 

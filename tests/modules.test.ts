@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { rm } from "node:fs/promises";
@@ -15,6 +16,7 @@ import { startWorkflow, waitForWorkflow } from "@/orchestrator/engine";
 import { generateAiImage } from "@/media/images";
 import { getLlmConfig, getSecret, saveSecret, setSetting } from "@/lib/settings";
 import { listIntegrations } from "@/services/integrations";
+import { OWNER, runInWorkspace } from "@/workspace/context";
 import { setupStub } from "./helpers/setup";
 
 const run = promisify(execFile);
@@ -164,6 +166,15 @@ describe("exports", () => {
     const pptx = await campaignToPptx({ name: "C", objective: "", audience: "", market: "", channels: [], kpis: "", startDate: null, endDate: null, items: [] });
     expect(pptx.subarray(0, 2).toString()).toBe("PK");
     expect(pptx.length).toBeGreaterThan(5000);
+  });
+  it("names Plinkmind on the deck only in the owner's workspace", async () => {
+    const { default: JSZip } = await import("jszip");
+    const deck = { name: "C", objective: "", audience: "", market: "", channels: [], kpis: "", startDate: null, endDate: null, items: [] };
+    const firstSlide = async (pptx: Buffer) => (await JSZip.loadAsync(pptx)).file("ppt/slides/slide1.xml")!.async("string");
+    expect(await firstSlide(await runInWorkspace(OWNER, () => campaignToPptx(deck)))).toContain("Plinkmind campaign plan");
+    const other = await firstSlide(await runInWorkspace({ id: randomUUID(), owner: false }, () => campaignToPptx(deck)));
+    expect(other).toContain("Campaign plan");
+    expect(other).not.toContain("Plinkmind");
   });
 });
 

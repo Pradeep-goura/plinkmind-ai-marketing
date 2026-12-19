@@ -1,6 +1,6 @@
 // What the admin page shows and changes: sign-up, the list of workspaces, password resets and turning
 // workspaces off. Callers check `requireAdmin()` first. Nothing here returns a password, hash, token or key.
-import { randomBytes } from "node:crypto";
+import { randomInt } from "node:crypto";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import { asc, desc, eq, sql } from "drizzle-orm";
@@ -114,8 +114,8 @@ async function targetUser(userId: string) {
 /** A random password the admin passes on, 16 letters and digits. */
 function temporaryPasswordValue(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-  const bytes = randomBytes(16);
-  return Array.from(bytes, (b) => chars[b % chars.length]).join("");
+  // randomInt draws evenly over the alphabet (no modulo bias).
+  return Array.from({ length: 16 }, () => chars[randomInt(chars.length)]).join("");
 }
 
 /** Sets a new temporary password and signs the user out everywhere. Returns the password once. */

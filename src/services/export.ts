@@ -1,6 +1,7 @@
 // Creates real downloadable files from content and campaigns.
 import { Document, HeadingLevel, Packer, Paragraph, TextRun } from "docx";
 import { marked } from "marked";
+import { currentWorkspace } from "@/workspace/context";
 
 export function escapeHtml(text: string) {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -58,7 +59,8 @@ export async function campaignToPptx(c: DeckInput): Promise<Buffer> {
   const title = deck.addSlide();
   title.background = { color: ink };
   title.addText(c.name, { x: 0.7, y: 2.4, w: 11.8, h: 1.5, fontSize: 40, bold: true, color: "FFFFFF" });
-  title.addText("Plinkmind campaign plan", { x: 0.7, y: 3.9, w: 11.8, h: 0.5, fontSize: 18, color: "C9C6F5" });
+  // Only the owner's own decks carry the Plinkmind name; every other workspace's deck is its own.
+  title.addText(currentWorkspace().owner ? "Plinkmind campaign plan" : "Campaign plan", { x: 0.7, y: 3.9, w: 11.8, h: 0.5, fontSize: 18, color: "C9C6F5" });
 
   const section = (heading: string, lines: string[]) => {
     const slide = deck.addSlide();

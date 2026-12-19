@@ -191,9 +191,9 @@ export const MAIN_REST_MS = 10 * 60000;
 const llmState = globalThis as unknown as { __pmLlmMainDown?: Map<string, number> };
 const mainDownUntil = (llmState.__pmLlmMainDown ??= new Map());
 
-/** Forgets every workspace's rest, so the main provider is tried first again. */
+/** Forgets this workspace's rest, so its main provider is tried first again. Other workspaces keep theirs. */
 export function resetLlmFailover() {
-  mainDownUntil.clear();
+  mainDownUntil.delete(currentWorkspace().id);
 }
 
 /** Lets this workspace's backup go first for the next ten minutes. */
