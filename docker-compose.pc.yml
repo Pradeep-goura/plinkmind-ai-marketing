@@ -1,0 +1,7 @@
+# For running on your own PC behind a Cloudflare Tunnel. Use it together with the main file:
+#   docker compose -f docker-compose.yml -f docker-compose.pc.yml up -d --build
+# It makes the app reachable at http://127.0.0.1:3000 on this PC only (not from the network).
+services:
+  app:
+    ports:
+      - "127.0.0.1:3000:3000"
