@@ -1,5 +1,5 @@
 #!/bin/sh
-# Saves every database (the owner's, main and each workspace) plus the uploaded files into backups/<date>/.
+# Saves every database (the owner's, pm_main and each workspace) plus the uploaded files into backups/<date>/.
 # Run it from the project folder on the server. It never prints passwords.
 # With the bundled Postgres (docker compose) it dumps through the postgres container.
 # For another Postgres server, set DATABASE_URL in the environment and install psql and pg_dump.
@@ -25,8 +25,8 @@ else
   run_dump() { docker compose exec -T postgres pg_dump -U plinkmind -Fc "$1"; }
 fi
 
-# OWNER_DB = the owner's data, main = accounts and workspaces, ws_* = one per workspace.
-DBS=$(run_psql "select datname from pg_database where datname in ('$OWNER_DB','main') or datname ~ '^ws_[0-9a-f]{32}\$' order by 1")
+# OWNER_DB = the owner's data, pm_main = accounts and workspaces, ws_* = one per workspace.
+DBS=$(run_psql "select datname from pg_database where datname in ('$OWNER_DB','pm_main') or datname ~ '^ws_[0-9a-f]{32}\$' order by 1")
 COUNT=0
 for DB in $DBS; do
   run_dump "$DB" > "$OUT/$DB.dump"

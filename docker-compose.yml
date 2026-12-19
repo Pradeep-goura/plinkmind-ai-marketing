@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      # One Postgres server holds the owner's database, `main` and one `ws_<id>` database per workspace.
+      # One Postgres server holds the owner's database, `pm_main` and one `ws_<id>` database per workspace.
       DATABASE_URL: postgres://plinkmind:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the .env file}@postgres:5432/plinkmind
     volumes:
       - app-data:/app/data
@@ -51,7 +51,7 @@ services:
       - app
 
 volumes:
-  # Every database (owner, main, one per workspace). Back this up with scripts/backup.sh.
+  # Every database (owner, pm_main, one per workspace). Back this up with scripts/backup.sh.
   pg-data:
   # Uploaded and generated files. Back this up too.
   app-data:

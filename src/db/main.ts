@@ -1,6 +1,6 @@
 // Opens the main database once: users, workspaces, WhatsApp numbers and admin settings.
 // Built-in Postgres (PGlite) at `MAIN_PGLITE_DIR || data/main/pg`; with a postgres:// DATABASE_URL, a database
-// named `main` on the same server; with memory:// (tests), in memory.
+// named `pm_main` on the same server; with memory:// (tests), in memory.
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { PgliteDatabase } from "drizzle-orm/pglite";
@@ -14,9 +14,9 @@ type Opened = { db: MainDb; close: () => Promise<void> };
 // Kept on globalThis so a reloaded module in development reuses the open database.
 const store = globalThis as unknown as { __pmMainDb?: Promise<Opened>; __pmMainDbClosing?: Promise<void> };
 
-export const MAIN_DB_NAME = "main";
+export const MAIN_DB_NAME = "pm_main";
 
-/** Creates the `main` database on the Postgres server if it is missing, and returns its address. */
+/** Creates the `pm_main` database on the Postgres server if it is missing, and returns its address. */
 async function mainPostgresUrl(serverUrl: string): Promise<string> {
   const { default: postgres } = await import("postgres");
   const admin = postgres(serverUrl, { prepare: false, max: 1, onnotice: () => {} });
