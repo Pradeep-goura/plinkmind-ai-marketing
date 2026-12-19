@@ -61,10 +61,19 @@ async function seedLogo(db: Db) {
   await db.insert(schema.settings).values({ key: "seeded_logo", value: true }).onConflictDoNothing();
 }
 
-/** The default agents. Outside the owner's workspace their instructions name no company, so nothing says Plinkmind. */
+/** The default agents. Outside the owner's workspace their instructions name no company and no XR focus. */
 function startingAgents(ws: Workspace) {
   if (ws.owner) return DEFAULT_AGENTS;
-  return DEFAULT_AGENTS.map((a) => ({ ...a, systemPrompt: a.systemPrompt.replace(/Plinkmind's/g, "the company's").replace(/Plinkmind/g, "the company") }));
+  return DEFAULT_AGENTS.map((a) => ({ ...a, systemPrompt: neutralPrompt(a.systemPrompt) }));
+}
+
+/** An agent's instructions without Plinkmind or its XR focus, for workspaces that market other companies. */
+export function neutralPrompt(prompt: string) {
+  return prompt
+    .replace(/Plinkmind's/g, "the company's")
+    .replace(/Plinkmind/g, "the company")
+    .replace(/Explain XR plainly/g, "Explain the product plainly")
+    .replace(/\bXR\b/g, "the product");
 }
 
 /**

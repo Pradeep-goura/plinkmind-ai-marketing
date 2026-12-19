@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, useApi } from "@/lib/client";
 import { Button, Empty, ErrorBanner, Field, Input, Loading, Notice, PageHeader, Panel, Select, Tabs, Textarea, TrustBadge, useToast } from "@/components/ui";
 import { GenerateForm } from "@/components/generate-form";
@@ -12,7 +12,14 @@ export default function ImageStudioPage() {
   const { data, error, loading, reload } = useApi<any>("/api/images");
   const campaigns = useCampaignOptions();
   const [tab, setTab] = useState("template");
-  const [tpl, setTpl] = useState({ title: "", heading: "", body: "", footer: "plinkmind.tech", size: "square", showLogo: true, backgroundResourceId: "", campaignId: "" });
+  const [tpl, setTpl] = useState({ title: "", heading: "", body: "", footer: "", size: "square", showLogo: false, backgroundResourceId: "", campaignId: "" });
+  // The footer and logo start from the workspace's defaults: Plinkmind's only in the owner's workspace.
+  const defaultsSet = useRef(false);
+  useEffect(() => {
+    if (defaultsSet.current || !data?.defaults) return;
+    defaultsSet.current = true;
+    setTpl((t) => ({ ...t, footer: t.footer || data.defaults.footer, showLogo: Boolean(data.defaults.showLogo) }));
+  }, [data]);
   const [ai, setAi] = useState({ title: "", prompt: "", size: "square", campaignId: "" });
   const [prompts, setPrompts] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -72,7 +79,7 @@ export default function ImageStudioPage() {
                 </Field>
                 {campaignField(tpl.campaignId, (v) => setTpl({ ...tpl, campaignId: v }))}
               </div>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={tpl.showLogo} onChange={() => setTpl({ ...tpl, showLogo: !tpl.showLogo })} /> Add the Plinkmind logo</label>
+              {data?.own && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={tpl.showLogo} onChange={() => setTpl({ ...tpl, showLogo: !tpl.showLogo })} /> Add the Plinkmind logo</label>}
               <ErrorBanner error={formError} />
               <Button type="submit" busy={busy}>Create image</Button>
               <p className="text-[13px] text-ink-3">Set your exact brand colors in <Link href="/settings" className="underline">Settings</Link>.</p>

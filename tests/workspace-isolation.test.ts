@@ -16,6 +16,13 @@ import { getStorage } from "@/lib/storage";
 import { getLlmConfig, getMetaConfig, getPexelsKey, getTavilyKey, getVideoConfig, getWhatsAppConfig, ownerEnv, saveSecret, setSetting } from "@/lib/settings";
 import { voiceDir } from "@/media/voice";
 import { OWNER, runInWorkspace, workspaceDir, type Workspace } from "@/workspace/context";
+import { setSignupOpen, signUp } from "@/accounts/accounts";
+import { createSessionToken } from "@/lib/crypto";
+import { videoBrand } from "@/media/video";
+import { renderCreative, CREATIVE_SIZES } from "@/media/template-creative";
+import { neutralPrompt } from "@/db/seed";
+import { GET as getImages, POST as postImages } from "@/app/api/images/route";
+import { ownerRequest, requestWithSession, signInOwner } from "./helpers/session";
 
 const newWorkspace = (name = "Gia Bakes"): Workspace => ({ id: randomUUID(), owner: false, name });
 const saved = { ...process.env };
@@ -166,7 +173,7 @@ describe("seed", () => {
       const db = await getDb();
       const agents = await db.select().from(schema.agents);
       expect(agents.length).toBe(DEFAULT_AGENTS.length);
-      for (const a of agents) expect(a.systemPrompt).not.toMatch(/plinkmind/i);
+      for (const a of agents) expect(a.systemPrompt).not.toMatch(/plinkmind|\bXR\b/i);
       const files = await db.select().from(schema.resources);
       expect(files.filter((r) => /plinkmind/i.test(`${r.title} ${r.textContent ?? ""} ${r.sourceUrl ?? ""}`))).toEqual([]);
     });
@@ -175,6 +182,49 @@ describe("seed", () => {
       const titles = (await db.select({ title: schema.resources.title }).from(schema.resources)).map((r) => r.title);
       expect(titles).toContain("Plinkmind company profile");
       expect(titles).toContain("Plinkmind logo");
+      // The owner's agents keep today's instructions exactly.
+      const agents = await db.select({ id: schema.agents.id, systemPrompt: schema.agents.systemPrompt }).from(schema.agents);
+      for (const a of DEFAULT_AGENTS) expect(agents.find((x) => x.id === a.id)?.systemPrompt).toBe(a.systemPrompt);
     });
+    expect(neutralPrompt("Explain XR plainly. Plinkmind's team.")).toBe("Explain the product plainly. the company's team.");
+  });
+});
+
+describe("logo in videos and template images", () => {
+  it("a Video Studio plan with no company carries the Plinkmind logo only in the owner's workspace", async () => {
+    await runInWorkspace(OWNER, async () => {
+      expect(videoBrand({})).toEqual({ brandName: undefined, showLogo: true });
+      expect(videoBrand({ brand: { name: "Acme", site: "acme.example", own: false } })).toEqual({ brandName: "Acme", showLogo: false });
+    });
+    await runInWorkspace(newWorkspace(), async () => {
+      expect(videoBrand({})).toEqual({ brandName: "Gia Bakes", showLogo: false });
+      expect(videoBrand({ brand: null })).toEqual({ brandName: "Gia Bakes", showLogo: false });
+    });
+  });
+
+  it("template images in a new workspace never get the Plinkmind logo or website", async () => {
+    await setSignupOpen(true);
+    const { user, workspace } = await signUp({ name: "Gia", company: "Gia Bakes", email: `gia-${Date.now()}@example.test`, password: "a long password" });
+    const token = createSessionToken({ userId: user.id, workspaceId: workspace.id, tokenVersion: user.tokenVersion });
+    const ws: Workspace = { id: workspace.id, owner: false };
+    const noParams = { params: Promise.resolve({}) } as never;
+
+    const got = await (await getImages(requestWithSession("http://localhost/api/images", token), noParams)).json();
+    expect(got).toMatchObject({ own: false, defaults: { footer: "", showLogo: false } });
+
+    const input = { action: "template", heading: "Fresh bread", body: "", footer: "gia.example", size: "square", showLogo: true };
+    const res = await postImages(requestWithSession("http://localhost/api/images", token, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }), noParams);
+    expect(res.status).toBe(200);
+    const made = await res.json();
+    const png = await runInWorkspace(ws, () => getStorage().read(made.storageKey));
+    const { width, height } = CREATIVE_SIZES.square;
+    const plain = await renderCreative({ width, height, heading: "Fresh bread", body: "", footer: "gia.example", background: null, showLogo: false });
+    const withLogo = await renderCreative({ width, height, heading: "Fresh bread", body: "", footer: "gia.example", background: null, showLogo: true });
+    expect(withLogo.equals(plain)).toBe(false);
+    expect(png.equals(plain)).toBe(true);
+
+    await signInOwner();
+    const ownerGot = await (await getImages(ownerRequest("http://localhost/api/images"), noParams)).json();
+    expect(ownerGot).toMatchObject({ own: true, defaults: { footer: "plinkmind.tech", showLogo: true } });
   });
 });

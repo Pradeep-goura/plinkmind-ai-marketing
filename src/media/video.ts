@@ -8,8 +8,11 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { and, eq, ne } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import type { BrandLook } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
+import { brandLook } from "@/ads/brand";
 import { getSetting } from "@/lib/settings";
+import { currentWorkspace } from "@/workspace/context";
 import { getStorage } from "@/lib/storage";
 import { createFileResource } from "@/services/resources";
 import { captionStrip, captionStripHeight, type Caption } from "./captions";
@@ -118,7 +121,10 @@ export async function renderVideoFile(opts: {
   inkColor?: string;
   /** Another company's name, shown instead of the Plinkmind logo. */
   brandName?: string;
+  /** Whether the Plinkmind logo goes on the text layer. By default only in the owner's workspace, with no other company named. */
+  showLogo?: boolean;
 }): Promise<Buffer> {
+  const showLogo = opts.showLogo ?? (!opts.brandName && currentWorkspace().owner);
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) throw new Error("ffmpeg was not found. Run `npm install`, or set FFMPEG_PATH.");
   const { width, height } = VIDEO_FORMATS[opts.format] ?? VIDEO_FORMATS.vertical;
@@ -140,7 +146,7 @@ export async function renderVideoFile(opts: {
       // The first frame is the picture people see before they press play, so the video does not start from black.
       const fades = `${i === 0 ? "" : `fade=t=in:st=0:d=${fade},`}fade=t=out:st=${(scene.durationSec - fade).toFixed(2)}:d=${fade}`;
       if (scene.clipPath) {
-        const overlay = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo: !opts.brandName, footer: opts.brandName, overlayOnly: true, badge: opts.badge });
+        const overlay = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo, footer: opts.brandName, overlayOnly: true, badge: opts.badge });
         const overlayFile = path.join(dir, `overlay-${i}.png`);
         await writeFile(overlayFile, overlay);
         // A short clip loops to fill its scene. Footage of another shape is cropped to fill the frame.
@@ -157,7 +163,7 @@ export async function renderVideoFile(opts: {
         const picture = scene.background
           ? await sharp(scene.background).resize(width, height, { fit: "cover" }).png().toBuffer()
           : await renderCreative({ width, height, heading: "", primaryColor: opts.primaryColor, inkColor: opts.inkColor });
-        const text = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo: !opts.brandName, footer: opts.brandName, overlayOnly: true, badge: opts.badge });
+        const text = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo, footer: opts.brandName, overlayOnly: true, badge: opts.badge });
         const pictureFile = path.join(dir, `scene-${i}.png`);
         const textFile = path.join(dir, `text-${i}.png`);
         await writeFile(pictureFile, picture);
@@ -223,6 +229,15 @@ async function resourceFile(id: string | null | undefined) {
 
 const activeRenders = new Set<string>();
 
+/**
+ * The name and logo a storyboard's video carries. A plan with no company (Video Studio) is the workspace's own:
+ * Plinkmind's logo in the owner's workspace, the workspace's name everywhere else.
+ */
+export function videoBrand(plan: { brand?: BrandLook | null }) {
+  const look = plan.brand ?? brandLook(null);
+  return { brandName: look.own ? undefined : look.name, showLogo: look.own };
+}
+
 /** Runs a render in the background. The project shows "rendered" only after a real file is saved. */
 export async function startRender(projectId: string) {
   if (activeRenders.has(projectId)) return;
@@ -232,6 +247,7 @@ export async function startRender(projectId: string) {
   const job = (async () => {
     const [project] = await db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, projectId));
     if (!project?.plan) throw new Error("This project has no storyboard yet.");
+    const look = videoBrand(project.plan);
     const other = project.plan.brand && !project.plan.brand.own ? project.plan.brand : null;
     const brand = other ?? (await getSetting<{ primary?: string; ink?: string }>("brand", {}));
     const storage = getStorage();
@@ -247,7 +263,7 @@ export async function startRender(projectId: string) {
     const audio = await resourceFile(project.audioResourceId);
     const voice = await voiceForProject(project);
     let captions: Caption[] = [];
-    const data = await renderVideoFile({ voice, onCaptions: (c) => (captions = c), scenes, format: project.format, audioPath: audio ? storage.localPath(audio.storageKey!) : null, primaryColor: brand.primary, inkColor: brand.ink, brandName: other?.name, badge: project.plan.aiDisclosure ? "AI-generated" : undefined });
+    const data = await renderVideoFile({ voice, onCaptions: (c) => (captions = c), scenes, format: project.format, audioPath: audio ? storage.localPath(audio.storageKey!) : null, primaryColor: brand.primary, inkColor: brand.ink, brandName: look.brandName, showLogo: look.showLogo, badge: project.plan.aiDisclosure ? "AI-generated" : undefined });
     const resource = await createFileResource({
       title: `${project.title} (rendered video)`,
       description: `${captions.length ? `Rendered from the storyboard with the AI voice ${voice!.label}, and captions.` : audio ? "Rendered from the storyboard with the selected audio." : "Rendered from the storyboard. Silent: no voice-over."}${scenes.some((s) => s.clipPath) ? " Includes video clips." : ""}`,
