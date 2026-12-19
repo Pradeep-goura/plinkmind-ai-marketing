@@ -2,6 +2,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { ZodError, type ZodType } from "zod";
 import { LlmError } from "@/ai/llm";
+import { DatabaseBusyError } from "@/db/lock";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public code = "ERROR") {
@@ -37,7 +38,8 @@ export function errorResponse(err: unknown) {
     const status = err.code === "NOT_CONFIGURED" ? 400 : 502;
     return NextResponse.json({ error: err.message, code: `LLM_${err.code}` }, { status });
   }
-  console.error("[api]", err instanceof Error ? err.message : "Unknown error");
+  if (err instanceof DatabaseBusyError) return NextResponse.json({ error: err.message, code: "DATABASE_BUSY" }, { status: 503 });
+  console.error("[api]", err instanceof Error ? err.message : "Unknown error", err instanceof Error && err.cause instanceof Error ? `(${err.cause.message})` : "");
   return NextResponse.json({ error: "The server could not complete this request. Check the server log.", code: "SERVER_ERROR" }, { status: 500 });
 }
 

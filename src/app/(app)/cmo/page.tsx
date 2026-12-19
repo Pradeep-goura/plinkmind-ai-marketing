@@ -6,6 +6,7 @@ import { ArrowUp, Check, Copy, Download, Megaphone, MessageCircle, Pause, PenLin
 import { api, formatDate, useApi } from "@/lib/client";
 import { AdBadge, AGENT_NAME, BUSY_STATES } from "@/components/ads-ui";
 import { EmberBrands } from "@/components/ember-brands";
+import { WeekOverview } from "@/components/cmo-week";
 import { Button, Empty, ErrorBanner, Loading, Notice, Panel, Select, Tabs, Textarea, useToast } from "@/components/ui";
 
 const AGENTS: { name: string; role: string; icon: typeof Sparkles }[] = [
@@ -24,7 +25,7 @@ const iconFor = (name: string) => AGENTS.find((a) => a.name === name)?.icon ?? S
 
 const WORKING = ["planning", "replanning", "producing", "running", "reporting"];
 const MISSION_LABEL: Record<string, string> = { planning: "Planning", replanning: "Re-planning", awaiting_plan: "Waiting for your approval", producing: "Producing", running: "Publishing on schedule", reporting: "Writing the report", done: "Done", paused: "Paused", stopped: "Stopped", failed: "Stopped with an error" };
-const POST_LABEL: Record<string, string> = { planned: "Planned", drafting: "Being made", awaiting_approval: "Needs your approval", scheduled: "Scheduled", published: "Posted", sent_manual: "Sent to you", skipped: "Skipped", failed: "Failed" };
+const POST_LABEL: Record<string, string> = { planned: "Planned", drafting: "Being made", awaiting_approval: "Needs your approval", scheduled: "Scheduled", in_buffer: "In Buffer", published: "Posted", sent_manual: "Sent to you", skipped: "Skipped", failed: "Failed" };
 
 function Pill({ text, tone = "idle" }: { text: string; tone?: "idle" | "good" | "warn" | "bad" | "live" }) {
   const cls = { idle: "bg-idle-soft text-idle", good: "bg-good-soft text-good", warn: "bg-warn-soft text-warn", bad: "bg-bad-soft text-bad", live: "bg-ultra-soft text-white" }[tone];
@@ -51,7 +52,7 @@ export default function CmoPage() {
   // Old Ads Studio links arrive with ?tab=ads.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
-    if (q.get("tab") === "ads") setTab("ads");
+    if (["ads", "week"].includes(q.get("tab") ?? "")) setTab(q.get("tab")!);
     // A brand's page links here with its id, so the goal is for that brand.
     if (q.get("brand")) setBrandId(q.get("brand")!);
   }, []);
@@ -91,7 +92,8 @@ export default function CmoPage() {
         <p className="mt-3 text-ink-2 text-[17px]">One command is enough. {AGENT_NAME} studies the market, the Strategist writes the full strategy, and the team makes the posts, ads and finished videos, then learns from the results.</p>
       </header>
 
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: "goals", label: "Goals" }, { id: "ads", label: "Brands and ads" }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ id: "goals", label: "Goals" }, { id: "week", label: "This week" }, { id: "ads", label: "Brands and ads" }]} />
+      {tab === "week" && <WeekOverview />}
       {tab === "ads" && <EmberBrands />}
       {tab === "goals" && <>
       <form onSubmit={start} className="rounded-2xl border border-line bg-surface p-3 mb-4 focus-within:border-ultra">
@@ -385,7 +387,7 @@ function PostCard({ post, busy, act }: { post: any; busy: string | null; act: (k
         {post.error && <p className="text-[13px] text-bad whitespace-pre-line">{post.error}</p>}
         <div className="flex flex-wrap gap-1.5 pt-2 mt-auto border-t border-line">
           {post.status === "awaiting_approval" && <Button small busy={busy === `ok-${post.id}`} onClick={() => act(`ok-${post.id}`, `/api/cmo/posts/${post.id}/approve`, {}, "Approved")}><Check size={14} aria-hidden /> Approve</Button>}
-          {["awaiting_approval", "scheduled", "planned"].includes(post.status) && <Button small variant="ghost" onClick={() => act(`skip-${post.id}`, `/api/cmo/posts/${post.id}/skip`)}>Skip</Button>}
+          {["awaiting_approval", "scheduled", "in_buffer", "planned"].includes(post.status) && <Button small variant="ghost" onClick={() => act(`skip-${post.id}`, `/api/cmo/posts/${post.id}/skip`)}>Skip</Button>}
           {post.resourceId && <a href={`/api/resources/${post.resourceId}/file`} download className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold text-ink-2 hover:bg-plane-2"><Download size={14} aria-hidden /> Download</a>}
           {post.caption && <Button small variant="ghost" onClick={async () => { await navigator.clipboard.writeText(caption).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>{copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />} {copied ? "Copied" : "Copy caption"}</Button>}
           {post.resourceId && !out && ["scheduled", "awaiting_approval", "failed"].includes(post.status) && <Button small variant="secondary" busy={busy === `pub-${post.id}`} onClick={() => confirm("Post this to its channels now?") && act(`pub-${post.id}`, `/api/cmo/posts/${post.id}/publish-now`, {}, "Posting now")}><Send size={14} aria-hidden /> Post now</Button>}

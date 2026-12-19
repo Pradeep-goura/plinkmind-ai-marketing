@@ -46,7 +46,7 @@ export async function createProject(url: string, competitors: string[]) {
     try {
       return new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname.replace(/^www\./, "");
     } catch {
-      throw new ApiError(400, "Enter a website address, such as plinkmind.world.", "VALIDATION");
+      throw new ApiError(400, "Enter a website address, such as plinkmind.tech.", "VALIDATION");
     }
   })();
   const [row] = await db.insert(schema.adProjects).values({ name: host, url, competitorNames: competitors }).returning();

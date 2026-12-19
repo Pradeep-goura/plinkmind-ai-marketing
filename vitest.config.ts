@@ -8,10 +8,16 @@ export default defineConfig({
     testTimeout: 30000,
     hookTimeout: 60000,
     pool: "forks",
+    setupFiles: ["./tests/helpers/stub-openverse.ts"],
     env: {
       DATABASE_URL: process.env.TEST_DATABASE_URL || "memory://",
       AUTH_SECRET: "test-secret-for-automated-tests-only",
       STORAGE_DIR: "./data/test-files",
+      OUTPUT_DIR: "./data/test-output",
+      // Tests never reach the real internet for pictures. A test that needs one runs its own stand-in.
+      OPENVERSE_URL: "http://127.0.0.1:9",
+      AI_HORDE_URL: "http://127.0.0.1:9",
+      PICTURE_RETRY_MS: "5",
     },
   },
 });

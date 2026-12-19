@@ -12,7 +12,9 @@ import { logActivity } from "@/lib/activity";
 import { getSetting } from "@/lib/settings";
 import { getStorage } from "@/lib/storage";
 import { createFileResource } from "@/services/resources";
+import { captionStrip, captionStripHeight, type Caption } from "./captions";
 import { renderCreative } from "./template-creative";
+import { speak, voiceForProject, voiceTrack, type Voice } from "./voice";
 
 const run = promisify(execFile);
 
@@ -77,10 +79,40 @@ export function motionFilter(i: number, width: number, height: number, durationS
 const TEXT_IN = `format=rgba,fade=t=in:st=0.1:d=0.45:alpha=1`;
 const TEXT_RISE = `y='70*pow(max(0,1-t/0.6),2)'`;
 
+/** Seconds of quiet before and after a spoken line in its scene. */
+const LEAD = 0.2;
+const TAIL = 0.35;
+
+/** Draws every caption once and writes the list that tells ffmpeg when to show it. */
+async function captionList(captions: Caption[], total: number, width: number, height: number, dir: string) {
+  await writeFile(path.join(dir, "caption-none.png"), await captionStrip("", width, height));
+  const lines = ["ffconcat version 1.0"];
+  let at = 0;
+  const show = (file: string, until: number) => {
+    if (until - at < 0.001) return;
+    lines.push(`file ${file}`, `duration ${(until - at).toFixed(3)}`);
+    at = until;
+  };
+  for (const [i, c] of captions.entries()) {
+    show("caption-none.png", c.start);
+    await writeFile(path.join(dir, `caption-${i}.png`), await captionStrip(c.text, width, height));
+    show(`caption-${i}.png`, c.end);
+  }
+  show("caption-none.png", total);
+  lines.push("file caption-none.png");
+  const file = path.join(dir, "captions.ffconcat");
+  await writeFile(file, lines.join("\n"));
+  return file;
+}
+
 export async function renderVideoFile(opts: {
-  scenes: { durationSec: number; onScreenText: string; visual?: string; background?: Buffer | null; clipPath?: string | null }[];
+  scenes: { durationSec: number; onScreenText: string; voiceover?: string; visual?: string; background?: Buffer | null; clipPath?: string | null }[];
   format: string;
   audioPath?: string | null;
+  /** Speaks each scene's voiceover. A scene gets longer when its line needs more time. */
+  voice?: Voice | null;
+  /** Receives the captions that were drawn, with their times in the finished video. */
+  onCaptions?: (captions: Caption[]) => void;
   badge?: string;
   primaryColor?: string;
   inkColor?: string;
@@ -92,12 +124,18 @@ export async function renderVideoFile(opts: {
   const { width, height } = VIDEO_FORMATS[opts.format] ?? VIDEO_FORMATS.vertical;
   const dir = await mkdtemp(path.join(os.tmpdir(), "pm-video-"));
   try {
+    const spoken = opts.voice ? await speak(opts.scenes.map((s) => s.voiceover ?? ""), opts.voice) : [];
+    const scenes = opts.scenes.map((s, i) => ({ ...s, durationSec: spoken[i] ? Math.max(s.durationSec, Number((LEAD + spoken[i]!.seconds + TAIL).toFixed(2))) : s.durationSec }));
+    const starts = scenes.map((_, i) => scenes.slice(0, i).reduce((n, s) => n + s.durationSec, 0));
+    const hasVoice = spoken.some(Boolean);
+    const captions = spoken.flatMap((line, i) => (line?.captions ?? []).map((c) => ({ ...c, start: starts[i] + LEAD + c.start, end: starts[i] + LEAD + c.end })));
+    opts.onCaptions?.(captions);
     const args: string[] = ["-y"];
     let total = 0;
     // Inputs are numbered in the order they are added. A clip scene adds two: the footage, then its text layer.
     let input = 0;
     const filters: string[] = [];
-    for (const [i, scene] of opts.scenes.entries()) {
+    for (const [i, scene] of scenes.entries()) {
       const fade = Math.min(0.3, scene.durationSec / 4);
       // The first frame is the picture people see before they press play, so the video does not start from black.
       const fades = `${i === 0 ? "" : `fade=t=in:st=0:d=${fade},`}fade=t=out:st=${(scene.durationSec - fade).toFixed(2)}:d=${fade}`;
@@ -135,15 +173,36 @@ export async function renderVideoFile(opts: {
       }
       total += scene.durationSec;
     }
-    const n = opts.scenes.length;
+    const n = scenes.length;
     const audioInput = input;
-    if (opts.audioPath) args.push("-i", opts.audioPath);
+    if (hasVoice) {
+      const voiceFile = path.join(dir, "voice.wav");
+      await writeFile(voiceFile, voiceTrack(spoken.flatMap((line, i) => (line ? [{ start: starts[i] + LEAD, pcm: line.pcm }] : [])), total));
+      args.push("-i", voiceFile);
+      // Chosen audio plays quietly under the voice, and repeats if it is shorter than the video.
+      if (opts.audioPath) args.push("-stream_loop", "-1", "-i", opts.audioPath);
+    } else if (opts.audioPath) args.push("-i", opts.audioPath);
     else args.push("-f", "lavfi", "-t", String(total), "-i", "anullsrc=channel_layout=stereo:sample_rate=44100");
-    const concat = `${opts.scenes.map((_, i) => `[v${i}]`).join("")}concat=n=${n}:v=1:a=0[video]`;
+    const concat = `${opts.scenes.map((_, i) => `[v${i}]`).join("")}concat=n=${n}:v=1:a=0[${captions.length ? "scenes" : "video"}]`;
+    const last: string[] = [];
+    if (captions.length) {
+      const list = await captionList(captions, total, width, height, dir);
+      args.push("-f", "concat", "-safe", "0", "-i", list);
+      const captionInput = audioInput + (hasVoice && opts.audioPath ? 2 : 1);
+      // Above the headline, and clear of the buttons that Reels and Shorts draw at the bottom.
+      const y = Math.round(height * (height > width ? 0.5 : 0.4) - captionStripHeight(width, height) / 2);
+      last.push(`[${captionInput}:v]format=rgba,fps=30[captions]`, `[scenes][captions]overlay=x=0:y=${y}:eof_action=pass,format=yuv420p[video]`);
+    }
+    if (hasVoice) {
+      const level = "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100,aformat=channel_layouts=stereo";
+      last.push(opts.audioPath
+        ? `[${audioInput}:a]${level}[speech];[${audioInput + 1}:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.12[music];[speech][music]amix=inputs=2:duration=first:normalize=0[audio]`
+        : `[${audioInput}:a]${level}[audio]`);
+    }
     const output = path.join(dir, "output.mp4");
     args.push(
-      "-filter_complex", [...filters, concat].join(";"),
-      "-map", "[video]", "-map", `${audioInput}:a`,
+      "-filter_complex", [...filters, concat, ...last].join(";"),
+      "-map", "[video]", "-map", hasVoice ? "[audio]" : `${audioInput}:a`,
       "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
       "-c:a", "aac", "-b:a", "128k",
       "-t", String(total), "-movflags", "+faststart", output,
@@ -186,10 +245,12 @@ export async function startRender(projectId: string) {
       }),
     );
     const audio = await resourceFile(project.audioResourceId);
-    const data = await renderVideoFile({ scenes, format: project.format, audioPath: audio ? storage.localPath(audio.storageKey!) : null, primaryColor: brand.primary, inkColor: brand.ink, brandName: other?.name, badge: project.plan.aiDisclosure ? "AI-generated" : undefined });
+    const voice = await voiceForProject(project);
+    let captions: Caption[] = [];
+    const data = await renderVideoFile({ voice, onCaptions: (c) => (captions = c), scenes, format: project.format, audioPath: audio ? storage.localPath(audio.storageKey!) : null, primaryColor: brand.primary, inkColor: brand.ink, brandName: other?.name, badge: project.plan.aiDisclosure ? "AI-generated" : undefined });
     const resource = await createFileResource({
       title: `${project.title} (rendered video)`,
-      description: `${audio ? "Rendered from the storyboard with the selected audio." : "Rendered from the storyboard. Silent: no voice-over audio was selected."}${scenes.some((s) => s.clipPath) ? " Includes video clips." : ""}`,
+      description: `${captions.length ? `Rendered from the storyboard with the AI voice ${voice!.label}, and captions.` : audio ? "Rendered from the storyboard with the selected audio." : "Rendered from the storyboard. Silent: no voice-over."}${scenes.some((s) => s.clipPath) ? " Includes video clips." : ""}`,
       category: "content",
       trustLevel: "ai_draft",
       fileName: `${project.title.replace(/[^\w-]+/g, "-").slice(0, 60) || "video"}.mp4`,
@@ -197,7 +258,7 @@ export async function startRender(projectId: string) {
       campaignId: project.campaignId,
       createdBy: "video",
     });
-    await db.update(schema.videoProjects).set({ status: "rendered", outputResourceId: resource.id, error: null, updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
+    await db.update(schema.videoProjects).set({ status: "rendered", captions, outputResourceId: resource.id, error: null, updatedAt: new Date() }).where(eq(schema.videoProjects.id, projectId));
     // The CMO post or ad made from this video shows the newest file. A published post keeps the one that went out.
     await db.update(schema.cmoPosts).set({ resourceId: resource.id }).where(and(eq(schema.cmoPosts.videoProjectId, projectId), ne(schema.cmoPosts.status, "published")));
     await db.update(schema.ads).set({ resourceId: resource.id, updatedAt: new Date() }).where(eq(schema.ads.videoProjectId, projectId));

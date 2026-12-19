@@ -4,6 +4,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import type { PgliteDatabase } from "drizzle-orm/pglite";
+import { lockDatabase } from "./lock";
 import * as schema from "./schema";
 import { seedDatabase, recoverInterruptedWork } from "./seed";
 
@@ -35,15 +36,32 @@ async function open(): Promise<Db> {
       dataDir = process.env.PGLITE_DIR || path.join(process.cwd(), "data", "pg");
       mkdirSync(dataDir, { recursive: true });
     }
+    // A database in memory belongs to this process alone.
+    const unlock = dataDir.includes("://") ? async () => {} : await lockDatabase(dataDir);
     const client = new PGlite(dataDir);
     const liteDb = drizzle(client, { schema });
-    await migrate(liteDb, { migrationsFolder });
-    store.__pmDbClose = async () => client.close();
+    try {
+      await migrate(liteDb, { migrationsFolder });
+    } catch (err) {
+      await client.close().catch(() => {});
+      await unlock();
+      throw err;
+    }
+    store.__pmDbClose = async () => {
+      await client.close();
+      await unlock();
+    };
     db = liteDb;
   }
 
-  await seedDatabase(db);
-  await recoverInterruptedWork(db);
+  try {
+    await seedDatabase(db);
+    await recoverInterruptedWork(db);
+  } catch (err) {
+    // The next request opens it again, which needs this one closed.
+    await closeDb().catch(() => {});
+    throw err;
+  }
   return db;
 }
 

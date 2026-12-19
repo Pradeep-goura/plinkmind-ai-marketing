@@ -2,7 +2,7 @@ import { asc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { route } from "@/lib/api";
 import { logActivity } from "@/lib/activity";
-import { getImageConfig, getLimits, getMetaConfig, getTavilyKey, getVideoConfig } from "@/lib/settings";
+import { getImageConfig, getLimits, getMetaConfig, getTavilyKey, firstReadyVideo } from "@/lib/settings";
 import { getProject, syncVideoAds } from "@/ads/generate";
 import { recoverAdProjects } from "@/ads/projects";
 
@@ -15,7 +15,7 @@ export const GET = route<{ id: string }>(async (_req, { id }) => {
     db.select().from(schema.ads).where(eq(schema.ads.projectId, id)).orderBy(asc(schema.ads.createdAt)),
     getMetaConfig(),
     getImageConfig(),
-    getVideoConfig(),
+    firstReadyVideo().then((x) => x.cfg),
     getLimits(),
     getTavilyKey(),
   ]);

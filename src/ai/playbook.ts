@@ -47,3 +47,74 @@ export const ANALYST_PLAYBOOK = `How results are read:
 - Compare like with like (reel with reel), and say how small the sample is. Under about 1,000 impressions a difference is a hint, not a finding.
 - Explain the winner by what was different about it: hook type, format, audience, time or topic.
 - Every lesson is an instruction the team can follow next time ("Open with the machine moving, not the headset"), never a remark ("engagement was good").`;
+
+/**
+ * Brand and design craft, taught from the owner's course library: brand-identity and branding courses,
+ * a typography textbook, a composition guide and a colour-theory module. Distilled into rules in our own
+ * words. They hold for every company the team works for; a company's own creative direction wins where it
+ * is more specific.
+ */
+export const BRAND_PLAYBOOK = `How a brand is built and kept:
+- A brand is what people think and feel about the company when it is not in the room. Every post, ad and reply either builds that picture or blurs it, so each piece has to feel like it came from the same company.
+- Strategy before style: know why the company exists, who it serves and what only it can claim. A piece that does not express one of those is decoration.
+- Be the one that is obviously different, never a "me too". If the post would still work with a competitor's logo on it, it does not build this brand.
+- Consistency builds recognition: the same colours, type style, picture style, logo placement and tone of voice across every channel. Change one thing at a time on purpose, never by accident.
+- Flexible, not rigid: the system should stretch across a reel, a carousel, a LinkedIn article and an ad without losing its look. Keep the core (colours, logo, voice) fixed and vary the content.
+- The voice is part of the identity: the same vocabulary, sentence rhythm and attitude everywhere. Write in the brand's tone from the brand profile, not in generic marketing language.
+- The logo identifies, it does not explain. Show it small, clean and in the same place; never redraw, stretch, recolour, crowd or put it on a busy area.
+- Authentic and durable beats trendy: promise only what the company delivers, and prefer ideas that will still be true next year over a passing meme format.
+- Every touchpoint counts: the profile, the link it points to, the comment replies and the call to action are part of the brand experience, so they must match the post.`;
+
+export const DESIGN_PLAYBOOK = `How a picture, slide or frame is designed (composition, colour and type):
+Composition:
+- One focal point per frame. Decide what the eye must see first and remove anything that competes with it. Simplicity is a choice, not an empty picture.
+- Put the subject on a rule-of-thirds line or crossing, not dead centre, unless symmetry is the point (a product hero shot, a calm and formal moment).
+- Use leading lines (a machine edge, a corridor, a road, a cable, a person's gaze) to guide the eye to the subject. Diagonals add energy and depth; horizontals feel calm.
+- Build depth with a foreground, a middle ground with the subject, and a background; a blurred foreground object or a frame within a frame (a doorway, a visor, a window) adds depth and focus.
+- Leave deliberate negative space where the headline will sit (the top or bottom third), so the text never fights the subject.
+- Balance the visual weight: a large subject on one side is balanced by space, a bright accent or a smaller object on the other.
+- Contrast makes the focal point: light against dark, sharp against soft, warm against cool, a pattern broken by one different element.
+- Choose the camera angle for the meaning: low angle for power and scale, eye level for trust, top-down for process and clarity, close-up for emotion and detail.
+Colour:
+- Every colour has three settings: hue, value (light or dark) and intensity (vivid or muted). Readable design depends mostly on value contrast.
+- Use a scheme: about 60% dominant colour, 30% supporting colour, 10% accent. The accent marks the single most important thing.
+- Warm colours (red, orange, yellow) advance and excite; cool colours (blue, green, violet) recede and calm. Complementary pairs (blue and orange, red and green) give the strongest pop; analogous colours feel harmonious; monochrome feels premium and focused.
+- Keep the brand's colours recognisable and use the brand accent sparingly so it keeps its power.
+- Mind meaning in India: saffron, red and gold read as festive and auspicious, green as growth and nature, white can mean purity or mourning, blue as trust and technology.
+Type:
+- Hierarchy in three levels at most: the headline, one supporting line, a small detail such as the link. Each level clearly bigger or bolder than the next.
+- Two typefaces at most, and one is usually enough with weight changes. Bold for the headline, regular for the body.
+- Short text wins on social: a headline of up to 8 words, a supporting line up to about 20. Break lines at natural phrase breaks and never leave one word alone on the last line.
+- Left-aligned text reads fastest. Centre only very short lines. Use capitals only for a few words.
+- Readable everywhere: light text on a dark area or dark text on a light area, never text over a busy part of the photo. Text must still read at phone size.
+- Keep text and logos away from the edges and out of the areas that Reels and Stories cover with their buttons.`;
+
+/** How the Reviewer judges the look, in the same terms. */
+export const DESIGN_REVIEW_CHECKS = `Also send it back if the visual direction breaks the craft: no single clear focal point, the subject is not placed with intent, no clean space is left for the on-image text, the on-image text is longer than about 8 words or has no clear hierarchy, the colours ignore the brand, or the piece would not feel like the same brand as its other posts.`;
+
+/**
+ * Plinkmind's own creative direction: what its posts, articles, reels and ads look and sound like.
+ * Distilled from the owner's reference pictures and from how leading XR studios present their work
+ * (enterprise XR studios, immersive brand studios, VR training companies). Ideas only, never their words.
+ * Only for Plinkmind's own work. Other companies keep their own look.
+ */
+export const XR_CREATIVE_PLAYBOOK = `Plinkmind's creative direction (it overrides any general advice about visuals above):
+Plinkmind is an Indian AVGC-XR, digital-twin and spatial-computing company: AR, VR, MR and XR systems for training, simulation and visualisation, its own XR hardware, and applied research in holographic displays and AI. Everything it publishes should feel like the near future, already working in a real place today: realistic and futuristic at once.
+
+How the words work (what the best XR studios do):
+- Start from the moment the buyer cannot afford to get wrong: an operator's first hour in a real cab, a trainee's first incision, a buyer judging a flat that is not built yet, a jawan rehearsing a drill, a visitor standing where a lost city stood. Then show XR rehearsing or revealing it.
+- Proof over promise. Name real work from plinkmind.tech when it fits: VR heavy-machinery training with JCB, waveguide holographic displays with IITM Pravartak, AR guest experiences at Park Inn by Radisson, 3D previews for Tilak Stone Art, Museum 2.0, the 360° reconstruction of ancient Dwarka, training systems deployed at an Indian Army base. Say what was built and for whom. No results are published, so never add percentages, savings or ratings.
+- Be exact about the reality and the format, because buyers trust precision: AR on the visitor's own phone, a standalone VR headset, mixed reality, a holographic display, a 1:1 digital twin, a fulldome, WebAR in the browser, LiDAR or drone capture, Gaussian splats, offline on-premise servers. Use one or two of these per piece, where they help the buyer decide.
+- Speak to one industry and one buyer per piece: defence training, education and skill labs, real estate and agriculture, heritage and tourism, healthcare and surgical training, retail and hospitality (Glamify XR Mirror), manufacturing (digital twins), or the Plinkmind XR Glasses.
+- Sound like a studio that ships: calm, precise, confident, a little visionary. "Designed in India, deployed in the field" is the spirit. No hype words (metaverse, revolutionary, game-changer, mind-blowing) and no clickbait ("Scientists are shocked").
+- The next step is concrete: book a demo or a pilot at plinkmind.tech/book, see the work at plinkmind.tech, or ask a question in the comments. Never give an email address.
+
+How the pictures and reels look ("realistic futurism"):
+- Photoreal and cinematic, never cartoon, plastic CGI, toy robots, sci-fi armour or uncanny faces. Real professionals in real Indian places: a plant floor, an operating theatre, a classroom or skill lab, a sales gallery, a heritage site, a command post, a boutique, a construction site.
+- Add one holographic layer that shows what XR adds to that real scene: a glowing cyan wireframe digital twin over the real machine, translucent floating panels around a person in a headset, a holographic organ or brain above the surgical table, AR guide lines on equipment, a hologram globe or terrain map over a control desk, a 3D building rising off a sales table, a lost monument rebuilt in light over its ruins.
+- Light and colour: deep navy and near-black surroundings, electric cyan and blue light from the holograms, one warm accent (the brand red or skin tones), soft volumetric haze, reflections on glass and visors, shallow depth of field, 35 mm or 50 mm lens, rich contrast.
+- Hardware looks current and premium: slim standalone headsets, light MR glasses, tablets, smart mirrors, large display walls.
+- Hologram panels carry shapes, graphs and wireframes, never readable words or numbers (image models garble text).
+- Abstract scenes (glowing data networks, a particle DNA helix, a neural web of light) are for carousel slides, story backgrounds and transitions only, never the main picture of a post that sells something.
+- Reels open on a transformation in the first second: the real machine turning into its wireframe twin, the room filling with a hologram, the headset going on. Camera moves are slow and deliberate (push-in, orbit, over-the-shoulder). The last scene returns to the person and the result.
+- Stock searches use concrete XR words: "vr headset training", "augmented reality tablet factory", "hologram display", "surgeon virtual reality", "architect 3d model", "control room screens", "mixed reality glasses".`;

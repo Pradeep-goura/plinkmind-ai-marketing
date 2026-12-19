@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import { api, formatDate, useApi } from "@/lib/client";
 import { Button, ErrorBanner, Field, Input, Loading, Notice, PageHeader, Panel, Select, Tabs, Textarea, useToast } from "@/components/ui";
+import { BufferSettings } from "@/components/buffer-settings";
+import { CanvaSettings } from "@/components/canva-settings";
+import { VoiceSettings } from "@/components/voice-settings";
 
 /** A second AI provider that takes over when the main one is busy, down or out of its free allowance. */
 function BackupLlm({ data, busy, save }: { data: any; busy: string | null; save: (key: string, body: object, done?: string) => Promise<void> }) {
@@ -53,6 +56,16 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<unknown>(null);
   const { toast, toastNode } = useToast();
+
+  // Canva sends the owner back with ?tab=cmo&canva=connected.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("tab") !== "cmo") return;
+    setTab("cmo");
+    if (q.get("canva") === "connected") toast("Canva connected");
+    window.history.replaceState(null, "", "/settings");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!data) return;
@@ -125,7 +138,7 @@ export default function SettingsPage() {
         </div>
       )}
 
-      {tab === "cmo" && <CmoSettings data={data} busy={busy} save={save} />}
+      {tab === "cmo" && <CmoSettings data={data} busy={busy} save={save} toast={toast} />}
       {tab === "media" && (
         <div className="grid lg:grid-cols-2 gap-4 items-start">
           <Panel title="AI image provider">
@@ -159,14 +172,24 @@ export default function SettingsPage() {
               busy={busy === "video"}
               onSave={(v, extra) => save("video", { video: { ...v, apiKey: v.apiKey || undefined, ...extra } }, extra ? "Key removed" : "Video provider saved")}
             />
-            <VideoProviderPanel
-              title="Backup video provider"
-              intro="Optional. When the main provider fails or blocks a clip, the same clip is tried once with this one. Google Gemini often blocks videos of realistic people, so a second provider such as the free Agnes or Zhipu one, or Replicate (Wan 2.2 fast, about $0.05 a clip), helps."
-              info={data.videoBackup}
-              presets={data.videoPresets}
-              busy={busy === "videoBackup"}
-              onSave={(v, extra) => save("videoBackup", { videoBackup: { ...v, apiKey: v.apiKey || undefined, ...extra } }, extra ? "Key removed" : "Backup provider saved")}
-            />
+            {/* Every backup that is set up is shown, plus one empty slot to add the next. */}
+            {data.videoBackups
+              .filter((b: any, i: number) => i === 0 || b.effective.provider || data.videoBackups[i - 1].effective.provider)
+              .map((b: any) => (
+                <VideoProviderPanel
+                  key={b.slot}
+                  title={`Backup video provider ${b.slot}`}
+                  intro={
+                    b.slot === 1
+                      ? "Optional. When the main provider fails, blocks a clip or reaches its limit, the clip moves to backup 1, then 2, 3 and 4 in turn. A backup can be another provider, or the same one with another account's key. Google Gemini often blocks videos of realistic people, so the free Agnes or Zhipu, or Replicate (Wan 2.2 fast, about $0.05 a clip), helps."
+                      : `Optional. Tried when backup ${b.slot - 1} also fails or reaches its limit.`
+                  }
+                  info={b}
+                  presets={data.videoPresets}
+                  busy={busy === `videoBackup${b.slot}`}
+                  onSave={(v, extra) => save(`videoBackup${b.slot}`, { videoBackup: { ...v, slot: b.slot, apiKey: v.apiKey || undefined, ...extra } }, extra ? "Key removed" : `Backup provider ${b.slot} saved`)}
+                />
+              ))}
             <Panel title="Meta Ads">
               <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("meta", { meta: { ...meta, accessToken: meta.accessToken || undefined } }, "Meta Ads saved"); setMeta({ ...meta, accessToken: "" }); }}>
                 <Notice>Lets Ember launch ads, read results and search competitor ads. Ads are always created paused. Nothing spends money until you select Go live and confirm the budget.</Notice>
@@ -197,6 +220,7 @@ export default function SettingsPage() {
                 <p className="text-[13px] text-ink-3">After saving, test the connection on the Integrations page.</p>
               </form>
             </Panel>
+            <VoiceSettings toast={toast} />
             <Panel title="Free stock video">
               <div className="space-y-4">
                 <Notice>Free, real video footage for storyboard scenes, with no queue and no AI. Add a key from either site. If both are set, Pexels is used, because it can find vertical footage.</Notice>
@@ -332,7 +356,7 @@ function VideoProviderPanel({ title, intro, info, presets, busy, onSave }: { tit
 }
 
 /** The AI CMO, its public address, WhatsApp and LinkedIn. */
-function CmoSettings({ data, busy, save }: { data: any; busy: string | null; save: (key: string, body: object, done?: string) => Promise<void> }) {
+function CmoSettings({ data, busy, save, toast }: { toast: (text: string) => void; data: any; busy: string | null; save: (key: string, body: object, done?: string) => Promise<void> }) {
   const [cmo, setCmo] = useState({ ...data.cmo });
   const [voice, setVoice] = useState({ ...data.voice });
   const [publicUrl, setPublicUrl] = useState(data.publicUrl ?? "");
@@ -390,6 +414,8 @@ function CmoSettings({ data, busy, save }: { data: any; busy: string | null; sav
             <Button type="submit" busy={busy === "voice"}>Save voice and rules</Button>
           </form>
         </Panel>
+        <BufferSettings toast={toast} />
+        <CanvaSettings toast={toast} />
         <Panel title="Public address of this app">
           <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("publicUrl", { publicUrl }, "Public address saved"); }}>
             <Notice>WhatsApp sends messages to this address, and Instagram downloads posts from it. Use your domain, or the trycloudflare link while testing. A quick tunnel link changes every time it restarts, so update it here and in the WhatsApp dashboard when it does.</Notice>

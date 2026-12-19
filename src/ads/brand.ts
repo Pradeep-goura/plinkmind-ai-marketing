@@ -5,7 +5,7 @@ import type { BrandLook } from "@/db/schema";
 
 type Project = Pick<typeof schema.adProjects.$inferSelect, "id" | "name" | "url" | "brand">;
 
-export const OWN_SITE = "plinkmind.world";
+export const OWN_SITE = "plinkmind.tech";
 /** Read when no brand has been scanned yet. Set CMO_WEBSITE to use another site, or to nothing to skip the scan. */
 export const defaultSite = () => (process.env.CMO_WEBSITE ?? OWN_SITE).trim();
 

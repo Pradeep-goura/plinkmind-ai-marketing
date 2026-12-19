@@ -4,6 +4,7 @@ import { getDb, schema } from "@/db";
 import { ApiError, notFound, parseBody, route } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { startRender } from "@/media/video";
+import { VOICES } from "@/media/voice";
 import { videoPlanSchema } from "@/ai/output";
 
 async function getProject(id: string) {
@@ -19,6 +20,7 @@ const patchSchema = z.object({
   title: z.string().trim().min(1).max(160).optional(),
   format: z.enum(["vertical", "square", "horizontal"]).optional(),
   audioResourceId: z.string().uuid().nullable().optional(),
+  voice: z.enum(["none", ...VOICES.map((v) => v.id)] as [string, ...string[]]).nullable().optional(),
   scenes: z
     .array(
       z.object({
@@ -49,7 +51,7 @@ export const PATCH = route<{ id: string }>(async (req, { id }) => {
       ...fields,
       ...(scenes ? { plan: { ...project.plan!, scenes } } : {}),
       // A changed storyboard no longer matches the earlier render.
-      ...(project.status === "rendered" && (scenes || fields.format || fields.audioResourceId !== undefined) ? { status: "planned" } : {}),
+      ...(project.status === "rendered" && (scenes || fields.format || fields.audioResourceId !== undefined || fields.voice !== undefined) ? { status: "planned" } : {}),
       updatedAt: new Date(),
     })
     .where(eq(schema.videoProjects.id, id))

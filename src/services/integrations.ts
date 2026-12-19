@@ -1,4 +1,6 @@
 // The Integrations page reads this list. Status values come from real configuration and real test results.
+import { bufferKey } from "@/buffer/client";
+import { canvaStatus } from "@/canva/client";
 import { getImageConfig, getLlmConfig, getMetaConfig, getWhatsAppConfig, getLinkedInConfig, getDevtoConfig, getBlogConfig, getPublicBaseUrl, getPublishWebhook, getSetting, getTavilyKey, getVideoConfig, LLM_PRESETS, setSetting, VIDEO_PRESETS } from "@/lib/settings";
 import { findFfmpeg } from "@/media/video";
 
@@ -34,6 +36,8 @@ export async function listIntegrations(): Promise<Integration[]> {
     getMetaConfig(),
   ]);
   const [wa, li, publicUrl, devto, blog] = await Promise.all([getWhatsAppConfig(), getLinkedInConfig(), getPublicBaseUrl(), getDevtoConfig(), getBlogConfig()]);
+  const buffer = await bufferKey();
+  const canva = await canvaStatus();
   const preset = llm.provider ? LLM_PRESETS[llm.provider] : null;
   const notBuilt = (id: string, group: string, name: string, detail: string): Integration => ({ id, group, name, status: "not_built", detail, cost: "Free API access, approval or sign-in may be required", testable: false });
 
@@ -141,6 +145,24 @@ export async function listIntegrations(): Promise<Integration[]> {
       cost: "Free",
       testable: Boolean(meta.accessToken && meta.instagramUserId),
       lastTest: tests["instagram"],
+    },
+    {
+      id: "canva",
+      group: "AI CMO",
+      name: "Canva editing",
+      status: canva.connected ? "ready" : "not_configured",
+      detail: canva.connected ? "Open a weekly post in Canva, change it and bring it back. It then waits for your approval again." : "Optional. Connect your own Canva app in Settings, AI CMO and WhatsApp. Until then, designs can be downloaded and opened in Canva by hand.",
+      cost: "Uses only Canva features without a listed plan requirement. Pro elements need Canva Pro.",
+      testable: false,
+    },
+    {
+      id: "buffer",
+      group: "AI CMO",
+      name: "Buffer scheduling",
+      status: buffer ? "ready" : "not_configured",
+      detail: buffer ? "Posts you approve go into Buffer's schedule. Choose each company's channels in Settings, AI CMO and WhatsApp." : "Optional. Posts at the planned time, also when this computer is off. Add your API key in Settings, AI CMO and WhatsApp.",
+      cost: "Buffer has a free plan with a limited number of channels and scheduled posts.",
+      testable: false,
     },
     {
       id: "linkedin",

@@ -4,7 +4,7 @@ import { and, desc, eq, gte } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { logActivity } from "@/lib/activity";
 import { ApiError } from "@/lib/api";
-import { getLimits, getVideoConfig, VIDEO_PRESETS, type VideoConfig } from "@/lib/settings";
+import { getLimits, getVideoConfig, getVideoSlots, slotNumber, videoSlotLabel, VIDEO_PRESETS, type VideoConfig, type VideoSlot } from "@/lib/settings";
 import { getStorage } from "@/lib/storage";
 import { createFileResource } from "@/services/resources";
 import { footageRunning } from "./auto-footage";
@@ -82,8 +82,7 @@ const BUSY_ATTEMPTS_WITH_BACKUP = 3;
 function retryWhenBusy(clip: ClipRow, cfg: VideoConfig, req: ClipRequest) {
   if (active.has(clip.id)) return;
   const run = (async () => {
-    const backup = await getVideoConfig("backup");
-    const hasBackup = !backup.problem && (backup.provider !== cfg.provider || backup.model !== cfg.model);
+    const hasBackup = Boolean(await nextSlot(clip));
     const attempts = hasBackup ? BUSY_ATTEMPTS_WITH_BACKUP : BUSY_ATTEMPTS;
     let last = "";
     for (let attempt = 1; attempt <= attempts; attempt++) {
@@ -114,27 +113,32 @@ async function fail(clip: ClipRow, message: string) {
   await logActivity({ level: "error", action: "AI clip failed", detail: message.slice(0, 300), actor: "video" });
 }
 
-/** Which saved provider made a clip: the main one, the backup one, or neither any more. */
-async function configFor(clip: Pick<ClipRow, "provider" | "model">) {
-  const slots = await Promise.all((["main", "backup"] as const).map(async (slot) => ({ slot, cfg: await getVideoConfig(slot) })));
+/** Which saved provider made a clip: its slot, or none when that provider was changed or removed. */
+async function configFor(clip: Pick<ClipRow, "provider" | "model" | "providerSlot">) {
+  const slots = await getVideoSlots();
   const ready = slots.filter((x) => !x.cfg.problem && x.cfg.provider === clip.provider);
+  if (clip.providerSlot != null) return ready.find((x) => x.slot === clip.providerSlot) ?? null;
   // A job is followed by its id, so the same provider is enough. An exact model match decides between two.
   return ready.find((x) => x.cfg.model === clip.model) ?? ready[0] ?? null;
 }
 
+/** The next backup after the one that made this clip, skipping slots that are not set up. */
+async function nextSlot(clip: Pick<ClipRow, "provider" | "model" | "providerSlot">) {
+  const from = clip.providerSlot ?? (await configFor(clip))?.slot ?? 0;
+  return (await getVideoSlots()).find((x) => x.slot > from && !x.cfg.problem && x.cfg.provider) ?? null;
+}
+
 /**
- * After the main provider fails or blocks a clip, the same scene is tried once with the backup provider.
- * Returns the new clip, or null when there is no backup or the clip already came from it.
+ * When a provider fails, blocks a clip or reaches its limit, the same scene moves on to the next backup.
+ * That one moves on in turn, so the clip goes down the whole list until one works.
+ * Returns the new clip, or null when no backup is left.
  */
 async function tryBackup(clip: ClipRow): Promise<ClipRow | null> {
-  const from = await configFor(clip);
-  const backup = await getVideoConfig("backup");
-  if (backup.problem || !backup.provider || from?.slot === "backup") return null;
-  if (backup.provider === clip.provider && backup.model === clip.model) return null;
+  const next = await nextSlot(clip);
+  if (!next) return null;
   try {
-    const next = await startClip({ projectId: clip.projectId, sceneIndex: clip.sceneIndex, prompt: clip.prompt }, "backup");
-    await setClip(clip.id, { error: `${clip.error ?? ""} Trying ${VIDEO_PRESETS[backup.provider].name} instead.`.trim().slice(0, 500) });
-    return next;
+    await setClip(clip.id, { error: `${clip.error ?? ""} Trying ${VIDEO_PRESETS[next.cfg.provider!].name} (${videoSlotLabel(next.slot)}) instead.`.trim().slice(0, 500) });
+    return await startClip({ projectId: clip.projectId, sceneIndex: clip.sceneIndex, prompt: clip.prompt }, next.slot);
   } catch (err) {
     await logActivity({ level: "warn", action: "Backup video provider could not start", detail: err instanceof Error ? err.message.slice(0, 300) : "", actor: "video" });
     return null;
@@ -174,13 +178,14 @@ function follow(clip: ClipRow, cfg: VideoConfig) {
   active.set(clip.id, run);
 }
 
-export async function startClip(input: { projectId: string; sceneIndex: number; prompt?: string; useSceneImage?: boolean; auto?: boolean }, slot: "main" | "backup" = "main"): Promise<ClipRow> {
+export async function startClip(input: { projectId: string; sceneIndex: number; prompt?: string; useSceneImage?: boolean; auto?: boolean }, which: VideoSlot = "main"): Promise<ClipRow> {
   const db = await getDb();
+  let slot = slotNumber(which);
   let cfg = await getVideoConfig(slot);
-  // With only a backup saved, the backup is used directly.
-  if (slot === "main" && cfg.problem) {
-    const backup = await getVideoConfig("backup");
-    if (!backup.problem) cfg = backup;
+  // When the main one is not set up, the first backup that is ready is used directly.
+  if (slot === 0 && cfg.problem) {
+    const ready = (await getVideoSlots()).find((x) => !x.cfg.problem);
+    if (ready) ({ slot, cfg } = ready);
   }
   if (cfg.problem || !cfg.provider) throw new ApiError(400, cfg.problem ?? "No AI video provider is set up.", "VIDEO_NOT_CONFIGURED");
   const [project] = await db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, input.projectId));
@@ -211,9 +216,9 @@ export async function startClip(input: { projectId: string; sceneIndex: number; 
   const aspectRatio = ASPECT[project.format] ?? "9:16";
   const [clip] = await db
     .insert(schema.videoClips)
-    .values({ projectId: project.id, sceneIndex: input.sceneIndex, prompt, provider: cfg.provider, model: cfg.model, durationSec, aspectRatio, status: "generating" })
+    .values({ projectId: project.id, sceneIndex: input.sceneIndex, prompt, provider: cfg.provider, model: cfg.model, providerSlot: slot, durationSec, aspectRatio, status: "generating" })
     .returning();
-  await logActivity({ action: "AI clip requested", detail: `${project.title}, scene ${input.sceneIndex + 1}, ${VIDEO_PRESETS[cfg.provider].name}${slot === "backup" ? " (backup)" : ""}`, actor: slot === "backup" || input.auto ? "video" : "user" });
+  await logActivity({ action: "AI clip requested", detail: `${project.title}, scene ${input.sceneIndex + 1}, ${VIDEO_PRESETS[cfg.provider].name}${slot ? ` (${videoSlotLabel(slot)})` : ""}`, actor: slot || input.auto ? "video" : "user" });
 
   const req = { prompt, durationSec, aspectRatio, image };
   let job: ClipJob;

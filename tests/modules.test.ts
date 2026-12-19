@@ -43,10 +43,13 @@ describe("shared resource library", () => {
     expect(ctx.text).toContain("[Approved brand asset]");
   });
 
-  it("does not present unconfirmed project names as verified", async () => {
+  it("uses only the case studies plinkmind.tech publishes, and forbids invented results", async () => {
     const db = await getDb();
-    const [row] = await db.select().from(schema.resources).where(eq(schema.resources.title, "Project names on the website (confirm before using as proof)"));
-    expect(row.trustLevel).toBe("unverified_assumption");
+    const [row] = await db.select().from(schema.resources).where(eq(schema.resources.title, "Case studies on plinkmind.tech"));
+    expect(row.sourceUrl).toBe("https://plinkmind.tech/work");
+    expect(row.textContent).toMatch(/never add numbers/);
+    // The award is not on the new website, so it still needs a person to confirm it.
+    expect(row.textContent).toMatch(/Hackathon.*ask before using it/s);
   });
 
   it("uploads and extracts text, keeping version history", async () => {
@@ -166,7 +169,7 @@ describe("exports", () => {
 
 describe("images", () => {
   it("makes a real PNG at the right size", async () => {
-    const png = await renderCreative({ width: 1080, height: 1350, heading: "See <it> & place it", body: "Long body ".repeat(30), footer: "plinkmind.world" });
+    const png = await renderCreative({ width: 1080, height: 1350, heading: "See <it> & place it", body: "Long body ".repeat(30), footer: "plinkmind.tech" });
     const meta = await sharp(png).metadata();
     expect(meta).toMatchObject({ format: "png", width: 1080, height: 1350 });
   });

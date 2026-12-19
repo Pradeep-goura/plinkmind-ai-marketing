@@ -1,6 +1,6 @@
 // The complete database structure. Run `npm run db:generate` after changing this file.
 import { sql } from "drizzle-orm";
-import { boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { boolean, doublePrecision, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -316,6 +316,10 @@ export const videoProjects = pgTable("video_projects", {
   plan: jsonb("plan").$type<VideoPlan>(),
   status: text("status").notNull().default("planning"),
   audioResourceId: uuid("audio_resource_id"),
+  /** A voice id, "none" for silent, or null to use the default voice from Settings. */
+  voice: text("voice"),
+  /** Captions of the last render, in seconds from the start. Empty when it had no voice-over. */
+  captions: jsonb("captions").$type<{ start: number; end: number; text: string }[]>(),
   outputResourceId: uuid("output_resource_id"),
   contentId: uuid("content_id"),
   workflowId: uuid("workflow_id"),
@@ -335,6 +339,8 @@ export const videoClips = pgTable(
     prompt: text("prompt").notNull(),
     provider: text("provider").notNull(),
     model: text("model").notNull(),
+    /** Which saved provider made it: 0 is the main one, 1 to 4 the backups. Empty for clips made before backups. */
+    providerSlot: integer("provider_slot"),
     durationSec: integer("duration_sec").notNull(),
     aspectRatio: text("aspect_ratio").notNull(),
     status: text("status").notNull().default("generating"),
@@ -427,6 +433,8 @@ export const adProjects = pgTable("ad_projects", {
   creators: jsonb("creators").$type<AiCreator[]>().notNull().default(sql`'[]'::jsonb`),
   /** The Meta campaign that holds this project's launched ads. */
   meta: jsonb("meta").$type<{ campaignId?: string; adsetId?: string; dailyBudget?: number; countries?: string[]; live?: boolean; syncedAt?: string } | null>(),
+  /** The Buffer channel this company posts on, for each network. Two companies never share one. */
+  bufferChannels: jsonb("buffer_channels").$type<Record<string, BufferChannelChoice>>().notNull().default(sql`'{}'::jsonb`),
   error: text("error"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -484,7 +492,21 @@ export type CmoLogEntry = { at: string; agent: string; to?: string; text: string
 
 export type CmoFormat = "image" | "reel" | "story" | "carousel" | "article";
 export type CmoChannel = "instagram" | "linkedin" | "devto" | "blog";
-export type CmoPlanPost = { ref: string; title: string; format: CmoFormat; channels: CmoChannel[]; day: number; time: string; pillar: string; brief: string };
+export type CmoPlanPost = {
+  ref: string;
+  title: string;
+  format: CmoFormat;
+  channels: CmoChannel[];
+  day: number;
+  time: string;
+  pillar: string;
+  brief: string;
+  /** Set on weekly campaigns, where every post has its own hook, angle, call to action and landing page. */
+  hook?: string;
+  angle?: string;
+  cta?: string;
+  landingUrl?: string;
+};
 
 export type CmoPlan = {
   summary: string;
@@ -548,7 +570,34 @@ export type CmoPostResult = {
   linkedin?: { postUrn: string; error?: string };
   devto?: { id: number; url: string };
   blog?: { path: string; url: string };
+  /** Some channels were handed to the owner to upload. */
+  manual?: boolean;
 };
+export type BufferChannelChoice = { id: string; name: string; type: string; organizationId: string };
+/** One channel's copy of a post in Buffer. "waiting": not there yet, tried again. "unknown": the answer was lost, so it is looked up first. */
+export type BufferPost = {
+  id?: string;
+  status: "sending" | "scheduled" | "waiting" | "unknown" | "sent" | "failed";
+  channelId: string;
+  channelName: string;
+  organizationId: string;
+  dueAt: string;
+  text: string;
+  resourceId: string;
+  /** Buffer only reminds the owner to post, as on a personal Instagram profile. */
+  reminder?: boolean;
+  sentAt?: string;
+  link?: string;
+  error?: string;
+  /** It failed after Buffer had it, so it may be out already. The app never posts it another way by itself. */
+  handed?: boolean;
+  nextTry?: string;
+  checkedAt?: string;
+};
+/** What one picture of a post was made from, so it can be opened as an editable design. */
+export type CreativeSource = { width: number; height: number; heading: string; body?: string; footer?: string; primary?: string; ink?: string; showLogo: boolean; backgroundId: string | null };
+/** The post's design in Canva. With only a jobId, Canva was still reading the file when the app stopped waiting. */
+export type CanvaDesign = { id?: string; jobId?: string; createdAt: string; pulledAt?: string };
 /** A long article for dev.to and the blog: Markdown body, tags and a short description for search results. */
 export type CmoArticle = { title: string; description: string; body: string; tags: string[]; slug: string };
 export type CmoPostMetrics = { reach?: number; likes?: number; comments?: number; saved?: number; shares?: number; views?: number; updatedAt: string };
@@ -575,12 +624,21 @@ export const cmoPosts = pgTable(
     extraResourceIds: jsonb("extra_resource_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     article: jsonb("article").$type<CmoArticle | null>(),
     videoProjectId: uuid("video_project_id"),
+    /** One tracked website link per channel, so a visit can be traced back to this post. Weekly campaigns only. */
+    trackedLinks: jsonb("tracked_links").$type<Record<string, string>>().notNull().default(sql`'{}'::jsonb`),
     status: text("status").notNull().default("planned"),
     reviewNotes: text("review_notes"),
     revisions: integer("revisions").notNull().default(0),
     scheduledAt: timestamp("scheduled_at", { withTimezone: true }),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     results: jsonb("results").$type<CmoPostResult>().notNull().default(sql`'{}'::jsonb`),
+    /** How each picture was made, in slide order. Empty when its layers are not known. */
+    creative: jsonb("creative").$type<CreativeSource[]>().notNull().default(sql`'[]'::jsonb`),
+    canva: jsonb("canva").$type<CanvaDesign | null>(),
+    /** The post in Buffer, for each channel that goes through it. */
+    bufferPosts: jsonb("buffer_posts").$type<Record<string, BufferPost>>().notNull().default(sql`'{}'::jsonb`),
+    /** When the owner approved this post. Only approved posts go to Buffer. */
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
     metrics: jsonb("metrics").$type<CmoPostMetrics | null>(),
     error: text("error"),
     createdAt: createdAt(),
@@ -613,3 +671,102 @@ export const waMessages = pgTable("wa_messages", {
   error: text("error"),
   createdAt: createdAt(),
 });
+
+/** What a company sells, to whom and how, worked out from its website. Written to business_profile.json too. */
+export type BusinessProfile = {
+  valueProposition: string;
+  positioning: string;
+  products: { name: string; description: string; price: string }[];
+  /** Only prices that really appear on the website. */
+  pricing: { tier: string; price: string; includes: string }[];
+  icps: { name: string; role: string; trigger: string; pains: string[]; objections: string[]; goals: string[] }[];
+  voice: { traits: string[]; say: string[]; avoid: string[] };
+  palette: { primary: string; ink: string; accent?: string };
+  fonts: string[];
+};
+
+export type SeoPage = { url: string; title: string; titleLength: number; descriptionLength: number; h1: number; words: number; imagesWithoutAlt: number; images: number; canonical: boolean; noindex: boolean; structuredData: string[] };
+export type SeoIssue = { level: "high" | "medium" | "low"; problem: string; fix: string; pages: string[] };
+/** Measured from the pages by code, never guessed by the AI. Rankings and speed are not measured here. */
+export type SeoBaseline = { score: number; pages: SeoPage[]; issues: SeoIssue[]; robots: boolean; sitemap: boolean; https: boolean };
+export type FunnelFacts = { prices: boolean; form: boolean; email: boolean; phone: boolean; whatsapp: boolean; booking: boolean; checkout: boolean; newsletter: boolean; testimonials: boolean; analytics: string[] };
+export type FunnelGap = { stage: string; gap: string; fix: string };
+
+export const businessProfiles = pgTable(
+  "business_profiles",
+  {
+    id: id(),
+    adProjectId: uuid("ad_project_id").notNull().references(() => adProjects.id, { onDelete: "cascade" }),
+    version: integer("version").notNull().default(1),
+    profile: jsonb("profile").$type<BusinessProfile>().notNull(),
+    seo: jsonb("seo").$type<SeoBaseline>().notNull(),
+    funnel: jsonb("funnel").$type<FunnelFacts>().notNull(),
+    funnelGaps: jsonb("funnel_gaps").$type<FunnelGap[]>().notNull().default(sql`'[]'::jsonb`),
+    notes: jsonb("notes").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (t) => [index("business_profiles_project_idx").on(t.adProjectId)],
+);
+
+export type OpportunityKind = "high_intent" | "tripwire" | "reactivation" | "urgency" | "comparison" | "other";
+export type Evidence = { title: string; url?: string; detail: string };
+
+/** A way to earn money soon, scored by the app (not by the AI) from impact, confidence, ease and days to revenue. */
+export const opportunities = pgTable(
+  "opportunities",
+  {
+    id: id(),
+    adProjectId: uuid("ad_project_id").notNull().references(() => adProjects.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    kind: text("kind").$type<OpportunityKind>().notNull(),
+    summary: text("summary").notNull().default(""),
+    offer: text("offer").notNull().default(""),
+    audience: text("audience").notNull().default(""),
+    impact: integer("impact").notNull(),
+    confidence: integer("confidence").notNull(),
+    ease: integer("ease").notNull(),
+    daysToRevenue: integer("days_to_revenue").notNull(),
+    score: doublePrecision("score").notNull(),
+    evidence: jsonb("evidence").$type<Evidence[]>().notNull().default(sql`'[]'::jsonb`),
+    /** open, used, rejected, or old once a newer list replaced it. */
+    status: text("status").notNull().default("open"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("opportunities_project_idx").on(t.adProjectId, t.status)],
+);
+
+/** One campaign per company per week. The database refuses a second one while the first still counts. */
+export const weeklyCampaigns = pgTable(
+  "weekly_campaigns",
+  {
+    id: id(),
+    adProjectId: uuid("ad_project_id").notNull().references(() => adProjects.id, { onDelete: "cascade" }),
+    missionId: uuid("mission_id").references(() => cmoMissions.id, { onDelete: "cascade" }),
+    opportunityId: uuid("opportunity_id").references(() => opportunities.id, { onDelete: "set null" }),
+    /** Monday of the week, such as 2026-12-14, in the posting time zone. */
+    weekStart: text("week_start").notNull(),
+    weekId: text("week_id").notNull(),
+    /** planning, awaiting_approval, approved, done, rejected, stopped or pivoted. */
+    status: text("status").notNull().default("planning"),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("one_campaign_per_week").on(t.adProjectId, t.weekStart).where(sql`status NOT IN ('rejected', 'stopped', 'pivoted')`),
+    index("weekly_campaigns_mission_idx").on(t.missionId),
+  ],
+);
+
+/** Every decision the owner made on a weekly campaign, so later weeks can learn from them. */
+export const cmoDecisions = pgTable(
+  "cmo_decisions",
+  {
+    id: id(),
+    campaignId: uuid("campaign_id").notNull().references(() => weeklyCampaigns.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"approve" | "reject" | "override" | "feedback">().notNull(),
+    note: text("note").notNull().default(""),
+    createdAt: createdAt(),
+  },
+  (t) => [index("cmo_decisions_campaign_idx").on(t.campaignId)],
+);

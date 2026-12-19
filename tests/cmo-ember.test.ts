@@ -185,14 +185,14 @@ describe("the CMO and Ember as one team", () => {
     const db = await getDb();
     const brand = (name: string) => ({ name, url: "", oneLiner: "", products: [], audience: "", tone: [], valueProps: [], proofPoints: [], offers: [], avoid: [], palette: { primary: "#112233", ink: "#000000" } });
     const add = async (name: string, url: string, b: unknown, at: number) => (await db.insert(schema.adProjects).values({ name, url, brand: b as never, createdAt: new Date(Date.now() + at) }).returning())[0];
-    const own = await add("Plinkmind", "plinkmind.world", brand("Plinkmind"), 1000);
+    const own = await add("Plinkmind", "plinkmind.tech", brand("Plinkmind"), 1000);
     const bakery = await add("Sharma Bakery", "sharmabakery.in", brand("Sharma Bakery"), 2000);
     const failed = await add("broken.in", "broken.in", null, 3000);
     const pick = async (goal: string, adProjectId: string | null = null) => (await chooseBrand({ goal, adProjectId })).project?.id;
     // The website added last, unless it could not be read.
     expect(await pick("Make two reels")).toBe(bakery.id);
     expect(await pick("Grow plinkmind's reach")).toBe(own.id);
-    expect(await pick("Ads for www.plinkmind.world please")).toBe(own.id);
+    expect(await pick("Ads for www.plinkmind.tech please")).toBe(own.id);
     expect(await pick("Sharma Bakery ke liye reel banao")).toBe(bakery.id);
     expect(await pick("Make two reels", own.id)).toBe(own.id);
     // Older goals, which name no brand, stay with the owner's own company.

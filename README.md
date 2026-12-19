@@ -13,7 +13,7 @@ npm run build
 npm start          # open http://localhost:3000
 ```
 
-For development with live reload, use `npm run dev` instead of the last two commands.
+For development with live reload, use `npm run dev` instead of the last two commands. Never run both at once: they share one database, so the second one refuses to open it.
 
 Then:
 
@@ -103,7 +103,7 @@ The **AI CMO** page runs marketing for you from a single goal, such as "grow Pli
 
 **How much it asks you** (Settings, AI CMO and WhatsApp): never ask (default), approve the plan once, or approve every post. **How posts go out**: sent to you on WhatsApp with the caption and hashtags to upload (default), or posted by itself. The team never spends money: ads are made and rendered, but one only goes live on the Launch tab, when you confirm its budget.
 
-**One command, finished work.** After you send a goal, the team works without a break: brand and research (first goal only, refreshed monthly), strategy, posts, ads, footage and rendered MP4 files. **Download everything** on the goal gives one zip with the strategy, every post with its text, and every ad. If the AI provider's free daily allowance runs out, the goal waits and carries on by itself after the reset. On the first goal the team reads the website named in the goal, or `CMO_WEBSITE` (default plinkmind.world).
+**One command, finished work.** After you send a goal, the team works without a break: brand and research (first goal only, refreshed monthly), strategy, posts, ads, footage and rendered MP4 files. **Download everything** on the goal gives one zip with the strategy, every post with its text, and every ad. If the AI provider's free daily allowance runs out, the goal waits and carries on by itself after the reset. On the first goal the team reads the website named in the goal, or `CMO_WEBSITE` (default plinkmind.tech).
 
 The CMO keeps every step in the database, so a restart picks up where it left off. A scheduler inside the server wakes it every 30 seconds (set `CMO_TICK_MS` to change it, or `CMO_SCHEDULER=off` to stop it).
 
@@ -133,6 +133,53 @@ Besides pictures and reels, the CMO makes **stories** (one vertical picture for 
 ### Working for another company
 
 Add any company's website under **Brands and ads**, or name the website in the goal. The CMO picks the company in this order: the one chosen next to the goal, a website named in the goal, a brand name in the goal, then the brand added last. Posts, reels and ads then carry that company's name, website and colours, not the Plinkmind logo, and Plinkmind's files, voice and lessons are left out. Finished posts for another company are only handed to you (WhatsApp or download): they never go out on your own Instagram, LinkedIn or blog.
+
+### One campaign a week
+
+**AI CMO and Ads**, then **This week**, plans one campaign per company per week:
+
+1. It reads up to 8 pages of the website and makes a business profile: products, prices, customer types, where the website loses people, and the SEO basics. Prices that are not on the website are left out. SEO is measured by code from the pages; rankings, traffic and speed are not measured.
+2. It scores 3 to 5 ideas by how soon they can earn: impact x confidence x ease / 10, times a factor for speed. The AI rates, the app calculates. An idea without evidence cannot have more than 4 of 10 for confidence. Live evidence needs a Tavily key.
+3. It plans the week, Monday to Sunday, around the best idea and then **waits for you**, even when the CMO is set to fully automatic. Approve it, ask for changes, choose another idea, or reject it.
+4. After approval the team makes the posts, and each one waits for your check before it goes out. The page shows the exact text, files, time and route for every channel. It stops posts that cannot go out (text over the limit, missing file) and points out prices it does not know and phrases on your "never say" list.
+
+Every post has a tracked link per channel (`utm_source`, `utm_campaign` and so on). LinkedIn posts carry it by themselves; the Instagram link is for your bio or a story sticker. A campaign started on a weekend is for the next week. Tick **Plan every week by itself** to start it on Monday at 9:00 while the app runs.
+
+`business_profile.json` and `weekly_campaign.json` are written to `output/campaigns/<week>/<website>/` (set `OUTPUT_DIR` to change the folder). The database is the original; the files are copies to read.
+
+### Buffer
+
+With [Buffer](https://buffer.com) connected, approved posts go out at their time **even when this computer is off**. The app uses Buffer's official API only.
+
+1. Make a Buffer account and connect your Instagram and LinkedIn there. An Instagram professional account posts by itself; on a personal one Buffer only reminds you.
+2. Create a key at `publish.buffer.com/settings/api`, and paste it in **Settings, AI CMO and WhatsApp, Buffer**. The app checks it and stores it encrypted.
+3. Choose the channels for each company there. A channel belongs to one company.
+
+Only posts you approved yourself go to Buffer. **Take it back** on the week page, or pausing or stopping the goal, removes them again. A post that failed or was deleted in Buffer is not posted another way; you get it to check. Articles and their announcements do not go through Buffer. Buffer's free plan holds 10 scheduled posts per channel; more wait until there is room.
+
+### Canva
+
+On a weekly campaign's page you can change the picture of any finished post that has not gone out. Pictures, stories, carousels and article covers work; reels are edited in Video Studio. A changed post always waits for your approval again.
+
+**Without a connection:** choose **Download to edit**. You get a PowerPoint file with the photo, shade, text and logo as separate layers. Upload it to Canva, edit it, save it as PNG and choose **Upload edited**.
+
+**With a connection:** **Edit in Canva** opens the design directly, and **Bring back from Canva** replaces the picture. The app uses Canva's official API only.
+
+1. Create an app at `canva.com/developers` that anyone on Canva can use, and open Outside Canva, Start integrating.
+2. Switch on the permissions and add the redirect address that **Settings, AI CMO and WhatsApp, Canva** shows. On your own computer it starts with `http://127.0.0.1`, because Canva's own guide uses that and not `localhost`.
+3. Paste the client ID and secret in Settings, save, and choose **Connect Canva**.
+
+Keep the size the same in Canva. Posts made before this feature have no separate layers, so they open as one flat picture.
+
+### Voice-over and captions
+
+Reels, video ads and Video Studio videos can speak, with captions that follow the voice. In **Settings**, then **Images, video, search and publishing**, download the voice files once (142 MB), choose a voice and listen to a sample. The default is Heart, in American English. New scripts then include a spoken line for each scene.
+
+- The voice is the open Kokoro model (Apache 2.0). It runs on your computer, with no account and no limit. Three voices are English and four are Hindi. The model's makers rate the Hindi voices lower than the best English one.
+- Hindi lines must be in Devanagari script. Hindi in Latin letters is read wrongly.
+- A scene gets longer if its line needs more time. Your own audio plays quietly under the voice.
+- Caption times are worked out from the script and the length of the speech, so they can be off by a fraction of a second.
+- Pronunciation uses `espeak-ng`, which has the GPL-3.0 licence. Running the app yourself is fine. Get advice before you give or sell copies of the app to others.
 
 ### Voice and rules
 
@@ -178,7 +225,7 @@ Meta's Ad Library API lists ordinary (non-political) ads only when they ran in t
 
 **Free stock video.** Add a free Pixabay key (or a Pexels key, if you have one) in Settings. Each scene then has **Use free stock video (Pexels)**, and the render panel has **Fill empty scenes with free stock video**, which finds a different clip for every scene from its description. Real footage, no queue; each clip credits its creator in the library. Search answers are kept for 24 hours, as Pixabay asks.
 
-**Backup provider.** Google Gemini often blocks videos of realistic people, even fictional ones. Add a **Backup video provider** in Settings: when the main provider fails or blocks a clip, the same clip is tried once with the backup automatically. Every scene also has **Copy prompt**, links to free web tools (Hailuo, Kling, PixVerse, Meta AI) and **Upload clip**, which puts a downloaded video straight into that scene.
+**Backup provider.** Google Gemini often blocks videos of realistic people, even fictional ones. Add up to four **Backup video providers** in Settings. When the main provider fails, blocks a clip or reaches its limit, the same clip moves to backup 1, then 2, 3 and 4, until one makes it. A backup can be another provider, or the same provider with a second account's key. On a server they can also be set with `VIDEO_BACKUP_PROVIDER` (backup 1) and `VIDEO_BACKUP2_PROVIDER` to `VIDEO_BACKUP4_PROVIDER`, each with its `_API_KEY`, `_MODEL` and `_BASE_URL`. Every scene also has **Copy prompt**, links to free web tools (Hailuo, Kling, PixVerse, Meta AI) and **Upload clip**, which puts a downloaded video straight into that scene.
 
 Clips are made only when you ask, and **AI video clips per 24 hours** in Settings caps them (10 by default, 0 turns them off). Free web tools such as Hailuo or PixVerse also work: download the clip, upload it to the library, and choose it as a scene's clip. To add a provider, write an object with `submit()` and `check()` in `src/media/ai-video.ts`, and add it to `VIDEO_PRESETS` in `src/lib/settings.ts`.
 
@@ -206,7 +253,7 @@ The simplest setup is a VPS with Docker. `docker-compose.yml` runs the app behin
 2. Copy the project to the server, then in the project folder create `.env` with `DOMAIN`, `ADMIN_PASSWORD` and `AUTH_SECRET` (for example from `openssl rand -hex 32`), and run `chmod 600 .env`.
 3. Run `docker compose up -d --build`, then open `https://` and your domain.
 
-**Free server with a Wix domain.** An Oracle Cloud "Always Free" Ampere A1 server (2 cores, 12 GB since June 2026, ARM) runs this fine. To use a subdomain such as `agent.plinkmind.world` while the main site stays on Wix: in Wix, open Domains, then Domain Actions, then Manage DNS Records, and add an A record with host name `agent` and the server's public IP. Put `DOMAIN=agent.plinkmind.world` and `PUBLIC_BASE_URL=https://agent.plinkmind.world` in `.env`. Open ports 80 and 443 in the Oracle security list and in the server firewall.
+**Free server with a Wix domain.** An Oracle Cloud "Always Free" Ampere A1 server (2 cores, 12 GB since June 2026, ARM) runs this fine. To use a subdomain such as `agent.plinkmind.tech` while the main site stays on Wix: in Wix, open Domains, then Domain Actions, then Manage DNS Records, and add an A record with host name `agent` and the server's public IP. Put `DOMAIN=agent.plinkmind.tech` and `PUBLIC_BASE_URL=https://agent.plinkmind.tech` in `.env`. Open ports 80 and 443 in the Oracle security list and in the server firewall.
 
 The database and uploads live in the `app-data` volume. Run `scripts/backup.sh` to save a copy to `backups/`. To update, replace the project files (keep `.env`) and run `docker compose up -d --build` again. The app port is not published, so only Caddy can reach it; keep it that way, because the login limit trusts the visitor address Caddy passes on.
 

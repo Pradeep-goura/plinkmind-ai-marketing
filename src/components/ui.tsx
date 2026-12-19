@@ -244,7 +244,7 @@ export function useToast() {
     return () => clearTimeout(t);
   }, [text]);
   const node = text ? (
-    <div role="status" className="fixed z-50 bottom-4 left-1/2 -translate-x-1/2 bg-ink text-white rounded-lg px-3.5 py-2 text-sm shadow-lg max-w-[90vw]">{text}</div>
+    <div role="status" className="fixed z-50 bottom-4 left-1/2 -translate-x-1/2 bg-ink text-plane rounded-lg px-3.5 py-2 text-sm shadow-lg max-w-[90vw]">{text}</div>
   ) : null;
   return { toast: setText, toastNode: node };
 }

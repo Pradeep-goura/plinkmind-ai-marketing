@@ -208,28 +208,51 @@ export type VideoConfig = {
   problem: string | null;
 };
 
+/** How many backup video providers can be saved, after the main one. */
+export const VIDEO_BACKUP_SLOTS = 4;
+/** 0 (or "main") is the provider tried first. 1 to 4 (1 is also "backup") are the backups, tried in order. */
+export type VideoSlot = "main" | "backup" | number;
+export const slotNumber = (slot: VideoSlot) => (slot === "main" ? 0 : slot === "backup" ? 1 : slot);
+/** Where each slot is saved. Slot 0 and 1 keep their first names, so settings saved earlier still work. */
+export const videoSettingKey = (slot: VideoSlot) => ["video", "videoBackup"][slotNumber(slot)] ?? `videoBackup${slotNumber(slot)}`;
+export const videoSecretKey = (slot: VideoSlot) => ["video.apiKey", "video.backupKey"][slotNumber(slot)] ?? `video.backupKey${slotNumber(slot)}`;
+const videoEnvName = (name: string, n: number) => (n === 0 ? name : name.replace("VIDEO_", n === 1 ? "VIDEO_BACKUP_" : `VIDEO_BACKUP${n}_`));
+export const videoSlotLabel = (slot: VideoSlot) => (slotNumber(slot) === 0 ? "main" : `backup ${slotNumber(slot)}`);
+
 /**
- * "main" is the provider tried first. "backup" is tried automatically when the main one fails or blocks a clip,
- * for example a second provider whose safety filter is less strict about people.
+ * The provider in one slot. A clip that fails, is blocked or hits a limit moves on to the next backup that is
+ * ready, for example another provider, or the same one with a second account's key.
  */
-export async function getVideoConfig(slot: "main" | "backup" = "main"): Promise<VideoConfig> {
-  const saved = await getSetting<{ provider?: VideoProviderId; model?: string; baseUrl?: string; extraInput?: Record<string, unknown> }>(slot === "main" ? "video" : "videoBackup", {});
-  const env = (name: string) => (slot === "main" ? process.env[name]?.trim() : process.env[`${name.replace("VIDEO_", "VIDEO_BACKUP_")}`]?.trim()) || undefined;
+export async function getVideoConfig(slot: VideoSlot = "main"): Promise<VideoConfig> {
+  const n = slotNumber(slot);
+  const saved = await getSetting<{ provider?: VideoProviderId; model?: string; baseUrl?: string; extraInput?: Record<string, unknown> }>(videoSettingKey(n), {});
+  const env = (name: string) => process.env[videoEnvName(name, n)]?.trim() || undefined;
   const envProvider = env("VIDEO_PROVIDER") as VideoProviderId | undefined;
   const provider = (envProvider || saved.provider || null) as VideoProviderId | null;
   if (!provider || !VIDEO_PRESETS[provider]) {
-    return { provider: null, model: "", baseUrl: "", apiKey: null, extraInput: {}, problem: slot === "main" ? "No AI video provider is set up. Add one in Settings to generate AI clips. Slide-style rendering works without one." : "No backup video provider is set up." };
+    return { provider: null, model: "", baseUrl: "", apiKey: null, extraInput: {}, problem: n === 0 ? "No AI video provider is set up. Add one in Settings to generate AI clips. Slide-style rendering works without one." : `Backup video provider ${n} is not set up.` };
   }
   const preset = VIDEO_PRESETS[provider];
   const sameAsSaved = saved.provider === provider;
   const model = env("VIDEO_MODEL") || (sameAsSaved ? saved.model : "") || preset.model;
   const baseUrl = (env("VIDEO_BASE_URL") || (sameAsSaved ? saved.baseUrl : "") || preset.baseUrl).replace(/\/+$/, "");
-  const apiKey = env("VIDEO_API_KEY") || (await getSecret(slot === "main" ? "video.apiKey" : "video.backupKey"));
+  const apiKey = env("VIDEO_API_KEY") || (await getSecret(videoSecretKey(n)));
   const extraInput = sameAsSaved && saved.extraInput && typeof saved.extraInput === "object" ? saved.extraInput : {};
   let problem: string | null = null;
   if (!apiKey) problem = `Add your ${preset.name} API key in Settings to generate AI clips.`;
   else if (!model) problem = `Choose a video model for ${preset.name} in Settings.`;
   return { provider, model, baseUrl, apiKey, extraInput, problem };
+}
+
+/** Every video slot in order: the main provider first, then the backups. */
+export async function getVideoSlots() {
+  return Promise.all(Array.from({ length: VIDEO_BACKUP_SLOTS + 1 }, async (_, slot) => ({ slot, cfg: await getVideoConfig(slot) })));
+}
+
+/** The provider a new clip starts with: the main one, or the first backup that is ready. */
+export async function firstReadyVideo() {
+  const slots = await getVideoSlots();
+  return slots.find((x) => !x.cfg.problem) ?? slots[0];
 }
 
 export type MetaConfig = {

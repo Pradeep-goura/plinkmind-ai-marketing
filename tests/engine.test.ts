@@ -167,10 +167,20 @@ describe("failure, retry and cancellation", () => {
     const wf = await startWorkflow({ objective: "Plan", source: "test" });
     await new Promise((r) => setTimeout(r, 500));
     await cancelWorkflow(wf.id);
-    await waitForWorkflow(wf.id);
-    const count = stub.state.requests.length;
-    await new Promise((r) => setTimeout(r, 500));
-    expect(stub.state.requests.length).toBe(count);
+    // Counted where calls leave the app. The stub can still receive one that left just before the cancel.
+    const realFetch = globalThis.fetch;
+    let sent = 0;
+    globalThis.fetch = (input, init) => {
+      if (!init?.signal?.aborted) sent++;
+      return realFetch(input, init);
+    };
+    try {
+      await waitForWorkflow(wf.id);
+      await new Promise((r) => setTimeout(r, 500));
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(sent).toBe(0);
     const db = await getDb();
     const [row] = await db.select().from(schema.workflows).where(eq(schema.workflows.id, wf.id));
     expect(row.status).toBe("CANCELLED");

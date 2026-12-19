@@ -21,6 +21,9 @@ import {
   getPexelsKey,
   getPixabayKey,
   getVideoConfig,
+  VIDEO_BACKUP_SLOTS,
+  videoSecretKey,
+  videoSettingKey,
   LLM_PRESETS,
   VIDEO_PRESETS,
   saveSecret,
@@ -64,11 +67,15 @@ export const GET = route(async () => {
     llm: { saved: savedLlm, effective: { provider: llm.provider, model: llm.model, baseUrl: llm.baseUrl, useTools: llm.useTools, fromEnv: llm.fromEnv, problem: llm.problem }, hasKey: Boolean(llm.apiKey), keySavedHere: Boolean(llmSecret) },
     image: { saved: savedImage, effective: { provider: image.provider, model: image.model, baseUrl: image.baseUrl, problem: image.problem }, hasKey: Boolean(image.apiKey), keySavedHere: Boolean(imageSecret) },
     video: { effective: { provider: video.provider, model: video.model, baseUrl: video.baseUrl, extraInput: video.extraInput, problem: video.problem }, hasKey: Boolean(video.apiKey), keySavedHere: Boolean(videoSecret), fromEnv: Boolean(process.env.VIDEO_PROVIDER?.trim()) },
-    videoBackup: await (async () => {
-      const b = await getVideoConfig("backup");
-      const secret = await getSecret("video.backupKey");
-      return { effective: { provider: b.provider, model: b.model, baseUrl: b.baseUrl, extraInput: b.extraInput, problem: b.problem }, hasKey: Boolean(b.apiKey), keySavedHere: Boolean(secret), fromEnv: Boolean(process.env.VIDEO_BACKUP_PROVIDER?.trim()) };
-    })(),
+    // The backups, tried in order when a provider fails, blocks a clip or reaches its limit.
+    videoBackups: await Promise.all(
+      Array.from({ length: VIDEO_BACKUP_SLOTS }, async (_, i) => {
+        const slot = i + 1;
+        const b = await getVideoConfig(slot);
+        const secret = await getSecret(videoSecretKey(slot));
+        return { slot, effective: { provider: b.provider, model: b.model, baseUrl: b.baseUrl, extraInput: b.extraInput, problem: b.problem }, hasKey: Boolean(b.apiKey), keySavedHere: Boolean(secret), fromEnv: Boolean(process.env[slot === 1 ? "VIDEO_BACKUP_PROVIDER" : `VIDEO_BACKUP${slot}_PROVIDER`]?.trim()) };
+      }),
+    ),
     videoPresets: VIDEO_PRESETS,
     meta: { apiVersion: meta.apiVersion, adAccountId: meta.adAccountId, pageId: meta.pageId, instagramUserId: meta.instagramUserId, adLibraryCountries: meta.adLibraryCountries, problem: meta.problem, hasToken: Boolean(meta.accessToken), tokenSavedHere: Boolean(metaSecret) },
     hasTavilyKey: Boolean(tavily),
@@ -134,6 +141,8 @@ const inputSchema = z.object({
     .optional(),
   videoBackup: z
     .object({
+      /** Which backup: 1 is tried first after the main provider, then 2, 3 and 4. */
+      slot: z.number().int().min(1).max(VIDEO_BACKUP_SLOTS).optional(),
       provider: z.enum(["", ...Object.keys(VIDEO_PRESETS)] as [string, ...string[]]),
       model: z.string().trim().max(200),
       baseUrl: z.string().trim().max(500).refine((v) => !v || /^https?:\/\//.test(v), "Enter a full address starting with https://"),
@@ -265,11 +274,11 @@ export const PUT = route(async (req) => {
     changed.push("video provider");
   }
   if (input.videoBackup) {
-    const { apiKey, clearKey, ...rest } = input.videoBackup;
-    await setSetting("videoBackup", rest.provider ? rest : {});
-    if (apiKey) await saveSecret("video.backupKey", apiKey);
-    if (clearKey) await saveSecret("video.backupKey", null);
-    changed.push("backup video provider");
+    const { apiKey, clearKey, slot = 1, ...rest } = input.videoBackup;
+    await setSetting(videoSettingKey(slot), rest.provider ? rest : {});
+    if (apiKey) await saveSecret(videoSecretKey(slot), apiKey);
+    if (clearKey) await saveSecret(videoSecretKey(slot), null);
+    changed.push(`backup video provider ${slot}`);
   }
   if (input.meta) {
     const { accessToken, clearToken, ...rest } = input.meta;

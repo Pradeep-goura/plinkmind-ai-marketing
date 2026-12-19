@@ -24,8 +24,17 @@ export async function aiJson<T>(opts: { system: string; prompt: string; schema: 
     { system, messages: [{ role: "user", content: `This JSON has problems (${problem}). Fix them and return only the corrected JSON object.\n\n${full.text.slice(0, 30000)}` }], temperature: 0 },
     { purpose: `${opts.purpose} repair` },
   );
-  const parsed = opts.schema.safeParse(extractJson(repair.text));
-  if (!parsed.success) throw new AdsAiError(`The AI's answer for ${opts.purpose} was not in the expected format, even after a repair attempt. Try again, or use a stronger model in Settings.`);
+  let parsed: ReturnType<typeof opts.schema.safeParse> | null = null;
+  try {
+    parsed = opts.schema.safeParse(extractJson(repair.text));
+  } catch {
+    /* not JSON at all; reported below */
+  }
+  if (!parsed?.success) {
+    const after = parsed ? parsed.error.issues.slice(0, 3).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") : "not JSON";
+    // The details go into the activity log, so the next failure can be traced to the field that broke.
+    throw new AdsAiError(`The AI's answer for ${opts.purpose} was not in the expected format, even after a repair attempt (${after || problem}). Try again, or use a stronger model in Settings.`);
+  }
   return parsed.data;
 }
 

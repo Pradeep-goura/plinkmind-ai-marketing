@@ -6,11 +6,12 @@ import { getLimits, getLlmConfig } from "@/lib/settings";
 import { retrieveContext } from "@/services/resources";
 import { chat, LlmError, type ChatMessage, type ChatRequest, type ChatResponse } from "./llm";
 import { OUTPUT_CONTRACT, parseAgentOutput, salvageOutput, VIDEO_PLAN_CONTRACT, type AgentOutput } from "./output";
+import { BRAND_PLAYBOOK, DESIGN_PLAYBOOK, XR_CREATIVE_PLAYBOOK } from "./playbook";
 import { runTool, toolsForAgent, type ToolContext } from "./tools";
 
 export type AgentRow = typeof schema.agents.$inferSelect;
 
-export const COMPANY_RULES = `Company: Plinkmind (https://www.plinkmind.world/). Positioning: Building Realities in AR and VR. Identity: We are XR Optimizers.
+export const COMPANY_RULES = `Company: Plinkmind (https://plinkmind.tech/), an Indian AVGC-XR, digital-twin and spatial-computing company. Positioning: Building Realities in AR and VR. Identity: We are XR Optimizers.
 Rules for all work:
 - Marketing only. Sales negotiation, deal closing and pipeline management are out of scope.
 - Never invent customers, testimonials, statistics, rankings, results or product capabilities. Label anything unconfirmed as an assumption.
@@ -95,7 +96,7 @@ export type RunResult = { text: string; output: AgentOutput | null; tokens: numb
 
 async function buildSystemPrompt(agent: AgentRow, mode: "task" | "chat", retrievalQuery: string, others: AgentRow[], canAskOthers: boolean) {
   const library = await retrieveContext(retrievalQuery, agent.resourceCategories);
-  const parts = [agent.systemPrompt, COMPANY_RULES];
+  const parts = [agent.systemPrompt, COMPANY_RULES, BRAND_PLAYBOOK, DESIGN_PLAYBOOK, XR_CREATIVE_PLAYBOOK];
   if (library.text) parts.push(`Relevant items from the shared library (only these are confirmed to exist):\n${library.text}`);
   else parts.push("The shared library had no matching items for this request.");
   if (canAskOthers) parts.push(`Agents you can ask with request_info:\n${others.map((a) => `- ${a.id}: ${a.role}`).join("\n")}`);

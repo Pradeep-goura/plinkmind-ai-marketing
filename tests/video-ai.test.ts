@@ -44,12 +44,13 @@ function useProvider(provider: string, model: string, prefix = provider) {
 function clearProvider() {
   for (const k of ["VIDEO_PROVIDER", "VIDEO_API_KEY", "VIDEO_MODEL", "VIDEO_BASE_URL"]) {
     delete process.env[k];
-    delete process.env[k.replace("VIDEO_", "VIDEO_BACKUP_")];
+    for (const prefix of ["VIDEO_BACKUP_", "VIDEO_BACKUP2_", "VIDEO_BACKUP3_", "VIDEO_BACKUP4_"]) delete process.env[k.replace("VIDEO_", prefix)];
   }
 }
 
-function useBackup(provider: string, model: string) {
-  Object.assign(process.env, { VIDEO_BACKUP_PROVIDER: provider, VIDEO_BACKUP_API_KEY: STUB_VIDEO_KEY, VIDEO_BACKUP_MODEL: model, VIDEO_BACKUP_BASE_URL: `${stub.url}/${provider}` });
+function useBackup(provider: string, model: string, slot = 1) {
+  const p = slot === 1 ? "VIDEO_BACKUP_" : `VIDEO_BACKUP${slot}_`;
+  Object.assign(process.env, { [`${p}PROVIDER`]: provider, [`${p}API_KEY`]: STUB_VIDEO_KEY, [`${p}MODEL`]: model, [`${p}BASE_URL`]: `${stub.url}/${provider}` });
 }
 
 beforeAll(async () => {
@@ -209,7 +210,7 @@ describe("backup provider", () => {
     let rows = await listClips(p.id);
     const failed = rows.find((r) => r.id === first.id)!;
     expect(failed.status).toBe("failed");
-    expect(failed.error).toMatch(/Google gave no reason[\s\S]*Trying Zhipu BigModel instead/);
+    expect(failed.error).toMatch(/Google gave no reason[\s\S]*Trying Zhipu BigModel \(backup 1\) instead/);
     const backup = rows.find((r) => r.provider === "zhipu")!;
     expect(backup.prompt).toBe("A presenter PEOPLE talking to camera");
     await waitForClip(backup.id);
@@ -227,6 +228,25 @@ describe("backup provider", () => {
     expect(clip.provider).toBe("zhipu");
     await waitForClip(clip.id);
     expect((await listClips(p.id)).map((r) => [r.provider, r.status])).toEqual([["zhipu", "done"], ["gemini", "failed"]]);
+  });
+
+  it("goes down the whole list of backups until one works, skipping empty slots", async () => {
+    // The main account's key is refused, backup 1 (a second Gemini account) blocks people, backup 2 is empty, and backup 3 works.
+    useProvider("gemini", "gemini-omni-1.2-flash");
+    process.env.VIDEO_API_KEY = "wrong";
+    useBackup("gemini", "gemini-omni-1.2-flash", 1);
+    useBackup("zhipu", "cogvideox-flash", 3);
+    const p = await project();
+    const first = await startClip({ projectId: p.id, sceneIndex: 0, prompt: "A presenter PEOPLE talking to camera" });
+    expect(first).toMatchObject({ provider: "gemini", providerSlot: 1 });
+    await waitForClip(first.id);
+    const third = (await listClips(p.id)).find((r) => r.providerSlot === 3)!;
+    expect(third.provider).toBe("zhipu");
+    await waitForClip(third.id);
+    const rows = await listClips(p.id);
+    expect(rows.map((r) => [r.providerSlot, r.status]).sort()).toEqual([[0, "failed"], [1, "failed"], [3, "done"]]);
+    expect(rows.find((r) => r.providerSlot === 1)!.error).toMatch(/Trying Zhipu BigModel \(backup 3\) instead/);
+    expect((await getProject(p.id)).plan!.scenes[0].clipResourceId).toBe(rows.find((r) => r.providerSlot === 3)!.resourceId);
   });
 
   it("does not retry a clip the backup itself failed, and uses the backup alone when no main is set", async () => {
@@ -473,7 +493,7 @@ describe("a provider that cannot be reached", () => {
     const clip = await startClip({ projectId: p.id, sceneIndex: 0 });
     await waitForClip(clip.id);
     const rows = await listClips(p.id);
-    expect(rows.find((r) => r.id === clip.id)!.error).toMatch(/after 3 minutes[\s\S]*Trying Zhipu BigModel instead/);
+    expect(rows.find((r) => r.id === clip.id)!.error).toMatch(/after 3 minutes[\s\S]*Trying Zhipu BigModel \(backup 1\) instead/);
     await waitForClip(rows.find((r) => r.provider === "zhipu")!.id);
     expect((await getProject(p.id)).plan!.scenes[0].clipResourceId).toBeTruthy();
   });

@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { parseBody, route } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
-import { getVideoConfig, VIDEO_PRESETS } from "@/lib/settings";
+import { firstReadyVideo, VIDEO_PRESETS } from "@/lib/settings";
 import { listClips, startClip } from "@/media/ai-clips";
 import { supportsStartImage } from "@/media/ai-video";
 
 export const GET = route<{ id: string }>(async (_req, { id }) => {
-  const [clips, cfg] = await Promise.all([listClips(id), getVideoConfig()]);
+  const [clips, { cfg }] = await Promise.all([listClips(id), firstReadyVideo()]);
   return {
     clips,
     provider: {

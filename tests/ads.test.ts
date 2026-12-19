@@ -435,7 +435,10 @@ describe("Meta setup", () => {
     const [ad] = await db.select().from(schema.ads).where(eq(schema.ads.projectId, p.id));
     const [file] = await db.select().from(schema.resources).where(eq(schema.resources.id, ad.resourceId!));
     const png = await getStorage().read(file.storageKey!);
-    const plain = await renderStaticAd({ template: "bold", hook: ad.hook, headline: ad.headline, visual: ad.visual, brandName: "Acme Glow", primary: "#E4572E", ink: "#1B1B3A" });
+    // A "bold" ad always has a photo now; with the same photo and no logo, the pictures match exactly.
+    const [bg] = await db.select().from(schema.resources).where(eq(schema.resources.id, ad.visual._bg));
+    const background = await getStorage().read(bg.storageKey!);
+    const plain = await renderStaticAd({ template: "bold", hook: ad.hook, headline: ad.headline, visual: ad.visual, brandName: "Acme Glow", primary: "#E4572E", ink: "#1B1B3A", background });
     expect(Buffer.compare(png, plain)).toBe(0);
   });
 });

@@ -5,7 +5,7 @@ const nextConfig: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR || ".next",
   // These packages use native binaries or WASM, so they must not be bundled.
   serverExternalPackages: ["@electric-sql/pglite", "sharp", "ffmpeg-static", "unpdf", "mammoth", "pptxgenjs", "docx", "postgres"],
-  outputFileTracingIncludes: { "/**": ["./drizzle/**/*"] },
+  outputFileTracingIncludes: { "/**": ["./drizzle/**/*", "./scripts/speak.mjs"] },
 };
 
 export default nextConfig;

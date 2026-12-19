@@ -25,7 +25,7 @@ async function statusText() {
   for (const m of missions) {
     const posts = await db.select({ status: schema.cmoPosts.status }).from(schema.cmoPosts).where(eq(schema.cmoPosts.missionId, m.id));
     const count = (s: string[]) => posts.filter((p) => s.includes(p.status)).length;
-    lines.push(`• ${m.goal}\n  ${m.status.replace("_", " ")} · ${count(["published", "sent_manual"])} posted, ${count(["scheduled", "awaiting_approval"])} ready, ${count(["planned", "drafting"])} in production`);
+    lines.push(`• ${m.goal}\n  ${m.status.replace("_", " ")} · ${count(["published", "sent_manual"])} posted, ${count(["scheduled", "in_buffer", "awaiting_approval"])} ready, ${count(["planned", "drafting"])} in production`);
   }
   return `Here's where things stand:\n\n${lines.join("\n")}`;
 }
@@ -42,7 +42,7 @@ async function reportText() {
   const stuck = [...posts.filter((p) => p.status === "failed").map((p) => `${p.ref} ${p.title}: ${p.error ?? "failed"}`), ...ads.filter((a) => a.error && !a.resourceId).map((a) => `Ad "${a.hook}": ${a.error}`)];
   return [
     `📊 *${m.goal}* (${m.status.replace("_", " ")})`,
-    `Posts: ${posts.filter((p) => ["published", "sent_manual"].includes(p.status)).length} out, ${posts.filter((p) => p.status === "scheduled").length} scheduled, ${posts.length} in all.`,
+    `Posts: ${posts.filter((p) => ["published", "sent_manual"].includes(p.status)).length} out, ${posts.filter((p) => ["scheduled", "in_buffer"].includes(p.status)).length} scheduled, ${posts.length} in all.`,
     ads.length ? `Ads: ${ads.filter((a) => a.resourceId).length} of ${ads.length} finished, ${ads.filter((a) => a.metaAdId).length} in Meta.` : "",
     measured ? `Results from ${measured} posts: ${sum("reach")} reached, ${sum("likes")} likes, ${sum("comments")} comments, ${sum("saved")} saves.` : "No results have been read yet.",
     stuck.length ? `Needs attention:\n${stuck.map((s) => `• ${s}`).join("\n")}` : "",

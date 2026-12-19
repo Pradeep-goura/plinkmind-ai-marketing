@@ -18,6 +18,8 @@ export function proxy(req: NextRequest) {
   }
 
   if (PUBLIC_PATHS.has(pathname)) return NextResponse.next();
+  // Canva returns here after a sign-in. The route accepts only the random state that the sign-in started with.
+  if (pathname === "/api/canva/callback" && req.method === "GET") return NextResponse.next();
   // Signed single-file links for Instagram, and the WhatsApp webhook, which checks Meta's signature itself.
   if (pathname.startsWith("/api/public/media/") || pathname === "/api/whatsapp/webhook") return NextResponse.next();
   if (isValidSessionToken(req.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();

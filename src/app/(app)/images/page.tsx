@@ -12,7 +12,7 @@ export default function ImageStudioPage() {
   const { data, error, loading, reload } = useApi<any>("/api/images");
   const campaigns = useCampaignOptions();
   const [tab, setTab] = useState("template");
-  const [tpl, setTpl] = useState({ title: "", heading: "", body: "", footer: "plinkmind.world", size: "square", showLogo: true, backgroundResourceId: "", campaignId: "" });
+  const [tpl, setTpl] = useState({ title: "", heading: "", body: "", footer: "plinkmind.tech", size: "square", showLogo: true, backgroundResourceId: "", campaignId: "" });
   const [ai, setAi] = useState({ title: "", prompt: "", size: "square", campaignId: "" });
   const [prompts, setPrompts] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);

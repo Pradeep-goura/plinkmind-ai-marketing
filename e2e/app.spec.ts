@@ -238,6 +238,28 @@ test("individual agent chat and direct assignment work", async ({ page }) => {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/agent.png`, fullPage: true });
 });
 
+test("the weekly campaign opens with its ideas, and one week takes one campaign", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await login(page);
+  const added = await page.request.post("/api/ads", { data: { url: "weekly.invalid", competitors: [] } });
+  const { id } = await added.json().then((j) => j.data ?? j);
+  await page.goto("/cmo?tab=week");
+  await expect(page.getByRole("heading", { name: "One strong campaign a week" })).toBeVisible();
+  await expect(page.getByText("No campaign yet", { exact: true })).toBeVisible();
+  const first = await page.request.post("/api/cmo/weekly", { data: { adProjectId: id } });
+  expect(first.ok()).toBe(true);
+  const second = await page.request.post("/api/cmo/weekly", { data: { adProjectId: id } });
+  expect(second.status()).toBe(409);
+  // The website cannot be read, so the campaign stops and says why instead of inventing a company.
+  await page.goto(`/cmo/week/${(await first.json()).id}`);
+  await expect(page.getByText(/could not read weekly.invalid/).first()).toBeVisible({ timeout: 30000 });
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+  await page.goto("/cmo/week/not-a-campaign");
+  await expect(page.getByText("Campaign not found")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("the CMO and Ember share one page, and voice and rules are saved for the whole team", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -272,6 +294,56 @@ test("the CMO and Ember share one page, and voice and rules are saved for the wh
   await page.getByRole("tab", { name: /AI CMO/ }).click();
   await expect(page.getByLabel("Never say or do")).toHaveValue("guaranteed results");
   expect(errors).toEqual([]);
+});
+
+test("voice-over asks for its one-time download before it can be used", async ({ page }) => {
+  test.skip(Boolean(process.env.E2E_VOICE_DIR), "The voice files are here.");
+  await login(page);
+  await page.goto("/settings");
+  await page.getByRole("tab", { name: /Images, video/ }).click();
+  await expect(page.getByRole("button", { name: "Download voice files" })).toBeVisible();
+  const res = await page.request.post("/api/voice", { data: { voice: "af_heart" } });
+  expect(res.status()).toBe(400);
+});
+
+test("Buffer takes a checked key, and a channel belongs to one company", async ({ page }) => {
+  await login(page);
+  const added = await page.request.post("/api/ads", { data: { url: "bufferbrand.invalid", competitors: [] } });
+  expect(added.ok()).toBe(true);
+  await page.goto("/settings");
+  await page.getByRole("tab", { name: /AI CMO/ }).click();
+  await page.getByLabel("Buffer API key").fill("not-the-right-key");
+  await page.getByRole("button", { name: "Check and save" }).click();
+  await expect(page.getByText(/Buffer rejected the API key/)).toBeVisible();
+  await page.getByLabel("Buffer API key").fill("buffer-test-key");
+  await page.getByRole("button", { name: "Check and save" }).click();
+  const company = page.getByRole("group", { name: /bufferbrand.invalid/ });
+  await company.getByLabel("LinkedIn").selectOption("li1");
+  await expect(page.getByText("Channel saved")).toBeVisible();
+  if (SHOTS) await company.screenshot({ path: `${SHOTS}/buffer-channels.png` });
+  await page.reload();
+  await page.getByRole("tab", { name: /AI CMO/ }).click();
+  await expect(company.getByLabel("LinkedIn")).toHaveValue("li1");
+  await expect(page.getByLabel("Buffer API key")).toHaveValue("");
+});
+
+test("Canva connects from localhost and returns there, still logged in", async ({ page }) => {
+  const home = "http://localhost:3100";
+  await page.goto(`${home}/login`);
+  await page.getByLabel("Password").fill("e2e-password");
+  await page.getByRole("button", { name: /log in/i }).click();
+  await expect(page).not.toHaveURL(/login/);
+  await page.goto(`${home}/settings`);
+  await page.getByRole("tab", { name: /AI CMO/ }).click();
+  await expect(page.getByText("http://127.0.0.1:3100/api/canva/callback")).toBeVisible();
+  await page.getByLabel("Canva client ID").fill("canva-test-app");
+  await page.getByLabel("Canva client secret").fill("canva-test-secret");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/canva-settings.png`, fullPage: true });
+  await page.getByRole("button", { name: "Save Canva app" }).click();
+  await page.getByRole("button", { name: "Connect Canva" }).click();
+  await expect(page.getByText("Connected as Test Owner")).toBeVisible();
+  await expect(page).toHaveURL(`${home}/settings`);
+  await expect(page.getByLabel("Canva client secret")).toHaveValue("");
 });
 
 test("analytics import a real CSV and label sample data", async ({ page }) => {

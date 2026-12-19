@@ -1,6 +1,7 @@
 // The AI CMO's team. Each agent is one focused AI call with its own role and a checked JSON answer.
 // The Strategist plans, the Copywriter writes, Ember makes the ads, the Reviewer sends work back, the Analyst
 // learns from results, and the Concierge talks to the owner on WhatsApp.
+import { voiceoverBrief } from "@/media/voice";
 import { desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
@@ -8,9 +9,11 @@ import type { CmoChannel, CmoFormat, CmoPlan, CmoPlanAd } from "@/db/schema";
 import { getSetting } from "@/lib/settings";
 import { aiJson, asList, asText } from "@/ads/ai";
 import { AGENT_NAME } from "@/ads/agent-name";
-import { ANALYST_PLAYBOOK, COPY_PLAYBOOK, HOOK_PLAYBOOK, REEL_PLAYBOOK, STRATEGY_PLAYBOOK } from "@/ai/playbook";
+import { ANALYST_PLAYBOOK, BRAND_PLAYBOOK, COPY_PLAYBOOK, DESIGN_PLAYBOOK, DESIGN_REVIEW_CHECKS, HOOK_PLAYBOOK, REEL_PLAYBOOK, STRATEGY_PLAYBOOK, XR_CREATIVE_PLAYBOOK } from "@/ai/playbook";
 import { brandLook, isOwnBrand, lessonsKey } from "@/ads/brand";
 import { getVoice, voiceBlock } from "./voice";
+import { any, list, rows, text } from "./weekly/shape";
+import { fitDays } from "./weekly/week";
 import { IMAGE_PROMPT_GUIDE, STOCK_QUERY_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
 
 export const TEAM = {
@@ -56,7 +59,7 @@ export async function companyContext(adProjectId?: string | null) {
   const r = project?.research;
   const adLessons = (project?.learnings ?? []).slice(-8);
   return [
-    own ? "" : `This work is for ${brandLook(project).name} (${brandLook(project).site}), not for Plinkmind. Never mention Plinkmind, its products or its website.`,
+    own ? XR_CREATIVE_PLAYBOOK : `This work is for ${brandLook(project).name} (${brandLook(project).site}), not for Plinkmind. Never mention Plinkmind, its products or its website.`,
     voice,
     b ? `Brand profile from the website: ${JSON.stringify({ name: b.name, oneLiner: b.oneLiner, products: b.products, audience: b.audience, tone: b.tone, valueProps: b.valueProps, proofPoints: b.proofPoints, offers: b.offers, avoid: b.avoid, website: b.url })}` : "No brand scan yet. Use the company rules and files below.",
     r
@@ -73,15 +76,6 @@ What competitors do not say: ${r.gaps.join("; ")}`
     .filter(Boolean)
     .join("\n\n");
 }
-
-const text = z.unknown().transform(asText);
-const list = z.unknown().transform(asList);
-/** Weaker models sometimes send a single object or plain strings where a list of objects is asked for. */
-const rows = <T extends z.ZodRawShape>(shape: T, main: string, max: number) =>
-  z
-    .unknown()
-    .transform((v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).slice(0, max).map((x) => (x && typeof x === "object" ? x : { [main]: x })))
-    .pipe(z.array(z.object(shape)));
 
 const strategySchema = z.object({
   diagnosis: text,
@@ -111,11 +105,11 @@ const planSchema = z.object({
   strategy: strategySchema.nullish().catch(null),
   ads: z.array(adPlanSchema).max(12).nullish().catch([]),
   summary: z.unknown().transform(asText),
-  objective: z.unknown().transform(asText),
-  audience: z.unknown().transform(asText),
-  pillars: z.unknown().transform(asList),
-  kpis: z.unknown().transform(asList),
-  needs: z.unknown().transform(asList),
+  objective: any().transform(asText),
+  audience: any().transform(asText),
+  pillars: any().transform(asList),
+  kpis: any().transform(asList),
+  needs: any().transform(asList),
   posts: z
     .array(
       z.object({
@@ -128,18 +122,22 @@ const planSchema = z.object({
           if (f.includes("article") || f.includes("blog") || f.includes("seo")) return "article";
           return "image";
         }),
-        channels: z.unknown().transform((v) => asList(v).map((c) => c.toLowerCase().replace(/[^a-z]/g, "")).map((c) => (c === "githubpages" ? "blog" : c)).filter((c): c is CmoChannel => ["instagram", "linkedin", "devto", "blog"].includes(c))),
+        channels: any().transform((v) => asList(v).map((c) => c.toLowerCase().replace(/[^a-z]/g, "")).map((c) => (c === "githubpages" ? "blog" : c)).filter((c): c is CmoChannel => ["instagram", "linkedin", "devto", "blog"].includes(c))),
         day: z.coerce.number().int().min(0).max(30).catch(0),
-        time: z.unknown().transform((v) => (/^\d{1,2}:\d{2}$/.test(asText(v)) ? asText(v).padStart(5, "0") : "18:00")),
-        pillar: z.unknown().transform(asText),
+        time: any().transform((v) => (/^\d{1,2}:\d{2}$/.test(asText(v)) ? asText(v).padStart(5, "0") : "18:00")),
+        pillar: any().transform(asText),
         brief: z.unknown().transform(asText),
+        hook: text,
+        angle: text,
+        cta: text,
+        landingUrl: text,
       }),
     )
     .max(14)
     .default([]),
 }).refine((p) => p.posts.length + (p.ads?.length ?? 0) > 0, "The plan needs at least one post or ad.");
 
-export async function strategistPlan(opts: { goal: string; feedback?: string | null; channels: string[]; maxPosts: number; maxAds?: number; adProjectId?: string | null; previous?: CmoPlan | null; today: string }): Promise<CmoPlan> {
+export async function strategistPlan(opts: { goal: string; feedback?: string | null; channels: string[]; maxPosts: number; maxAds?: number; adProjectId?: string | null; previous?: CmoPlan | null; today: string; weekly?: { context: string; days: number[] } | null }): Promise<CmoPlan> {
   const maxAds = opts.maxAds ?? 0;
   const brand = brandLook(await brandProject(opts.adProjectId));
   const out = await aiJson({
@@ -148,6 +146,7 @@ export async function strategistPlan(opts: { goal: string; feedback?: string | n
     schema: planSchema,
     system: `You are the Chief Marketing Officer of ${brand.name}, leading a team of AI agents. You turn a goal into a full marketing strategy, then into a concrete plan of posts${maxAds ? " and ads" : ""} your team makes without help.
 ${STRATEGY_PLAYBOOK}
+${BRAND_PLAYBOOK}
 ${HOOK_PLAYBOOK}
 Rules:
 - The goal comes first. If it names what to make or how many ("one reel", "5 memes"), plan exactly that and nothing else. Otherwise choose the smallest set that reaches the goal.
@@ -164,11 +163,13 @@ ${maxAds ? `- "ads" are made by ${AGENT_NAME}, the ads agent: "static" (a design
 Goal from the owner: ${opts.goal}
 ${opts.feedback ? `The owner asked for these changes to the last plan: ${opts.feedback}\nLast plan: ${JSON.stringify(opts.previous)}` : ""}
 
+${opts.weekly ? `${opts.weekly.context}\n` : ""}
 ${await companyContext(opts.adProjectId)}
 
 Return JSON: {"strategy": {"diagnosis": the one barrier to remove, "positioning": one sentence, "bigIdea": one line, "keyMessages": [3 to 5], "audiences": [{"name", "pain", "message"}], "competitorGaps": [], "funnel": [{"stage": "Reach"|"Trust"|"Action", "goal", "content": which posts and ads do this job}], "roadmap": [{"when": "Week 1", "focus"}] (4 entries, continuing after this plan), "experiments": [2 or 3], "budgetAdvice"},
-"summary": 2 to 3 sentences for the owner, "objective", "audience", "pillars": [], "kpis": [], "needs": [], "posts": [{"title", "format": "image"|"reel"|"story"|"carousel"|"article", "channels": [], "day", "time", "pillar", "brief": the creative brief}], "ads": [{"format": "static"|"meme"|"video", "persona", "angle", "hook", "brief"}]}`,
+"summary": 2 to 3 sentences for the owner, "objective", "audience", "pillars": [], "kpis": [], "needs": [], "posts": [{"title", "format": "image"|"reel"|"story"|"carousel"|"article", "channels": [], "day", "time", "pillar", "brief": the creative brief${opts.weekly ? ', "hook", "angle", "cta", "landingUrl"' : ""}}], "ads": [{"format": "static"|"meme"|"video", "persona", "angle", "hook", "brief"}]}`,
   });
+  const posts = opts.weekly ? fitDays(out.posts.slice(0, opts.maxPosts), opts.weekly.days[0]) : out.posts.slice(0, opts.maxPosts).map(({ hook, angle, cta, landingUrl, ...p }) => p);
   return {
     ...out,
     strategy: out.strategy ?? null,
@@ -176,8 +177,7 @@ Return JSON: {"strategy": {"diagnosis": the one barrier to remove, "positioning"
     adProjectId: opts.adProjectId ?? null,
     brand,
     needs: out.needs.slice(0, 3),
-    posts: out.posts
-      .slice(0, opts.maxPosts)
+    posts: posts
       .map((p, i) => ({ ...p, ref: `P${i + 1}`, channels: fitChannels(p.format, p.channels, opts.channels as CmoChannel[]) }))
       .map((p) => (p.channels.length ? p : { ...p, format: "image" as CmoFormat, channels: fitChannels("image", [], opts.channels as CmoChannel[]) }))
       .filter((p) => p.channels.length),
@@ -210,6 +210,7 @@ const draftSchema = z.object({
     .array(
       z.object({
         onScreenText: z.unknown().transform((v) => asText(v).slice(0, 70)),
+        voiceover: z.unknown().optional().transform((v) => asText(v).slice(0, 300)),
         aiPrompt: z.unknown().transform(asText),
         stockQuery: z.unknown().optional().transform((v) => asText(v).slice(0, 80) || undefined),
         durationSec: z.coerce.number().min(2).max(6).catch(3),
@@ -230,6 +231,7 @@ const draftSchema = z.object({
 export type Draft = z.infer<typeof draftSchema>;
 
 export async function copywriterDraft(opts: { post: { title: string; format: string; channels: string[]; brief: string; pillar: string }; plan: CmoPlan; notes?: string | null; previous?: Draft | null }): Promise<Draft> {
+  const voiceover = opts.post.format === "reel" ? await voiceoverBrief() : null;
   return aiJson({
     purpose: "CMO copywriting",
     temperature: 0.8,
@@ -237,13 +239,15 @@ export async function copywriterDraft(opts: { post: { title: string; format: str
     system: `You are the Copywriter on ${brandOf(opts.plan).name}'s AI marketing team. You write social posts that stop the scroll and earn real engagement.
 ${HOOK_PLAYBOOK}
 ${COPY_PLAYBOOK}${opts.post.format === "reel" ? `\n${REEL_PLAYBOOK}` : ""}
+${BRAND_PLAYBOOK}
+${DESIGN_PLAYBOOK}
 Platform rules:
 - Instagram "caption": a strong first line (the hook), short lines, one clear call to action (visit ${brandOf(opts.plan).site}, comment, save or share). Emojis sparingly.
 - LinkedIn "linkedinText": professional and specific, 600 to 1300 characters, a hook in the first line, a short story or insight, a call to action.
 - "hashtags": 6 to 12 relevant ones without the # sign, mixing broad and niche ones from this company's own field.
 - "onImageText": at most 8 words shown on the picture or first frame.
 - "onImageText" and each scene's "onScreenText" must work on their own as a scroll-stopping line: a question, a bold claim the brand can back, or a before/after. No vague slogans.
-- For a reel, "scenes": 3 to 5 scenes of 3 to 5 seconds; the first one is the hook, the last one shows the call to action.
+- For a reel, "scenes": 3 to 5 scenes of 3 to 5 seconds; the first one is the hook, the last one shows the call to action.${voiceover ? ` ${voiceover}` : ""}
 - For a story, "onImageText" is the whole message (at most 10 words) and "caption" can stay short; stories have no caption on Instagram.
 - For a carousel, "slides": 3 to 6 slides; slide 1 is the hook ("heading" only), the middle slides each teach one point ("heading" plus one or two sentences of "body"), and the last slide is the call to action.
 - For an article, "article": {"title" (what people search for, under 70 characters), "description" (under 155 characters), "body" (Markdown, 800 to 1400 words, H2 sections, a short intro, practical steps or examples, a conclusion with a call to visit ${brandOf(opts.plan).site}), "tags" (4)}. Every fact must come from the company information below or be common knowledge; no invented statistics. "caption" and "linkedinText" announce the article.
@@ -260,7 +264,7 @@ ${opts.notes ? `The Reviewer sent your last draft back with these notes. Fix all
 
 ${await companyContext(opts.plan.adProjectId)}
 
-Return JSON: {"caption", "linkedinText", "hashtags": [], "onImageText", "imagePrompt", "stockQuery"${opts.post.format === "reel" ? ', "scenes": [{"onScreenText", "aiPrompt", "stockQuery", "durationSec"}]' : ""}${opts.post.format === "carousel" ? ', "slides": [{"heading", "body"}]' : ""}${opts.post.format === "article" ? ', "article": {"title", "description", "body", "tags": []}' : ""}}`,
+Return JSON: {"caption", "linkedinText", "hashtags": [], "onImageText", "imagePrompt", "stockQuery"${opts.post.format === "reel" ? `, "scenes": [{"onScreenText", ${voiceover ? '"voiceover", ' : ""}"aiPrompt", "stockQuery", "durationSec"}]` : ""}${opts.post.format === "carousel" ? ', "slides": [{"heading", "body"}]' : ""}${opts.post.format === "article" ? ', "article": {"title", "description", "body", "tags": []}' : ""}}`,
   });
 }
 
@@ -279,6 +283,7 @@ export async function reviewerCheck(opts: { post: { title: string; format: strin
 Ask first: would the target audience stop for this first line, and could a competitor post it unchanged? A hook that fails either test goes back with a sharper line you suggest.
 ${HOOK_PLAYBOOK}
 Send the draft back ("revise") if any of these fail: for an article, every fact is supported by the company information or is common knowledge, and it reads as genuinely useful rather than an advert; the first line hooks; it fits each platform; the call to action is clear; hashtags are relevant; it sounds like ${brandOf(opts.plan).name} and names no other company as the sender; it makes no invented or unprovable claims (clients, numbers, awards, guarantees); and the image and video prompts show the real product in a specific, real situation with camera and lighting direction, instead of generic or abstract technology imagery.
+${DESIGN_REVIEW_CHECKS}
 Approve when it is good enough to post. Score 9 or 10 only for work you would put money behind; 7 or 8 is good enough to post. Give at most 4 short notes, each saying exactly what to change and to what.`,
     prompt: `Post: ${JSON.stringify(opts.post)}\nDraft: ${JSON.stringify(opts.draft)}${opts.plan?.strategy ? `\nBig idea it should carry: ${opts.plan.strategy.bigIdea}` : ""}\n\n${await companyContext(opts.plan?.adProjectId)}\n\nReturn JSON: {"verdict": "approve"|"revise", "score": 0-10, "notes": []}`,
   });

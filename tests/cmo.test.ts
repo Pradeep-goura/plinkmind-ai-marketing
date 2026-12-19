@@ -42,7 +42,7 @@ function brain(req: { messages: { role: string; content: string }[] }) {
   if (system.includes("You are the Copywriter")) {
     const reel = user.includes('"format":"reel"');
     return reply({
-      caption: reel ? "See AR training in 60 seconds.\nVisit plinkmind.world" : "Training that sticks.\nVisit plinkmind.world",
+      caption: reel ? "See AR training in 60 seconds.\nVisit plinkmind.tech" : "Training that sticks.\nVisit plinkmind.tech",
       linkedinText: "Most training is forgotten in a week. Here is how immersive practice changes that.",
       hashtags: ["#AR", "VR training", "XR"],
       onImageText: "Training that sticks",
@@ -203,8 +203,8 @@ describe("the AI CMO", () => {
     // The team talked: the Reviewer sent a draft back and the Copywriter rewrote it.
     expect(m.log.some((e) => e.agent === "Reviewer" && e.to === "Copywriter" && /Sending it back/.test(e.text))).toBe(true);
     expect(prompts.some((p) => p.system.includes("You are the Copywriter") && p.user.includes("Make the hook sharper"))).toBe(true);
-    // No image provider is set, so the picture came from free AI Horde.
-    expect(m.log.some((e) => e.agent === "Designer" && /AI Horde/.test(e.text))).toBe(true);
+    // No image provider or stock key is set, so the picture is a free public-domain photo from Openverse.
+    expect(m.log.some((e) => e.agent === "Designer" && /Openverse/.test(e.text))).toBe(true);
 
     const later = new Date(Date.now() + 3 * 24 * 3600 * 1000);
     await runUntil(m.id, "done", later);

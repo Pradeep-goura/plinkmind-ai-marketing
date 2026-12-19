@@ -1,0 +1,1 @@
+ALTER TABLE "video_clips" ADD COLUMN IF NOT EXISTS "provider_slot" integer;

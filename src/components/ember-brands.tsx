@@ -42,7 +42,7 @@ export function EmberBrands() {
       <div className="grid lg:grid-cols-[1fr_1.1fr] gap-4 items-start">
         <Panel title="Add a brand">
           <form onSubmit={submit} className="space-y-3">
-            <Field label="Website"><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="plinkmind.world" required /></Field>
+            <Field label="Website"><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="plinkmind.tech" required /></Field>
             <Field label="Competitors (optional)" hint="Separate names with commas. Leave empty and the research step will suggest some."><Input value={competitors} onChange={(e) => setCompetitors(e.target.value)} placeholder="8th Wall, Zappar" /></Field>
             <ErrorBanner error={formError} />
             <Button type="submit" busy={busy}>Start with this website</Button>

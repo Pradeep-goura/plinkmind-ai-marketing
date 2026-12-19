@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { setSetting } from "@/lib/settings";
 import { fitChannels } from "@/cmo/agents";
@@ -11,7 +11,7 @@ import { DEVTO_KEY, GH_TOKEN, LI_TOKEN, META_TOKEN, startStubSocial, WA_TOKEN } 
 let llm: Awaited<ReturnType<typeof setupStub>>;
 let social: Awaited<ReturnType<typeof startStubSocial>>;
 
-const ARTICLE_BODY = `## Why training in VR sticks\n\n${"Practice in a safe copy of the real workplace lets people repeat hard tasks until they are easy. ".repeat(12)}\n\n## How to start\n\nPick one task, film it, and build it as a short scenario. Visit plinkmind.world to see examples.`;
+const ARTICLE_BODY = `## Why training in VR sticks\n\n${"Practice in a safe copy of the real workplace lets people repeat hard tasks until they are easy. ".repeat(12)}\n\n## How to start\n\nPick one task, film it, and build it as a short scenario. Visit plinkmind.tech to see examples.`;
 
 function brain(req: { messages: { role: string; content: string }[] }) {
   const system = req.messages[0].content;
@@ -29,7 +29,7 @@ function brain(req: { messages: { role: string; content: string }[] }) {
   }
   if (system.includes("You are the Copywriter")) {
     const base = { caption: "Save this for later.", linkedinText: "Most training is forgotten in a week.", hashtags: ["VRtraining", "XR"], onImageText: "Is your training forgotten?", imagePrompt: "A trainee in a headset", stockQuery: "vr training" };
-    if (user.includes('"format":"carousel"')) return reply({ ...base, slides: [{ heading: "5 signs your training is forgotten", body: "" }, { heading: "1. Repeat mistakes", body: "The same errors keep coming back." }, { heading: "Fix it with practice", body: "Visit plinkmind.world" }] });
+    if (user.includes('"format":"carousel"')) return reply({ ...base, slides: [{ heading: "5 signs your training is forgotten", body: "" }, { heading: "1. Repeat mistakes", body: "The same errors keep coming back." }, { heading: "Fix it with practice", body: "Visit plinkmind.tech" }] });
     if (user.includes('"format":"article"')) return reply({ ...base, onImageText: "Start VR training in 4 steps", article: { title: "How to Start VR Training: A Practical Guide", description: "A short, practical guide to starting VR training at work.", body: ARTICLE_BODY, tags: ["VR Training", "#XR", "e-learning", "AR", "extra"] } });
     return reply({ ...base, onImageText: "Good morning from the lab ☀️" });
   }
@@ -99,6 +99,10 @@ describe("carousels, stories and SEO articles, posted by themselves", () => {
     posts = await rows(m.id);
     expect(posts.map((p) => p.status)).toEqual(["scheduled", "scheduled", "scheduled"]);
     expect(posts[0].extraResourceIds).toHaveLength(2);
+    // Every slide has a picture of its own, never the plain colour design.
+    const slides = await (await getDb()).select().from(schema.resources).where(inArray(schema.resources.id, [posts[0].resourceId!, ...posts[0].extraResourceIds]));
+    expect(slides).toHaveLength(3);
+    expect(slides.every((r) => / Picture from .+\./.test(r.description ?? ""))).toBe(true);
     expect(posts[2].article).toMatchObject({ title: "How to Start VR Training: A Practical Guide", slug: "how-to-start-vr-training-a-practical-guide" });
     // Publish everything: jump past every scheduled time.
     const later = new Date(Date.now() + 3 * 86400000);

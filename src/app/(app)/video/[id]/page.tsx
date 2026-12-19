@@ -15,6 +15,7 @@ export default function VideoProjectPage({ params }: { params: Promise<{ id: str
   const agents = useAgents();
   const { data: project, error, loading, reload } = useApi<any>(`/api/video/${id}`, { poll: (d) => (d && ["planning", "rendering"].includes(d.status) ? 1500 : false) });
   const { data: library, reload: reloadLibrary } = useApi<any[]>("/api/resources");
+  const { data: voice } = useApi<any>("/api/voice");
   const { data: imageInfo } = useApi<any>("/api/images");
   const imagesReady = Boolean(imageInfo && !imageInfo.aiProblem);
   const { data: clipData, reload: reloadClips } = useApi<any>(`/api/video/${id}/clips`, { poll: (d) => (d?.clips?.some((c: any) => c.status === "generating") ? 5000 : false) });
@@ -280,9 +281,16 @@ export default function VideoProjectPage({ params }: { params: Promise<{ id: str
                     <option value="horizontal">YouTube, 16:9</option>
                   </Select>
                 </Field>
-                <Field label="Voice-over or music" hint={audio.length ? "The video ends with the last scene, even if the audio is longer." : <>No audio in the library yet. <Link href="/resources" className="underline">Upload an MP3, WAV or M4A</Link>. Without audio, the video is silent.</>}>
+                <Field label="AI voice-over" hint={!voice?.installed ? <>Reads each scene's voice-over line aloud, with captions. <Link href="/settings" className="underline">Download the free voice in Settings</Link> first.</> : "Reads each scene's voice-over line aloud, with captions. A scene gets longer if its line needs more time."}>
+                  <Select disabled={!voice?.installed} value={project.voice ?? ""} onChange={(e) => run("voice", () => api(`/api/video/${id}`, { method: "PATCH", body: { voice: e.target.value || null } }))}>
+                    <option value="">{project.audioResourceId ? "Off, because you chose your own audio" : `Default from Settings (${voice?.voices.find((v: any) => v.id === voice.voice)?.label ?? "no voice-over"})`}</option>
+                    <option value="none">No voice-over</option>
+                    {voice?.voices.map((v: any) => <option key={v.id} value={v.id}>{v.label}</option>)}
+                  </Select>
+                </Field>
+                <Field label="Your own audio or music" hint={audio.length ? "The video ends with the last scene, even if the audio is longer. With an AI voice chosen too, this plays quietly under it." : <>No audio in the library yet. <Link href="/resources" className="underline">Upload an MP3, WAV or M4A</Link>. Without audio or a voice, the video is silent.</>}>
                   <Select value={project.audioResourceId ?? ""} onChange={(e) => run("aud", () => api(`/api/video/${id}`, { method: "PATCH", body: { audioResourceId: e.target.value || null } }))}>
-                    <option value="">Silent</option>
+                    <option value="">None</option>
                     {audio.map((a) => <option key={a.id} value={a.id}>{a.title}</option>)}
                   </Select>
                 </Field>

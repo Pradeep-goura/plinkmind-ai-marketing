@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { logActivity } from "@/lib/activity";
 import { ApiError } from "@/lib/api";
-import { getLimits, getVideoConfig, VIDEO_PRESETS } from "@/lib/settings";
+import { firstReadyVideo, getLimits, VIDEO_PRESETS } from "@/lib/settings";
 import { startClip } from "./ai-clips";
 import { fillWithStock, stockSource } from "./stock";
 
@@ -48,8 +48,8 @@ export async function makeFootage(projectId: string, opts: { maxWaitMs?: number;
   if (!empty.length) return { ai: [], stock: [], empty: [], notes };
 
   // 1. AI clips, all started at once so they are made side by side.
-  const [main, backup, limits] = await Promise.all([getVideoConfig("main"), getVideoConfig("backup"), getLimits()]);
-  const provider = !main.problem ? main : !backup.problem ? backup : null;
+  const [first, limits] = await Promise.all([firstReadyVideo(), getLimits()]);
+  const provider = first.cfg.problem ? null : first.cfg;
   const started: number[] = [];
   if (!provider) {
     notes.push("No AI video provider is set up, so stock video was used.");

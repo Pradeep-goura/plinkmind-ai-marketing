@@ -1,4 +1,5 @@
 // Writes ad concepts from the brand and research, then makes each one: a PNG for statics, a storyboard for videos.
+import { voiceoverBrief } from "@/media/voice";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
@@ -8,10 +9,11 @@ import { ApiError } from "@/lib/api";
 import { getImageConfig } from "@/lib/settings";
 import sharp from "sharp";
 import { generateAiImage } from "@/media/images";
+import { findPicture } from "@/media/pictures";
 import { getStorage } from "@/lib/storage";
 import { createFileResource } from "@/services/resources";
-import { AD_PLAYBOOK, COPY_PLAYBOOK, HOOK_PLAYBOOK, REEL_PLAYBOOK } from "@/ai/playbook";
-import { IMAGE_PROMPT_GUIDE, IMAGE_PROMPT_SUFFIX, STOCK_QUERY_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
+import { AD_PLAYBOOK, BRAND_PLAYBOOK, COPY_PLAYBOOK, DESIGN_PLAYBOOK, HOOK_PLAYBOOK, REEL_PLAYBOOK, XR_CREATIVE_PLAYBOOK } from "@/ai/playbook";
+import { IMAGE_PROMPT_GUIDE, imagePromptSuffix, STOCK_QUERY_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
 import { getVoice, voiceBlock } from "@/cmo/voice";
 import { brandLook, isOwnBrand, lessonsKey } from "./brand";
 import { getSetting } from "@/lib/settings";
@@ -40,9 +42,23 @@ const conceptSchema = z.object({
   cta: z.unknown().transform((v) => (CTA_TYPES.includes(String(v).toUpperCase() as (typeof CTA_TYPES)[number]) ? String(v).toUpperCase() : "LEARN_MORE")),
   visual: z.record(z.string(), z.unknown()).catch({}).transform((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, Array.isArray(v) ? v.map(asText).join("\n") : asText(v)]))),
   imagePrompt: z.unknown().transform(asText).optional(),
-  scenes: z.array(sceneSchema).max(6).optional(),
+  // Models often write null for a picture ad's scenes, or one broken scene; neither should sink the whole batch.
+  scenes: z.preprocess((v) => {
+    const good = Array.isArray(v) ? v.filter((x) => sceneSchema.safeParse(x).success).slice(0, 6) : [];
+    return good.length ? good : undefined;
+  }, z.array(sceneSchema).optional()),
 });
-const batchSchema = z.object({ ads: z.array(conceptSchema).min(1).max(20) });
+/** The list of ads, also when the model sends it bare or under another name ("concepts", "adConcepts"). */
+const adList = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v;
+  if (!v || typeof v !== "object") return v;
+  const o = v as Record<string, unknown>;
+  return Array.isArray(o.ads) ? o.ads : Object.values(o).find(Array.isArray) ?? (o.format || o.hook ? [o] : o.ads);
+};
+export const adBatchSchema = z.preprocess((v) => ({ ads: adList(v) }), z.object({
+  ads: z.array(z.unknown()).transform((list) => list.flatMap((c) => { const r = conceptSchema.safeParse(c); return r.success ? [r.data] : []; }).slice(0, 20)).refine((list) => list.length > 0, "No usable ad concept in the answer."),
+}));
+const batchSchema = adBatchSchema;
 export type Concept = z.infer<typeof conceptSchema>;
 
 const FORMAT_GUIDE = `Formats and their "visual" fields:
@@ -58,10 +74,18 @@ const FORMAT_GUIDE = `Formats and their "visual" fields:
 Every ad also has "imagePrompt": a photo scene that suits the ad, with no text or logos in it.
 AI creator rules: the creator is a fictional presenter, not a customer. They explain, demonstrate or react to the product as a host. They never claim personal results, time using it, or a before and after, and never say they are a real person.`;
 
+/** Asks for spoken lines in plain video ads too, when a voice is chosen in Settings. */
+async function voiceGuide() {
+  const brief = await voiceoverBrief();
+  return brief ? `\nFor "video" and "creator_video": ${brief}` : "";
+}
+
 const CRAFT = `${AD_PLAYBOOK}
 ${HOOK_PLAYBOOK}
-${COPY_PLAYBOOK}`;
-const VISUAL_CRAFT = `${IMAGE_PROMPT_GUIDE}
+${COPY_PLAYBOOK}
+${BRAND_PLAYBOOK}`;
+const VISUAL_CRAFT = `${DESIGN_PLAYBOOK}
+${IMAGE_PROMPT_GUIDE}
 ${VIDEO_PROMPT_GUIDE}
 ${STOCK_QUERY_GUIDE}
 ${REEL_PLAYBOOK}`;
@@ -82,7 +106,7 @@ function learningsText(learnings: AdLearning[]) {
 /** What Ember shares with the CMO team: the owner's voice (for the owner's own company) and the lessons from organic posts. */
 async function teamText(p: Project) {
   const lessons = await getSetting<string[]>(lessonsKey(p), []);
-  return [isOwnBrand(p) ? voiceBlock(await getVoice()) : "", lessons.length ? `Lessons the CMO team learned from posts:\n${lessons.slice(-10).map((l) => `- ${l}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
+  return [isOwnBrand(p) ? voiceBlock(await getVoice()) : "", isOwnBrand(p) ? XR_CREATIVE_PLAYBOOK : "", lessons.length ? `Lessons the CMO team learned from posts:\n${lessons.slice(-10).map((l) => `- ${l}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
 }
 
 function brandText(p: Project) {
@@ -110,6 +134,7 @@ export async function getProject(id: string) {
 async function renderAndSave(p: Project, ad: { id: string; template: string; format: string; hook: string; headline: string; visual: Record<string, string>; imagePrompt: string; creatorId?: string | null }, useAiImage: boolean) {
   let background: Buffer | null = null;
   let note = "";
+  let bgSource = "AI";
   const creator = ad.creatorId ? p.creators.find((c) => c.id === ad.creatorId) : null;
   // A photo made earlier for this ad is reused, so editing the text never pays for a new picture.
   const savedBg = ad.visual._bg ? await readResource(ad.visual._bg) : null;
@@ -119,16 +144,17 @@ async function renderAndSave(p: Project, ad: { id: string; template: string; for
     // A creator photo needs a picture of the creator. The image provider draws one, in the creator's exact look.
     if (!creator) throw new Error("This ad's AI creator was deleted.");
     background = (await generateAiImage(`Photorealistic smartphone photo of a fictional person: ${creator.look}. ${ad.imagePrompt}. No text, no logos.`, 1024, 1280)).data;
-  } else if (useAiImage && ["bold", "meme"].includes(ad.template) && ad.imagePrompt) {
-    try {
-      background = (await generateAiImage(`${ad.imagePrompt}. ${IMAGE_PROMPT_SUFFIX}`, 1024, 1280)).data;
-    } catch (err) {
-      note = ` The AI photo failed (${err instanceof Error ? err.message.slice(0, 120) : "unknown error"}), so brand colors were used.`;
-    }
+  } else if (["bold", "meme"].includes(ad.template)) {
+    // These designs always get a photo of their own: the AI one when it is on and works, otherwise a free photo.
+    const pic = await findPicture({ prompt: ad.imagePrompt || ad.hook, width: 1024, height: 1280, xr: isOwnBrand(p), ai: useAiImage, index: ad.id.charCodeAt(0) });
+    if (!pic.data) throw new Error(`No photo could be found for this ad, so it was not made with plain colours. ${pic.problems.join(" ")}`.trim());
+    background = pic.data;
+    bgSource = pic.source;
+    if (useAiImage && pic.source !== "the AI image provider") note = ` The AI photo failed (${(pic.problems[0] ?? "unknown error").slice(0, 120)}), so a photo from ${pic.source} was used.`;
   }
   let bgId: string | null = null;
   if (background && !savedBg) {
-    const bg = await createFileResource({ title: `${p.name} ad photo: ${ad.hook.slice(0, 50)}`, description: creator ? `AI-generated photo of ${creator.name}, a fictional presenter.` : "AI-generated background photo for an ad.", category: "campaign", trustLevel: "ai_draft", fileName: "ad-photo.png", data: await sharp(background).png().toBuffer(), createdBy: "ads" });
+    const bg = await createFileResource({ title: `${p.name} ad photo: ${ad.hook.slice(0, 50)}`, description: creator ? `AI-generated photo of ${creator.name}, a fictional presenter.` : `Background photo for an ad, from ${bgSource}.`, category: "campaign", trustLevel: "ai_draft", fileName: "ad-photo.png", data: await sharp(background).png().toBuffer(), createdBy: "ads" });
     bgId = bg.id;
   }
   const png = await renderStaticAd({
@@ -145,7 +171,7 @@ async function renderAndSave(p: Project, ad: { id: string; template: string; for
   });
   const resource = await createFileResource({
     title: `${p.name} ad: ${ad.hook.slice(0, 60)}`,
-    description: `Ad creative (${ad.template}) made by Ember.${background ? " Background photo made by AI." : ""}${creator ? ` Shows ${creator.name}, a fictional AI-generated presenter, labelled as AI-generated.` : ""}`,
+    description: `Ad creative (${ad.template}) made by Ember.${background ? ` Background photo from ${savedBg ? "the earlier version" : bgSource}.` : ""}${creator ? ` Shows ${creator.name}, a fictional AI-generated presenter, labelled as AI-generated.` : ""}`,
     category: "campaign",
     trustLevel: "ai_draft",
     fileName: "ad.png",
@@ -237,7 +263,7 @@ export async function generateAds(projectId: string, opts: { count: number; form
   const out = await aiJson({
     purpose: "ad concepts",
     schema: batchSchema,
-    system: `You are an ad creative strategist working for ${p.brand!.name.slice(0, 60)}. You write many different, testable ad concepts.\n${CRAFT}\n${FORMAT_GUIDE}\n${VISUAL_CRAFT}\n${RULES}`,
+    system: `You are an ad creative strategist working for ${p.brand!.name.slice(0, 60)}. You write many different, testable ad concepts.\n${CRAFT}\n${FORMAT_GUIDE}${await voiceGuide()}\n${VISUAL_CRAFT}\n${RULES}`,
     prompt: `Brand profile: ${brandText(p)}
 ${researchText(p)}
 ${learningsText(p.learnings)}
@@ -260,7 +286,7 @@ export async function remixAd(projectId: string, opts: { text: string; competito
   const out = await aiJson({
     purpose: "ad remix",
     schema: batchSchema,
-    system: `You are an ad creative strategist. You study why a competitor's ad works and write original ads for our brand that use the same kind of idea.\n${CRAFT}\n${FORMAT_GUIDE}\n${VISUAL_CRAFT}\n${RULES}
+    system: `You are an ad creative strategist. You study why a competitor's ad works and write original ads for our brand that use the same kind of idea.\n${CRAFT}\n${FORMAT_GUIDE}${await voiceGuide()}\n${VISUAL_CRAFT}\n${RULES}
 - Do not copy the competitor's wording, slogans or claims. Do not mention the competitor by name.`,
     prompt: `Brand profile: ${brandText(p)}
 ${researchText(p)}
@@ -287,7 +313,7 @@ export async function makeVariations(adId: string, count: number, useAiImages: b
   const out = await aiJson({
     purpose: "ad variations",
     schema: batchSchema,
-    system: `You are an ad creative strategist making variations of a proven ad.\n${CRAFT}\n${FORMAT_GUIDE}\n${VISUAL_CRAFT}\n${RULES}`,
+    system: `You are an ad creative strategist making variations of a proven ad.\n${CRAFT}\n${FORMAT_GUIDE}${await voiceGuide()}\n${VISUAL_CRAFT}\n${RULES}`,
     prompt: `Brand profile: ${brandText(p)}
 ${learningsText(p.learnings)}
 This ad performed well:

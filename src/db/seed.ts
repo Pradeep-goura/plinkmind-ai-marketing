@@ -5,8 +5,9 @@ import { getStorage } from "@/lib/storage";
 import type { Db } from "./index";
 import * as schema from "./schema";
 import { DEFAULT_AGENTS, isOldDefault } from "@/ai/agent-definitions";
+import { CASE_STUDIES, COMPANY_PROFILE, WEBSITE } from "./company-facts";
+import { moveToPlinkmindTech } from "./upgrades";
 
-const WEBSITE = "https://www.plinkmind.world/";
 
 /** Only facts supplied by Plinkmind or found on its public website. Nothing invented. */
 const STARTING_RESOURCES = [
@@ -16,27 +17,15 @@ const STARTING_RESOURCES = [
     trustLevel: "verified_company",
     pinned: true,
     sourceUrl: WEBSITE,
-    textContent: `Company: Plinkmind
-Website: ${WEBSITE}
-Positioning: Building Realities in AR and VR.
-Brand identity: We are XR Optimizers.
-Tagline from the website: "Nothing is useless, but rare indeed is one who is a resource optimiser."
-
-Product: Glamify Mirror (XR-Mirror), a web-based AR beauty tool with face tracking (lips and eyes), nail tracking, hair tracking, voice control, gesture control and an AI assistant.
-
-Services: custom AR/VR app development, 360-degree virtual tours for marketing, digital twin and simulation testing for manufacturing, defence VR training with computer vision, educational XR modules.
-
-Sectors: Education, Healthcare, Retail/Lifestyle/Experience, Real Estate and Horticulture, Tourism, Defence.
-Social channels listed on the website: LinkedIn, Instagram, Facebook, YouTube.`,
+    textContent: COMPANY_PROFILE,
   },
   {
-    title: "Project names on the website (confirm before using as proof)",
+    title: "Case studies on plinkmind.tech",
     category: "company",
-    trustLevel: "unverified_assumption",
+    trustLevel: "verified_company",
     pinned: false,
-    sourceUrl: WEBSITE,
-    textContent: `The website names: hospitality tech work with Park Inn by Radisson; holographic displays for IITM Pravartak; VR training for JCB heavy machinery; an "AI Hackathon winner" award in Category B for a personalised learning platform.
-These were read from the website, and results or permissions have not been confirmed. Do not use them as case studies, client logos or measured outcomes until a person confirms them and changes this resource to verified company information.`,
+    sourceUrl: "https://plinkmind.tech/work",
+    textContent: CASE_STUDIES,
   },
   {
     title: "Brand voice and messaging rules",
@@ -80,6 +69,7 @@ export async function seedDatabase(db: Db) {
     else if (prompt !== agent.systemPrompt && isOldDefault(agent.id, prompt)) await db.update(schema.agents).set({ systemPrompt: agent.systemPrompt }).where(eq(schema.agents.id, agent.id));
   }
   await seedLogo(db);
+  await moveToPlinkmindTech(db);
   const done = await db.select().from(schema.settings).where(eq(schema.settings.key, "seeded_v1"));
   if (done.length) return;
   for (const r of STARTING_RESOURCES) {
