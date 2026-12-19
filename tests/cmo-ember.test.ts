@@ -7,6 +7,7 @@ import { LlmError } from "@/ai/llm";
 import { DEFAULT_AGENTS } from "@/ai/agent-definitions";
 import { getDb, schema } from "@/db";
 import { seedDatabase } from "@/db/seed";
+import { OWNER } from "@/workspace/context";
 import { getProject } from "@/ads/generate";
 import { waitForAdJob } from "@/ads/projects";
 import { getStorage } from "@/lib/storage";
@@ -222,7 +223,7 @@ describe("better agent instructions", () => {
     expect(old).not.toBe(strategy.systemPrompt);
     await db.update(schema.agents).set({ systemPrompt: old }).where(eq(schema.agents.id, "strategy"));
     await db.update(schema.agents).set({ systemPrompt: "My own words" }).where(eq(schema.agents.id, "social"));
-    await seedDatabase(db as never);
+    await seedDatabase(db as never, OWNER);
     const rows = new Map((await db.select().from(schema.agents)).map((a) => [a.id, a.systemPrompt]));
     expect(rows.get("strategy")).toBe(strategy.systemPrompt);
     expect(rows.get("social")).toBe("My own words");

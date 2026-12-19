@@ -14,6 +14,9 @@ export default defineConfig({
       AUTH_SECRET: "test-secret-for-automated-tests-only",
       STORAGE_DIR: "./data/test-files",
       OUTPUT_DIR: "./data/test-output",
+      WORKSPACES_DIR: "./data/test-workspaces",
+      // Code outside a workspace uses the owner's in tests only. The app never sets this.
+      PM_DEFAULT_WORKSPACE: "owner",
       // Tests never reach the real internet for pictures. A test that needs one runs its own stand-in.
       OPENVERSE_URL: "http://127.0.0.1:9",
       AI_HORDE_URL: "http://127.0.0.1:9",

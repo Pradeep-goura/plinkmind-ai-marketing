@@ -1,41 +1,98 @@
-// Opens the database once, applies migrations and adds the starting data.
+// Opens each workspace's database once, applies migrations and adds the starting data.
 // Empty DATABASE_URL = built-in local Postgres (PGlite). postgres:// = Supabase or any Postgres server.
+// The owner's database is today's one: `PGLITE_DIR || data/pg`, or DATABASE_URL itself.
+// Every other workspace has its own: `<WORKSPACES_DIR>/<id>/pg`, or database `ws_<id>` on the same server.
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { sql } from "drizzle-orm";
 import type { PgliteDatabase } from "drizzle-orm/pglite";
+import { currentWorkspace, isWorkspaceId, onWorkspaceDone, workspaceBusyCount, workspaceDir, type Workspace } from "@/workspace/context";
 import { lockDatabase } from "./lock";
 import * as schema from "./schema";
 import { seedDatabase, recoverInterruptedWork } from "./seed";
 
 export type Db = PgliteDatabase<typeof schema>;
 
-const store = globalThis as unknown as { __pmDb?: Promise<Db>; __pmDbClose?: () => Promise<void> };
+type Opened = { db: Db; close: () => Promise<void> };
+type Entry = { ws: Workspace; opened: Promise<Opened>; lastUsed: number };
 
-async function open(): Promise<Db> {
-  const url = process.env.DATABASE_URL?.trim() || "";
+// Kept on globalThis so a reloaded module in development reuses the open databases.
+const store = globalThis as unknown as { __pmDbs?: Map<string, Entry>; __pmDbClosing?: Map<string, Promise<void>> };
+const entries = (store.__pmDbs ??= new Map<string, Entry>());
+const closing = (store.__pmDbClosing ??= new Map<string, Promise<void>>());
+
+onWorkspaceDone((id) => {
+  const entry = entries.get(id);
+  if (entry) entry.lastUsed = Date.now();
+});
+
+/** The Postgres database name for a workspace: `ws_` and the uuid's 32 hex digits. */
+export function workspaceDbName(id: string): string {
+  if (!isWorkspaceId(id)) throw new Error(`Not a workspace id: ${id}`);
+  return `ws_${id.replace(/-/g, "").toLowerCase()}`;
+}
+
+/** Creates the workspace's database on the owner's Postgres server if it is missing, and returns its address. */
+async function workspacePostgresUrl(ownerUrl: string, id: string): Promise<string> {
+  const name = workspaceDbName(id);
+  const { default: postgres } = await import("postgres");
+  const admin = postgres(ownerUrl, { prepare: false, max: 1, onnotice: () => {} });
+  try {
+    const found = await admin`select 1 from pg_database where datname = ${name}`;
+    if (found.length === 0) {
+      // The name is checked above (ws_ and 32 hex digits), so it is safe inside the statement.
+      await admin.unsafe(`CREATE DATABASE "${name}"`).catch((err: { code?: string }) => {
+        if (err.code !== "42P04") throw err; // Created by another request a moment ago.
+      });
+    }
+  } finally {
+    await admin.end();
+  }
+  const url = new URL(ownerUrl);
+  url.pathname = `/${name}`;
+  return url.toString();
+}
+
+/** The PGlite folder (or memory://) for a workspace. */
+function pgliteDir(ws: Workspace, ownerUrl: string): string {
+  // Tests keep the owner in memory, and then every workspace has its own database in memory too.
+  if (ownerUrl.startsWith("memory://")) return "memory://";
+  let dir: string;
+  if (ws.owner) {
+    if (ownerUrl) return ownerUrl;
+    dir = process.env.PGLITE_DIR || path.join(process.cwd(), "data", "pg");
+  } else {
+    dir = path.join(workspaceDir(ws), "pg");
+  }
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+async function open(ws: Workspace): Promise<Opened> {
+  const ownerUrl = process.env.DATABASE_URL?.trim() || "";
   const migrationsFolder = path.join(process.cwd(), "drizzle");
 
-  let db: Db;
-  if (url.startsWith("postgres")) {
+  let opened: Opened;
+  if (ownerUrl.startsWith("postgres")) {
+    const url = ws.owner ? ownerUrl : await workspacePostgresUrl(ownerUrl, ws.id);
     const { default: postgres } = await import("postgres");
     const { drizzle } = await import("drizzle-orm/postgres-js");
     const { migrate } = await import("drizzle-orm/postgres-js/migrator");
     // prepare:false is required by Supabase's connection pooler.
-    const client = postgres(url, { prepare: false, max: 5, onnotice: () => {} });
+    const client = postgres(url, { prepare: false, max: ws.owner ? 5 : 2, onnotice: () => {} });
     const pgDb = drizzle(client, { schema });
-    await migrate(pgDb, { migrationsFolder });
-    store.__pmDbClose = async () => client.end();
-    db = pgDb as unknown as Db;
+    try {
+      await migrate(pgDb, { migrationsFolder });
+    } catch (err) {
+      await client.end().catch(() => {});
+      throw err;
+    }
+    opened = { db: pgDb as unknown as Db, close: async () => client.end() };
   } else {
     const { PGlite } = await import("@electric-sql/pglite");
     const { drizzle } = await import("drizzle-orm/pglite");
     const { migrate } = await import("drizzle-orm/pglite/migrator");
-    let dataDir = url;
-    if (!url) {
-      dataDir = process.env.PGLITE_DIR || path.join(process.cwd(), "data", "pg");
-      mkdirSync(dataDir, { recursive: true });
-    }
+    const dataDir = pgliteDir(ws, ownerUrl);
     // A database in memory belongs to this process alone.
     const unlock = dataDir.includes("://") ? async () => {} : await lockDatabase(dataDir);
     const client = new PGlite(dataDir);
@@ -47,38 +104,99 @@ async function open(): Promise<Db> {
       await unlock();
       throw err;
     }
-    store.__pmDbClose = async () => {
-      await client.close();
-      await unlock();
+    opened = {
+      db: liteDb,
+      close: async () => {
+        await client.close();
+        await unlock();
+      },
     };
-    db = liteDb;
   }
 
   try {
-    await seedDatabase(db);
-    await recoverInterruptedWork(db);
+    await seedDatabase(opened.db, ws);
+    await recoverInterruptedWork(opened.db);
   } catch (err) {
     // The next request opens it again, which needs this one closed.
-    await closeDb().catch(() => {});
+    await opened.close().catch(() => {});
     throw err;
   }
-  return db;
+  return opened;
 }
 
+async function closeEntry(id: string, entry: Entry) {
+  if (entries.get(id) === entry) entries.delete(id);
+  const done = entry.opened.then(
+    (o) => o.close(),
+    () => {},
+  );
+  closing.set(id, done);
+  try {
+    await done;
+  } finally {
+    if (closing.get(id) === done) closing.delete(id);
+  }
+}
+
+/** Closes the least recently used databases beyond MAX_OPEN_WORKSPACES: never the owner's, a busy one, or one used in the last minute. */
+function closeIdle(keep: string) {
+  const max = Math.max(1, Number(process.env.MAX_OPEN_WORKSPACES) || 8);
+  // Tests shorten the wait; the app always waits a minute.
+  const idleMs = Number(process.env.PM_WORKSPACE_IDLE_MS ?? 60_000);
+  const now = Date.now();
+  const candidates = [...entries]
+    .filter(([id, e]) => id !== keep && !e.ws.owner && workspaceBusyCount(id) === 0 && now - e.lastUsed >= idleMs)
+    .sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+  let extra = entries.size - max;
+  for (const [id, entry] of candidates) {
+    if (extra <= 0) break;
+    void closeEntry(id, entry).catch((err) => console.error(`Closing workspace database ${id} failed:`, err));
+    extra--;
+  }
+}
+
+/** The database of the workspace this code runs in. */
 export function getDb(): Promise<Db> {
-  if (!store.__pmDb) {
-    store.__pmDb = open().catch((err) => {
-      store.__pmDb = undefined;
+  let ws: Workspace;
+  try {
+    ws = currentWorkspace();
+  } catch (err) {
+    return Promise.reject(err);
+  }
+  const existing = entries.get(ws.id);
+  if (existing) {
+    existing.lastUsed = Date.now();
+    return existing.opened.then((o) => o.db);
+  }
+  // A database still closing keeps its folder locked, so wait for that first.
+  const pending = closing.get(ws.id) ?? Promise.resolve();
+  const entry: Entry = { ws, lastUsed: Date.now(), opened: Promise.resolve() as unknown as Promise<Opened> };
+  entry.opened = pending
+    .then(() => open(ws))
+    .catch((err) => {
+      if (entries.get(ws.id) === entry) entries.delete(ws.id);
       throw err;
     });
-  }
-  return store.__pmDb;
+  entries.set(ws.id, entry);
+  closeIdle(ws.id);
+  return entry.opened.then((o) => o.db);
 }
 
+/** Ids of the workspaces whose database is open now. */
+export function openWorkspaceIds(): string[] {
+  return [...entries.keys()];
+}
+
+export async function closeWorkspaceDb(id: string) {
+  const entry = entries.get(id);
+  if (entry) await closeEntry(id, entry);
+  else await closing.get(id);
+}
+
+/** Closes every open database. */
 export async function closeDb() {
-  await store.__pmDbClose?.();
-  store.__pmDb = undefined;
-  store.__pmDbClose = undefined;
+  await Promise.all([...entries].map(([id, entry]) => closeEntry(id, entry)));
+  await Promise.all([...closing.values()]);
 }
 
 /** Runs a raw SQL statement and returns rows on both database drivers. */

@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getStorage } from "@/lib/storage";
+import type { Workspace } from "@/workspace/context";
 import type { Db } from "./index";
 import * as schema from "./schema";
 import { DEFAULT_AGENTS, isOldDefault } from "@/ai/agent-definitions";
@@ -60,7 +61,9 @@ async function seedLogo(db: Db) {
   await db.insert(schema.settings).values({ key: "seeded_logo", value: true }).onConflictDoNothing();
 }
 
-export async function seedDatabase(db: Db) {
+// `ws` names the workspace being seeded; every workspace gets the same starting data for now.
+export async function seedDatabase(db: Db, ws: Workspace) {
+  void ws;
   const saved = new Map((await db.select({ id: schema.agents.id, systemPrompt: schema.agents.systemPrompt }).from(schema.agents)).map((a) => [a.id, a.systemPrompt]));
   for (const agent of DEFAULT_AGENTS) {
     const prompt = saved.get(agent.id);
