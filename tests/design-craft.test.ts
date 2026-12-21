@@ -15,7 +15,7 @@ vi.mock("@/ads/ai", async (real) => {
   };
 });
 
-const { BRAND_PLAYBOOK, DESIGN_PLAYBOOK, DESIGN_REVIEW_CHECKS } = await import("@/ai/playbook");
+const { BRAND_PLAYBOOK, COPY_PLAYBOOK, DESIGN_PLAYBOOK, DESIGN_REVIEW_CHECKS } = await import("@/ai/playbook");
 const { copywriterDraft, reviewerCheck } = await import("@/cmo/agents");
 const { renderCreative, wrapText } = await import("@/media/template-creative");
 const { IMAGE_PROMPT_GUIDE } = await import("@/media/visual-prompts");
@@ -32,6 +32,14 @@ describe("design and brand craft", () => {
     for (const idea of [/focal point/i, /rule-of-thirds/i, /leading lines/i, /negative space/i, /60%/, /complementary/i, /hierarchy/i, /typefaces/i])
       expect(DESIGN_PLAYBOOK).toMatch(idea);
     expect(IMAGE_PROMPT_GUIDE).toMatch(/focal point/);
+  });
+
+  it("covers the premium product-page craft: headline formulas, facts over adjectives, space and one accent", () => {
+    for (const idea of [/number first/i, /action and its result/i, /never invent a number/i, /does not repeat the headline/i])
+      expect(COPY_PLAYBOOK).toMatch(idea);
+    for (const idea of [/half of the frame/i, /one accent colour/i, /claim on one side/i, /main tile/i, /crop the product/i])
+      expect(DESIGN_PLAYBOOK).toMatch(idea);
+    expect(DESIGN_REVIEW_CHECKS).toMatch(/more than one accent colour/i);
   });
 
   it("is taught to the Copywriter and checked by the Reviewer", async () => {

@@ -24,7 +24,15 @@ export const COPY_PLAYBOOK = `How the writing works:
 - Concrete beats clever: name the tool, the room, the machine, the moment. Replace adjectives with what a person would see or do.
 - Structure: hook, the problem as the reader lives it, the shift, how it works in one or two concrete steps, one call to action that says what happens next.
 - Write as a person speaks. Short sentences, varied length, no filler, no exclamation-mark excitement, no lists of three buzzwords.
-- A claim needs support from the company information. Without support, show or ask instead of claiming.`;
+- A claim needs support from the company information. Without support, show or ask instead of claiming.
+Headlines that sell like a premium product page (one formula per piece, never the same one twice in a row):
+- The contrast pair: lower the expectation, then flip it, split by a comma ("Small kit, full plant.").
+- The action and its result: one plain verb, one visible result ("Put it on, walk the site.").
+- The number first: the hardest proof opens the line ("2 hours, not 2 days."). Only numbers the company information supports; never invent a number, and write "about" when it is not exact.
+- Wordplay at most once in a whole set; used more, it turns cheesy.
+- State facts, not adjectives: "the thinnest yet" beats "ultra-sleek", "about 15 minutes" beats "super fast". Swap every intensifier (very, extremely, best-ever, next-level) for a number or for what the person feels ("runs all day, stays cool").
+- The supporting line is one sentence, under about 30 words, and adds what the headline left out; it does not repeat the headline. End lines with a full stop, not an exclamation mark.
+- Banned jargon: empower, end-to-end, ecosystem, synergy, seamless, redefine, disrupt, ultimate experience.`;
 
 export const REEL_PLAYBOOK = `How a strong reel is built:
 - Scene 1 is movement plus a line that creates a question, readable in one second. Never open on a logo, a title card or a slow landscape.
@@ -50,7 +58,7 @@ export const ANALYST_PLAYBOOK = `How results are read:
 
 /**
  * Brand and design craft, taught from the owner's course library: brand-identity and branding courses,
- * a typography textbook, a composition guide and a colour-theory module. Distilled into rules in our own
+ * a typography textbook, a composition guide, a colour-theory module and a premium product-page design guide. Distilled into rules in our own
  * words. They hold for every company the team works for; a company's own creative direction wins where it
  * is more specific.
  */
@@ -74,12 +82,19 @@ Composition:
 - Leave deliberate negative space where the headline will sit (the top or bottom third), so the text never fights the subject.
 - Balance the visual weight: a large subject on one side is balanced by space, a bright accent or a smaller object on the other.
 - Contrast makes the focal point: light against dark, sharp against soft, warm against cool, a pattern broken by one different element.
+- Space is content, not leftover: on a premium piece about half of the frame stays empty, the product or scene fills about 40% and the text stays under about 10%. Cover the text: the picture alone should still make someone want it.
+- Crop the product boldly and let it fill the frame or bleed off the edge; never shrink it into the middle of a box with an even border around it.
+- For a feature or comparison slide, put the claim on one side (a short line and one or two lines of detail) and the proof on the other (one to three big numbers with a small note), left-aligned, with space left over.
+- For a carousel or feature grid, use one main tile at least four times the size of the others and keep every gap and corner the same; small tiles only support it.
 - Choose the camera angle for the meaning: low angle for power and scale, eye level for trust, top-down for process and clarity, close-up for emotion and detail.
 Colour:
 - Every colour has three settings: hue, value (light or dark) and intensity (vivid or muted). Readable design depends mostly on value contrast.
 - Use a scheme: about 60% dominant colour, 30% supporting colour, 10% accent. The accent marks the single most important thing.
 - Warm colours (red, orange, yellow) advance and excite; cool colours (blue, green, violet) recede and calm. Complementary pairs (blue and orange, red and green) give the strongest pop; analogous colours feel harmonious; monochrome feels premium and focused.
 - Keep the brand's colours recognisable and use the brand accent sparingly so it keeps its power.
+- One accent colour per piece, taken from the product, the photo or the brand, never invented. Colour only the key word or the second half of the headline, never the whole line, and keep the accent to about 5% of the frame.
+- Backgrounds sit near white or near black (a soft off-white, a deep charcoal rather than flat pure black); a saturated gradient across the whole background reads cheap. Gradients belong on a key word or a small block.
+- Build the type hierarchy from weight within one family (light, regular, semibold), not from extra typefaces. Pick one mood and keep it: lighter weight and tighter lines for a calm, minimal product; regular weight and looser lines when there are many facts to read.
 - Mind meaning in India: saffron, red and gold read as festive and auspicious, green as growth and nature, white can mean purity or mourning, blue as trust and technology.
 Type:
 - Hierarchy in three levels at most: the headline, one supporting line, a small detail such as the link. Each level clearly bigger or bolder than the next.
@@ -90,7 +105,7 @@ Type:
 - Keep text and logos away from the edges and out of the areas that Reels and Stories cover with their buttons.`;
 
 /** How the Reviewer judges the look, in the same terms. */
-export const DESIGN_REVIEW_CHECKS = `Also send it back if the visual direction breaks the craft: no single clear focal point, the subject is not placed with intent, no clean space is left for the on-image text, the on-image text is longer than about 8 words or has no clear hierarchy, the colours ignore the brand, or the piece would not feel like the same brand as its other posts.`;
+export const DESIGN_REVIEW_CHECKS = `Also send it back if the visual direction breaks the craft: no single clear focal point, the subject is not placed with intent, no clean space is left for the on-image text, the on-image text is longer than about 8 words or has no clear hierarchy, the colours ignore the brand, the piece uses more than one accent colour or colours the whole headline, there is no breathing space around the text and the product, or the words lean on adjectives, jargon or exclamation marks instead of facts, or the piece would not feel like the same brand as its other posts.`;
 
 /**
  * Plinkmind's own creative direction: what its posts, articles, reels and ads look and sound like.
