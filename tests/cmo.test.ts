@@ -217,6 +217,41 @@ describe("the AI CMO", () => {
     expect(await getSetting<string[]>("cmo.learnings", [])).toContain("Reels beat pictures for reach");
   }, 180000);
 
+  it("stops with the reason when no post could be made, and Resume makes the failed ones again", async () => {
+    await setSetting("cmo", { autonomy: "approve_plan", publishMode: "whatsapp", channels: ["instagram", "linkedin"] });
+    const created = await createMission("Show the AR demo");
+    await stepMission(created.id);
+    await approvePlan(created.id, new Date());
+    llm.state.brain = (r: Parameters<typeof brain>[0]) => (r.messages[0].content.includes("You are the Copywriter") ? { httpStatus: 400, message: "model not found" } : brain(r));
+    try {
+      await runUntil(created.id, "failed");
+    } finally {
+      llm.state.brain = brain;
+    }
+    let { m, posts } = await mission(created.id);
+    expect(posts.map((p) => p.status)).toEqual(["failed", "failed"]);
+    expect(m.error).toMatch(/None of the 2 posts could be made.*model not found/);
+    expect(m.log.some((e) => /Everything is produced|All posts are out/.test(e.text))).toBe(false);
+    expect(m.report).toBeFalsy();
+
+    await setMissionState(m.id, "resume");
+    ({ posts } = await mission(m.id));
+    expect(posts.map((p) => [p.status, p.error])).toEqual([["planned", null], ["planned", null]]);
+    await runUntil(m.id, "running");
+    ({ m, posts } = await mission(m.id));
+    expect(posts.every((p) => p.resourceId)).toBe(true);
+
+    // A finished goal with a post that was never made can be picked up again too.
+    const db = await getDb();
+    await db.update(schema.cmoPosts).set({ status: "failed", resourceId: null }).where(eq(schema.cmoPosts.id, posts[0].id));
+    await db.update(schema.cmoPosts).set({ status: "skipped" }).where(eq(schema.cmoPosts.id, posts[1].id));
+    await db.update(schema.cmoMissions).set({ status: "done" }).where(eq(schema.cmoMissions.id, m.id));
+    await setMissionState(m.id, "resume");
+    ({ m, posts } = await mission(m.id));
+    expect([m.status, posts[0].status, posts[1].status]).toEqual(["producing", "planned", "skipped"]);
+    await setMissionState(m.id, "stop");
+  }, 180000);
+
   it("posts to Instagram and LinkedIn by itself, reads results a day later, and uses the owner's photos", async () => {
     await setSetting("cmo", { autonomy: "full", publishMode: "auto", channels: ["instagram", "linkedin"] });
     Object.assign(process.env, { META_ACCESS_TOKEN: META_TOKEN, META_GRAPH_URL: social.url, LINKEDIN_TOKEN: LI_TOKEN, LINKEDIN_AUTHOR: "urn:li:organization:42", LINKEDIN_BASE_URL: social.url });

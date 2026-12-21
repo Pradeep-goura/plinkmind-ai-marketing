@@ -2,6 +2,7 @@
 // that takes a ChatRequest and returns a ChatResponse.
 import { getLlmConfig, type LlmConfig } from "@/lib/settings";
 import { currentWorkspace } from "@/workspace/context";
+import { fitRequest } from "./compact";
 
 export type ToolDef = { name: string; description: string; parameters: Record<string, unknown> };
 export type ToolCall = { id: string; name: string; args: Record<string, unknown>; raw?: unknown };
@@ -22,7 +23,7 @@ export type ChatRequest = {
 
 export type ChatResponse = { text: string; toolCalls: ToolCall[]; inputTokens: number; outputTokens: number; model: string; truncated: boolean };
 
-export type LlmErrorCode = "NOT_CONFIGURED" | "AUTH" | "RATE_LIMIT" | "BAD_REQUEST" | "SERVER" | "NETWORK" | "TIMEOUT" | "CANCELLED" | "LIMIT";
+export type LlmErrorCode = "NOT_CONFIGURED" | "AUTH" | "RATE_LIMIT" | "BAD_REQUEST" | "SERVER" | "NETWORK" | "TIMEOUT" | "CANCELLED" | "LIMIT" | "TOO_LARGE";
 
 export class LlmError extends Error {
   constructor(public code: LlmErrorCode, message: string) {
@@ -30,6 +31,13 @@ export class LlmError extends Error {
   }
   get retriable() {
     return ["RATE_LIMIT", "SERVER", "NETWORK", "TIMEOUT"].includes(this.code);
+  }
+}
+
+/** One request is bigger than the provider's plan takes at once. Waiting does not help; a smaller request or another provider does. */
+export class TooLargeError extends LlmError {
+  constructor(public size: { limit: number; requested: number } | null) {
+    super("TOO_LARGE", `This request is too big for the AI provider's plan${size ? ` (about ${size.requested.toLocaleString("en-US")} tokens, and the limit is ${size.limit.toLocaleString("en-US")})` : ""}. Add a backup AI provider with a bigger allowance in Settings, such as Google Gemini, or upgrade the plan.`);
   }
 }
 
@@ -80,6 +88,10 @@ async function postJson(url: string, headers: Record<string, string>, body: unkn
       }
     }
     const detail = (await res.text().catch(() => "")).slice(0, 2000);
+    if (res.status === 413 || (res.status === 429 && /request too large/i.test(detail))) {
+      const [limit, requested] = [/limit:?\s*([\d,]+)/i, /requested:?\s*([\d,]+)/i].map((r) => Number(r.exec(detail)?.[1].replaceAll(",", "")));
+      throw new TooLargeError(limit > 0 && requested > limit ? { limit, requested } : null);
+    }
     const dailyLimit = res.status === 429 && /per.?day|daily/i.test(detail);
     if (dailyLimit) throw new LlmError("LIMIT", "The AI provider's daily free limit is used up. Retry after it resets, or choose another provider in Settings.");
     if ((res.status === 429 || res.status >= 500) && attempt < delays.length) {
@@ -162,13 +174,20 @@ async function chatAnthropic(cfg: LlmConfig, req: ChatRequest, delays?: number[]
   };
 }
 
-async function chatWith(config: LlmConfig, req: ChatRequest, delays?: number[]): Promise<ChatResponse & { provider: string }> {
+/** With "shrink", a request that is too big for the provider's plan is sent again with shorter guides and less background. */
+async function chatWith(config: LlmConfig, req: ChatRequest, delays?: number[], shrink = true): Promise<ChatResponse & { provider: string }> {
   if (config.problem || !config.provider) throw new LlmError("NOT_CONFIGURED", config.problem ?? "No AI provider is set up.");
   const send = (r: ChatRequest) => (config.provider === "anthropic" ? chatAnthropic(config, r, delays) : chatOpenAiCompatible(config, r, delays));
   let res: ChatResponse;
   try {
     res = await send(req);
   } catch (err) {
+    if (err instanceof TooLargeError) {
+      const smaller = shrink && err.size ? fitRequest(req, err.size) : null;
+      if (!smaller) throw err;
+      // Its new size is measured by the provider, so a second round can take out a little more. It ends when nothing is left to cut.
+      return chatWith(config, smaller, delays);
+    }
     // Some models accept fewer output tokens than our limit. Try again once with a smaller request.
     const tooLarge = err instanceof LlmError && err.code === "BAD_REQUEST" && /max.{0,12}tokens|max_completion|output.{0,12}tokens/i.test(err.message);
     if (!tooLarge || (req.maxTokens ?? 0) <= 4096) throw err;
@@ -184,7 +203,7 @@ async function chatWith(config: LlmConfig, req: ChatRequest, delays?: number[]):
 }
 
 /** Errors that mean "this provider cannot answer right now", where the backup should take over. */
-const FAILOVER: LlmErrorCode[] = ["SERVER", "NETWORK", "RATE_LIMIT", "TIMEOUT", "LIMIT"];
+const FAILOVER: LlmErrorCode[] = ["SERVER", "NETWORK", "RATE_LIMIT", "TIMEOUT", "LIMIT", "TOO_LARGE"];
 /** After the main provider fails, the backup goes first for this long, so every request does not wait on a provider that is down. */
 export const MAIN_REST_MS = 10 * 60000;
 // Per workspace: one workspace's main provider being down says nothing about another's, which has its own keys.
@@ -217,27 +236,31 @@ export async function chat(req: ChatRequest, cfg?: LlmConfig): Promise<ChatRespo
   const hasBackup = Boolean(backup.provider && !backup.problem);
   if (!hasBackup) return chatWith(main, req);
   if (main.problem || !main.provider) return chatWith(backup, req);
-  const canFailOver = (err: unknown) => err instanceof LlmError && FAILOVER.includes(err.code);
-  if (mainResting()) {
-    try {
-      return await chatWith(backup, req, SHORT_WAITS);
-    } catch (err) {
-      if (!canFailOver(err)) throw err;
-      // The backup is busy too: the main one may have recovered.
-      return chatWith(main, req, SHORT_WAITS);
-    }
-  }
+  const resting = mainResting();
+  const [first, second] = resting ? [backup, main] : [main, backup];
+  let err1: LlmError;
   try {
-    return await chatWith(main, req, SHORT_WAITS);
+    return await chatWith(first, req, SHORT_WAITS, false);
   } catch (err) {
-    if (!canFailOver(err)) throw err;
-    markMainDown();
-    try {
-      return await chatWith(backup, req);
-    } catch (err2) {
-      if (err2 instanceof LlmError) throw new LlmError(err2.code, `Both AI providers failed. Main: ${(err as Error).message} Backup: ${err2.message}`);
-      throw err2;
-    }
+    if (!(err instanceof LlmError) || !FAILOVER.includes(err.code)) throw err;
+    err1 = err;
+  }
+  const tooLarge = err1 instanceof TooLargeError;
+  // A provider that only refused this request's size is not down.
+  if (!resting && !tooLarge) markMainDown();
+  try {
+    // The short wait is for when the first one can still help after this.
+    return await chatWith(second, req, tooLarge || err1.code === "RATE_LIMIT" ? SHORT_WAITS : undefined, !tooLarge);
+  } catch (err2) {
+    if (!(err2 instanceof LlmError) || req.signal?.aborted) throw err2;
+    // The first one does answer, only not to a request this big: it gets a smaller version.
+    if (tooLarge) return chatWith(first, req);
+    // The first one was only out of its allowance for the minute, and the other cannot help today: wait for the first.
+    if (err1.code === "RATE_LIMIT" && !err2.retriable) return chatWith(first, req);
+    const [mainErr, backupErr] = resting ? [err2, err1] : [err1, err2];
+    // If either can recover by itself, the pair can, so the work is tried again soon and not after a day.
+    const code = err2.retriable ? err2.code : err1.retriable ? err1.code : err2.code;
+    throw new LlmError(code, `Both AI providers failed. Main: ${mainErr.message} Backup: ${backupErr.message}`);
   }
 }
 

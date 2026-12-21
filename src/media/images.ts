@@ -5,6 +5,13 @@ import { getImageConfig } from "@/lib/settings";
 
 type GeneratedImage = { data: Buffer; extension: string };
 
+/** The provider's refusal in plain words. An empty account is the common one, and only the owner can fix it. */
+export function refusal(name: string, status: number, body: string) {
+  const empty = status === 402 || /no credits|insufficient.{0,10}(quota|credit|balance|funds)|billing.{0,10}limit|exceeded your.{0,30}(quota|credits)/i.test(body);
+  const text = empty ? `${name} has no credits left. Add credits to that account, or choose another image provider in Settings.` : `${name} returned an error (${status}): ${body.slice(0, 200)}`;
+  return new ApiError(502, text, "IMAGE_PROVIDER_ERROR");
+}
+
 function closestOpenAiSize(width: number, height: number) {
   if (Math.abs(width - height) < 80) return "1024x1024";
   return width > height ? "1536x1024" : "1024x1536";
@@ -17,7 +24,7 @@ async function openAiCompatible(cfg: { baseUrl: string; apiKey: string | null; m
     body: JSON.stringify({ model: cfg.model, prompt, n: 1, size: closestOpenAiSize(width, height) }),
     signal: AbortSignal.timeout(180000),
   });
-  if (!res.ok) throw new ApiError(502, `The image provider returned an error (${res.status}): ${(await res.text()).slice(0, 200)}`, "IMAGE_PROVIDER_ERROR");
+  if (!res.ok) throw refusal("The image provider", res.status, await res.text());
   const json = (await res.json()) as { data?: { b64_json?: string; url?: string }[] };
   const item = json.data?.[0];
   if (item?.b64_json) return { data: Buffer.from(item.b64_json, "base64"), extension: "png" };
@@ -35,7 +42,7 @@ async function huggingFace(cfg: { apiKey: string | null; model: string }, prompt
     body: JSON.stringify({ inputs: prompt }),
     signal: AbortSignal.timeout(180000),
   });
-  if (!res.ok) throw new ApiError(502, `Hugging Face returned an error (${res.status}): ${(await res.text()).slice(0, 200)}`, "IMAGE_PROVIDER_ERROR");
+  if (!res.ok) throw refusal("Hugging Face", res.status, await res.text());
   const type = res.headers.get("content-type") ?? "";
   if (!type.startsWith("image/")) throw new ApiError(502, "Hugging Face responded without an image.", "IMAGE_PROVIDER_ERROR");
   return { data: Buffer.from(await res.arrayBuffer()), extension: type.includes("jpeg") ? "jpg" : "png" };

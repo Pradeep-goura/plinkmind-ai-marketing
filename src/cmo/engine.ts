@@ -35,6 +35,8 @@ type Post = typeof schema.cmoPosts.$inferSelect;
 
 export const ACTIVE = ["planning", "replanning", "producing", "running", "reporting"];
 const DONE_POST = ["published", "sent_manual", "skipped", "failed"];
+/** Failed while it was being made, so there is no file to post. Resume makes it again. */
+const neverMade = (p: Post) => p.status === "failed" && !p.resourceId;
 const MAX_REVISIONS = 2;
 
 export async function say(missionId: string, agent: string, text: string, opts: { to?: string; kind?: CmoLogEntry["kind"] } = {}) {
@@ -623,7 +625,8 @@ async function readMetrics(post: Post) {
 async function report(m: Mission) {
   const db = await getDb();
   const posts = await db.select().from(schema.cmoPosts).where(eq(schema.cmoPosts.missionId, m.id)).orderBy(asc(schema.cmoPosts.ref));
-  await say(m.id, TEAM.analyst, "All posts are out. Reading the results.", { to: TEAM.cmo });
+  const out = posts.filter((p) => p.status === "published" || p.status === "sent_manual").length;
+  await say(m.id, TEAM.analyst, out === posts.length ? "All posts are out. Reading the results." : `${out} of ${posts.length} posts went out. Reading the results.`, { to: TEAM.cmo });
   const ads = await missionAds(m.id);
   const r = await analystReport({ goal: m.goal, plan: m.plan, ads: ads.map((a) => ({ hook: a.hook, format: a.format, status: a.status, metrics: a.metrics, verdict: a.verdict })), posts: posts.map((p) => ({ title: p.title, format: p.format, channels: p.channels, status: p.status, metrics: p.metrics, pillar: p.pillar })) });
   const key = lessonsKey(m.plan?.adProjectId ? await brandProject(m.plan.adProjectId) : null);
@@ -716,9 +719,12 @@ async function step(missionId: string, now: Date): Promise<boolean> {
       }
       if (await makeAds(m, autonomy)) return true;
       if (!(await stillActive(m.id))) return false;
-      await setMission(m.id, { status: "running" });
       const ready = posts.filter((p) => p.resourceId).length;
       const ads = (await missionAds(m.id)).filter((a) => a.resourceId);
+      const unmade = posts.filter(neverMade);
+      // Nothing to publish or report on: the owner gets the reason and can resume once it is fixed.
+      if (!ready && !ads.length && unmade.length) throw new Error(`None of the ${posts.length} posts could be made. ${unmade[0].error ?? ""} Press Resume to make them again.`);
+      await setMission(m.id, { status: "running" });
       const videos = posts.filter((p) => p.resourceId && p.format === "reel").length + ads.filter((a) => a.videoProjectId).length;
       const made = [posts.length ? `${ready} of ${posts.length} posts` : "", ads.length ? `${ads.length} ads` : ""].filter(Boolean).join(" and ") || "0 pieces";
       const done = `${made} are ready${videos ? `, ${videos} of them finished videos` : ""}.`;
@@ -829,11 +835,17 @@ export async function setMissionState(missionId: string, action: "pause" | "resu
   if (action === "pause" && ACTIVE.includes(m.status)) {
     await setMission(m.id, { status: "paused", feedback: m.status });
     leftInBuffer = await emptyBuffer(m.id);
-  } else if (action === "resume" && (m.status === "paused" || m.status === "failed")) {
+  } else if (action === "resume" && ["paused", "failed", "done"].includes(m.status)) {
     const posts = await db.select().from(schema.cmoPosts).where(eq(schema.cmoPosts.missionId, m.id));
+    const again = posts.filter(neverMade).map((p) => p.id);
+    if (m.status === "done" && !again.length) throw new ApiError(400, "Every post of this goal was made, so there is nothing to resume.", "VALIDATION");
+    if (again.length) await db.update(schema.cmoPosts).set({ status: "planned", error: null }).where(inArray(schema.cmoPosts.id, again));
+    // Ads that could not be written are written again as well.
+    if (m.plan?.adsWritten && !(await missionAds(m.id)).length) await setMission(m.id, { plan: { ...m.plan, adsWritten: false } });
     const week = await campaignOf(m.id);
-    const unapproved = week && week.status !== "approved" ? (m.plan ? "replanning" : "planning") : null;
-    const back = unapproved ?? (m.status === "paused" && m.feedback && ACTIVE.includes(m.feedback) ? m.feedback : !m.plan ? "planning" : posts.some((p) => p.status === "planned" || p.status === "drafting") || m.plan.ads?.length ? "producing" : "running");
+    if (week?.status === "done") await setCampaign(week.id, { status: "approved" });
+    const unapproved = week && !["approved", "done"].includes(week.status) ? (m.plan ? "replanning" : "planning") : null;
+    const back = unapproved ?? (m.status === "paused" && m.feedback && ACTIVE.includes(m.feedback) ? m.feedback : !m.plan ? "planning" : again.length || posts.some((p) => p.status === "planned" || p.status === "drafting") || m.plan.ads?.length ? "producing" : "running");
     await db.update(schema.cmoPosts).set({ status: "planned" }).where(and(eq(schema.cmoPosts.missionId, m.id), eq(schema.cmoPosts.status, "drafting")));
     waiting.delete(m.id);
     await setMission(m.id, { status: back, feedback: null, error: null });

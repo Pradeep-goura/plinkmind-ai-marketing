@@ -138,7 +138,7 @@ describe("Image provider format", () => {
     respond = (_r, res) => json(res, { data: [{}] });
     await expect(generateAiImage("a prompt", 1080, 1080)).rejects.toThrow(/without an image/);
     respond = (_r, res) => json(res, { error: "no credit" }, 402);
-    await expect(generateAiImage("a prompt", 1080, 1080)).rejects.toThrow(/402/);
+    await expect(generateAiImage("a prompt", 1080, 1080)).rejects.toThrow(/no credits left/);
     for (const k of ["IMAGE_PROVIDER", "IMAGE_API_KEY", "IMAGE_MODEL", "IMAGE_BASE_URL"]) delete process.env[k];
   });
 });

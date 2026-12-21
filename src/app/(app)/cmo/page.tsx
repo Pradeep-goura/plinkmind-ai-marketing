@@ -220,6 +220,7 @@ function Mission({ id, onChanged, toast }: { id: string; onChanged: () => void; 
           {finished > 0 && <a href={`/api/cmo/${id}/export`} className="inline-flex items-center gap-1.5 rounded-full bg-ultra px-3 py-1 text-[13px] font-semibold text-white"><Package size={14} aria-hidden /> Download everything ({finished})</a>}
           {working && <Button small variant="secondary" busy={busy === "pause"} onClick={() => act("pause", `/api/cmo/${id}/pause`)}><Pause size={14} aria-hidden /> Pause</Button>}
           {(m.status === "paused" || m.status === "failed") && <Button small busy={busy === "resume"} onClick={() => act("resume", `/api/cmo/${id}/resume`)}><Play size={14} aria-hidden /> Resume</Button>}
+          {m.status === "done" && posts.some((x: any) => x.status === "failed" && !x.resourceId) && <Button small busy={busy === "resume"} onClick={() => act("resume", `/api/cmo/${id}/resume`)}><Play size={14} aria-hidden /> Make the failed posts again</Button>}
           {!["done", "stopped"].includes(m.status) && <Button small variant="ghost" onClick={() => confirm("Stop this goal? Posts that went out stay up.") && act("stop", `/api/cmo/${id}/stop`)}><Square size={14} aria-hidden /> Stop</Button>}
         </div>
       </div>

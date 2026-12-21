@@ -13,6 +13,7 @@ import { findPicture } from "@/media/pictures";
 import { getStorage } from "@/lib/storage";
 import { createFileResource } from "@/services/resources";
 import { AD_PLAYBOOK, BRAND_PLAYBOOK, COPY_PLAYBOOK, DESIGN_PLAYBOOK, HOOK_PLAYBOOK, REEL_PLAYBOOK, XR_CREATIVE_PLAYBOOK } from "@/ai/playbook";
+import { background } from "@/ai/compact";
 import { IMAGE_PROMPT_GUIDE, imagePromptSuffix, STOCK_QUERY_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
 import { getVoice, voiceBlock } from "@/cmo/voice";
 import { brandLook, isOwnBrand, lessonsKey } from "./brand";
@@ -117,9 +118,9 @@ function brandText(p: Project) {
 function researchText(p: Project) {
   const r = p.research;
   if (!r) return "No research yet. Work from the brand profile.";
-  return `Audiences: ${JSON.stringify(r.personas.map((x) => ({ name: x.name, pains: x.pains, desires: x.desires, objections: x.objections, hooks: x.hooks, underserved: x.underserved })))}
+  return background("Market research", `Audiences: ${JSON.stringify(r.personas.map((x) => ({ name: x.name, pains: x.pains, desires: x.desires, objections: x.objections, hooks: x.hooks, underserved: x.underserved })))}
 Angles: ${JSON.stringify(r.angles)}
-Gaps competitors leave: ${JSON.stringify(r.gaps)}`;
+Gaps competitors leave: ${JSON.stringify(r.gaps)}`);
 }
 
 export async function getProject(id: string) {

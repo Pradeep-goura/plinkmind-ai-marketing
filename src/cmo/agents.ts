@@ -16,6 +16,7 @@ import { any, list, rows, text } from "./weekly/shape";
 import { fitDays } from "./weekly/week";
 import { IMAGE_PROMPT_GUIDE, STOCK_QUERY_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
 import { currentWorkspace } from "@/workspace/context";
+import { background } from "@/ai/compact";
 
 export const TEAM = {
   cmo: "CMO",
@@ -68,13 +69,12 @@ export async function companyContext(adProjectId?: string | null) {
     voice,
     b ? `Brand profile from the website: ${JSON.stringify({ name: b.name, oneLiner: b.oneLiner, products: b.products, audience: b.audience, tone: b.tone, valueProps: b.valueProps, proofPoints: b.proofPoints, offers: b.offers, avoid: b.avoid, website: b.url })}` : "No brand scan yet. Use the company rules and files below.",
     r
-      ? `${AGENT_NAME}'s market research (use it, it is the team's edge):
-Competitors: ${r.competitors.map((c) => `${c.name}${c.positioning ? ` (${c.positioning})` : ""}`).join("; ") || "unknown"}
+      ? background(`${AGENT_NAME}'s market research (use it, it is the team's edge)`, `Competitors: ${r.competitors.map((c) => `${c.name}${c.positioning ? ` (${c.positioning})` : ""}`).join("; ") || "unknown"}
 Audiences: ${JSON.stringify(r.personas.map((p) => ({ name: p.name, pains: p.pains.slice(0, 3), desires: p.desires.slice(0, 3), objections: p.objections.slice(0, 3), underserved: Boolean(p.underserved) })))}
 Angles: ${r.angles.slice(0, 8).map((a) => `${a.name}: ${a.why}`).join("; ")}
-What competitors do not say: ${r.gaps.join("; ")}`
+What competitors do not say: ${r.gaps.join("; ")}`)
       : "",
-    files.length ? `Company files:\n${files.map((f) => `- ${f.title}: ${f.description} ${f.text.slice(0, 600)}`).join("\n")}` : "",
+    files.length ? background("Company files", files.map((f) => `- ${f.title}: ${f.description} ${f.text.slice(0, 600)}`).join("\n")) : "",
     learnings.length ? `Lessons from earlier missions (use them):\n${learnings.slice(-12).map((l) => `- ${l}`).join("\n")}` : "",
     adLessons.length ? `Lessons from ad results:\n${adLessons.map((l) => `- ${l.kind.toUpperCase()}: ${l.summary}`).join("\n")}` : "",
   ]

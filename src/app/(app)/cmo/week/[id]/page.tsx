@@ -46,6 +46,7 @@ export default function WeekPage({ params }: { params: Promise<{ id: string }> }
   const toCheck = ready.length;
   const blocked = ready.filter((p: any) => p.review?.issues.some((i: any) => i.level === "block")).length;
   const warned = ready.filter((p: any) => p.review?.issues.length).length - blocked;
+  const unmade = posts.filter((p: any) => p.status === "failed" && !p.resourceId).length;
   const planning = ["planning", "replanning"].includes(mission.status);
   const firstDay = new Date(`${campaign.weekStart}T00:00:00`);
 
@@ -64,6 +65,12 @@ export default function WeekPage({ params }: { params: Promise<{ id: string }> }
           <div className="space-y-2">
             {mission.status === "failed" ? <ErrorBanner error={mission.error} /> : <Notice tone="warn">{mission.error}</Notice>}
             {["failed", "paused"].includes(mission.status) && <Button small busy={busy === "resume"} onClick={() => act("resume", {}, "Trying again", `/api/cmo/${mission.id}/resume`)}>Resume</Button>}
+          </div>
+        )}
+        {mission.status === "done" && unmade > 0 && (
+          <div className="space-y-2">
+            <Notice tone="warn">{unmade} of {posts.length} posts could not be made. The reason is on each post.</Notice>
+            <Button small busy={busy === "resume"} onClick={() => act("resume", {}, "Making them again", `/api/cmo/${mission.id}/resume`)}>Make the failed posts again</Button>
           </div>
         )}
         {planning && <Panel><Loading label={mission.log.at(-1)?.text ?? "Planning"} /></Panel>}

@@ -78,6 +78,31 @@ describe("the backup AI provider", () => {
     await expect(chat(req)).rejects.toThrow(/Both AI providers failed\. Main: .*server error \(503\).* Backup: .*rejected the request/);
   }, 20000);
 
+  it("waits for a provider that is only busy for a minute when the other one is used up for the day", async () => {
+    const daily = () => ({ httpStatus: 429, message: "Quota exceeded: requests per day" });
+    const busyFor = (times: number, text: string) => () => (times-- > 0 ? { httpStatus: 429, message: "Rate limit reached on tokens per minute. Please try again in 0.05s." } : { content: text });
+    main.state.brain = daily;
+    expect((await chat(req)).text).toBe("from backup");
+    // The main one rests now, so the backup goes first. Two refusals use up its short wait.
+    backup.state.brain = busyFor(2, "backup after a minute");
+    expect((await chat(req)).text).toBe("backup after a minute");
+    // The other way round: the main one is busy, the backup is used up.
+    resetLlmFailover();
+    main.state.brain = busyFor(2, "main after a minute");
+    backup.state.brain = daily;
+    expect((await chat(req)).text).toBe("main after a minute");
+  }, 30000);
+
+  it("counts as used up for the day only when both are, and as busy when one can recover", async () => {
+    main.state.brain = () => ({ httpStatus: 429, message: "Quota exceeded: requests per day" });
+    backup.state.brain = () => ({ httpStatus: 429, message: "tokens per day (TPD): Limit 200000" });
+    for (let i = 0; i < 2; i++) await expect(chat(req)).rejects.toMatchObject({ code: "LIMIT", message: expect.stringMatching(/Both AI providers failed\. Main: .*daily.* Backup: .*daily/) });
+    resetLlmFailover();
+    backup.state.brain = () => ({ httpStatus: 400, message: "model not found" });
+    main.state.brain = () => ({ httpStatus: 503, message: "down" });
+    await expect(chat(req)).rejects.toMatchObject({ code: "SERVER" });
+  }, 30000);
+
   it("tests each provider on its own", async () => {
     main.state.brain = () => ({ httpStatus: 401, message: "bad key" });
     await expect(testLlmConnection("main")).rejects.toThrow(/rejected the API key/);
