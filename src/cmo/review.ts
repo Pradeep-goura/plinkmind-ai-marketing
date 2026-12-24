@@ -50,7 +50,7 @@ export async function reviewPost(post: Post, f: ReviewFacts): Promise<Review> {
     if (r.channel === "linkedin" && !post.article && Object.keys(post.trackedLinks).length && !post.trackedLinks.linkedin) add("warn", "The LinkedIn post has no tracked link, so its visits cannot be counted.");
     if (r.via === "reminder") add("warn", "This is a personal Instagram profile. Buffer cannot post there by itself, so it reminds you on your phone. A professional account posts automatically.");
   }
-  if (routes.some((r) => r.channel === "instagram") && post.hashtags.length > 30) add("block", `There are ${post.hashtags.length} hashtags. Instagram allows 30.`);
+  if (routes.some((r) => r.channel === "instagram") && post.hashtags.length > 5) add("warn", `There are ${post.hashtags.length} hashtags. Instagram allows 5, so only the first 5 are used.`);
 
   const slides = post.format === "carousel" ? [post.resourceId, ...post.extraResourceIds] : [post.resourceId];
   if (post.format === "carousel" && (slides.length < 2 || slides.length > 10)) add("block", `A carousel needs 2 to 10 slides. This one has ${slides.length}.`);

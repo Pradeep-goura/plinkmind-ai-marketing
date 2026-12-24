@@ -8,7 +8,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { and, eq, ne } from "drizzle-orm";
 import { getDb, schema } from "@/db";
-import type { BrandLook } from "@/db/schema";
+import type { BrandLook, CreativeStyle } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
 import { brandLook } from "@/ads/brand";
 import { getSetting } from "@/lib/settings";
@@ -121,6 +121,8 @@ export async function renderVideoFile(opts: {
   inkColor?: string;
   /** Another company's name, shown instead of the Plinkmind logo. */
   brandName?: string;
+  /** How the on-screen text is set. Without it, the first design is used. */
+  style?: CreativeStyle;
   /** Whether the Plinkmind logo goes on the text layer. By default only in the owner's workspace, with no other company named. */
   showLogo?: boolean;
 }): Promise<Buffer> {
@@ -146,7 +148,7 @@ export async function renderVideoFile(opts: {
       // The first frame is the picture people see before they press play, so the video does not start from black.
       const fades = `${i === 0 ? "" : `fade=t=in:st=0:d=${fade},`}fade=t=out:st=${(scene.durationSec - fade).toFixed(2)}:d=${fade}`;
       if (scene.clipPath) {
-        const overlay = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo, footer: opts.brandName, overlayOnly: true, badge: opts.badge });
+        const overlay = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo, footer: opts.brandName, overlayOnly: true, badge: opts.badge, style: opts.style });
         const overlayFile = path.join(dir, `overlay-${i}.png`);
         await writeFile(overlayFile, overlay);
         // A short clip loops to fill its scene. Footage of another shape is cropped to fill the frame.
@@ -163,7 +165,7 @@ export async function renderVideoFile(opts: {
         const picture = scene.background
           ? await sharp(scene.background).resize(width, height, { fit: "cover" }).png().toBuffer()
           : await renderCreative({ width, height, heading: "", primaryColor: opts.primaryColor, inkColor: opts.inkColor });
-        const text = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo, footer: opts.brandName, overlayOnly: true, badge: opts.badge });
+        const text = await renderCreative({ width, height, heading: scene.onScreenText || " ", primaryColor: opts.primaryColor, inkColor: opts.inkColor, showLogo, footer: opts.brandName, overlayOnly: true, badge: opts.badge, style: opts.style });
         const pictureFile = path.join(dir, `scene-${i}.png`);
         const textFile = path.join(dir, `text-${i}.png`);
         await writeFile(pictureFile, picture);
@@ -263,7 +265,7 @@ export async function startRender(projectId: string) {
     const audio = await resourceFile(project.audioResourceId);
     const voice = await voiceForProject(project);
     let captions: Caption[] = [];
-    const data = await renderVideoFile({ voice, onCaptions: (c) => (captions = c), scenes, format: project.format, audioPath: audio ? storage.localPath(audio.storageKey!) : null, primaryColor: brand.primary, inkColor: brand.ink, brandName: look.brandName, showLogo: look.showLogo, badge: project.plan.aiDisclosure ? "AI-generated" : undefined });
+    const data = await renderVideoFile({ voice, onCaptions: (c) => (captions = c), scenes, format: project.format, audioPath: audio ? storage.localPath(audio.storageKey!) : null, primaryColor: brand.primary, inkColor: brand.ink, brandName: look.brandName, showLogo: look.showLogo, badge: project.plan.aiDisclosure ? "AI-generated" : undefined, style: project.plan.style });
     const resource = await createFileResource({
       title: `${project.title} (rendered video)`,
       description: `${captions.length ? `Rendered from the storyboard with the AI voice ${voice!.label}, and captions.` : audio ? "Rendered from the storyboard with the selected audio." : "Rendered from the storyboard. Silent: no voice-over."}${scenes.some((s) => s.clipPath) ? " Includes video clips." : ""}`,

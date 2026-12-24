@@ -209,7 +209,7 @@ export default function SettingsPage() {
                 <div className="grid sm:grid-cols-2 gap-3">
                   <Field label="Ad account ID"><Input value={meta.adAccountId} onChange={(e) => setMeta({ ...meta, adAccountId: e.target.value })} placeholder="act_1234567890" /></Field>
                   <Field label="Facebook Page ID"><Input value={meta.pageId} onChange={(e) => setMeta({ ...meta, pageId: e.target.value })} /></Field>
-                  <Field label="Instagram account ID (optional)" hint="Shows ads from your Instagram account. Without it, Meta uses the Page."><Input value={meta.instagramUserId} onChange={(e) => setMeta({ ...meta, instagramUserId: e.target.value })} /></Field>
+                  <Field label="Instagram account ID (optional)" hint="Shows ads from your Instagram account, and lets the agents study other accounts. Without it, Meta uses the Page for ads."><Input value={meta.instagramUserId} onChange={(e) => setMeta({ ...meta, instagramUserId: e.target.value })} /></Field>
                   <Field label="Graph API version" hint="Change only if Meta says this version is no longer supported."><Input value={meta.apiVersion} onChange={(e) => setMeta({ ...meta, apiVersion: e.target.value })} placeholder="v26.0" /></Field>
                 </div>
                 <Field label="Countries for competitor ad search" hint="Meta's Ad Library API only lists ordinary ads that ran in the EU, so use EU countries."><Input value={meta.adLibraryCountries} onChange={(e) => setMeta({ ...meta, adLibraryCountries: e.target.value })} /></Field>

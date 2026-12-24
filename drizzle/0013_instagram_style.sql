@@ -1,0 +1,1 @@
+ALTER TABLE "ad_projects" ADD COLUMN IF NOT EXISTS "instagram" jsonb;

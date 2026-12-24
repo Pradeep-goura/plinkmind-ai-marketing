@@ -1,6 +1,7 @@
 // The starting team. Everything here is saved to the database and can be edited on the AI Agents page.
 import { IMAGE_PROMPT_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
-import { ANALYST_PLAYBOOK, COPY_PLAYBOOK, HOOK_PLAYBOOK, REEL_PLAYBOOK, STRATEGY_PLAYBOOK } from "./playbook";
+import { createHash } from "node:crypto";
+import { ANALYST_PLAYBOOK, CAROUSEL_PLAYBOOK, COPY_PLAYBOOK, HOOK_PLAYBOOK, REEL_PLAYBOOK, SEARCH_PLAYBOOK, STRATEGY_PLAYBOOK } from "./playbook";
 
 export const RESOURCE_CATEGORIES = ["company", "brand", "market", "content", "campaign", "analytics"] as const;
 const ALL = [...RESOURCE_CATEGORIES];
@@ -151,10 +152,12 @@ const CRAFT: Record<string, string> = {
 - Rank findings by how much they change the marketing, and end with the three that matter most and what to do about each. Separate fact, inference and assumption.`,
   "seo-content": `${HOOK_PLAYBOOK}
 ${COPY_PLAYBOOK}
-For search: answer the question in the first two sentences, cover what the top results miss, use one main phrase naturally in the title, first paragraph and one heading, and write headings a reader would actually ask.`,
+${SEARCH_PLAYBOOK}
+- Cover what the top results miss, and use one main phrase naturally in the title, first paragraph and one heading.`,
   social: `${HOOK_PLAYBOOK}
 ${COPY_PLAYBOOK}
-Native to each platform: LinkedIn rewards a specific insight with line breaks and a question worth answering; Instagram rewards saves and shares, so teach or show one thing; carousels put a reason to swipe on slide 1.`,
+${CAROUSEL_PLAYBOOK}
+Native to each platform: LinkedIn rewards a specific insight in short paragraphs and a question worth answering, and shows about 210 characters before "more"; Instagram rewards saves and shares, so teach or show one thing, shows about 125 characters before "more", and allows at most 5 hashtags.`,
   creative: `Before any prompt, decide the one feeling and the one thing the eye lands on first. A picture must make sense with the sound and the text off. Offer two clearly different directions, not two versions of one.`,
   video: `${REEL_PLAYBOOK}
 ${VIDEO_PROMPT_GUIDE}`,
@@ -169,8 +172,28 @@ A campaign has one idea, one action and one landing place. The landing page repe
 
 export const DEFAULT_AGENTS: AgentDefinition[] = BASE_AGENTS.map((a) => (CRAFT[a.id] ? { ...a, systemPrompt: `${a.systemPrompt}\n\n${CRAFT[a.id]}` } : a));
 
+/**
+ * Fingerprints of the full instructions each built-in agent shipped with before, in the owner's wording and in the
+ * neutral one for other workspaces. When a guide used above changes, add the outgoing version's fingerprints here,
+ * otherwise saved agents keep the old instructions.
+ */
+export const promptFingerprint = (prompt: string) => createHash("sha256").update(prompt).digest("hex").slice(0, 16);
+const SHIPPED_BEFORE: Record<string, string[]> = {
+  "commander": ["448795df6ec74e61", "57951e324c3014ce", "871eaedd9ff58934", "4f781854f53682df"],
+  "strategy": ["516755bce4f254b1", "2348ce6c00ca0bd8"],
+  "research": ["fc07542b7fba784c", "532873578de49a35"],
+  "seo-content": ["41b957c437cb5a2a", "f629260f2f578311", "52014f9f7dd64fc7", "980d5001c0e405bf", "89c7335dd2795536", "6452c6e5d1fb3a6e"],
+  "social": ["a157c56d66fd4684", "b3cbf8e843df1fd6", "4bb21976656ea71b"],
+  "creative": ["99f5331a8ed5ec0a", "478f6aa7ebc0c95d", "40de2b20e6d90470", "49ebdd4e0f5972c7"],
+  "video": ["9c86954327a36d9d", "f6428cead8102ca9", "a1a929a56153b69a", "f8e6f3edad6fceb2"],
+  "distribution": ["031ad902d1ca14ae", "13bbeffcecdd7077"],
+  "campaign": ["0447f030124dd014", "9d02f7aafad464d9"],
+  "analytics": ["d3e17a3abbf25623", "e680ddf002091c9d"],
+};
+
 /** Earlier wordings of the built-in agents. A saved agent that still has one was never edited, so it is upgraded. */
 export const isOldDefault = (id: string, savedPrompt: string) => {
+  if (SHIPPED_BEFORE[id]?.includes(promptFingerprint(savedPrompt))) return true;
   const base = BASE_AGENTS.find((a) => a.id === id)?.systemPrompt;
   if (!base) return false;
   const start = base.split("\n")[0];

@@ -306,6 +306,8 @@ export type VideoPlan = {
   aiDisclosure?: boolean;
   /** The company the video is for, when it is not the owner's own. Its name and colours replace the Plinkmind logo. */
   brand?: BrandLook;
+  /** How the on-screen text is set. */
+  style?: CreativeStyle;
 };
 
 export const videoProjects = pgTable("video_projects", {
@@ -419,6 +421,56 @@ export type AiCreator = { id: string; name: string; persona: string; look: strin
 /** Lessons kept from results, fed into every later batch. */
 export type AdLearning = { at: string; kind: "winner" | "loser"; adId: string; summary: string };
 
+/** How text is set on a picture. The typefaces are open-licence and ship with the app. */
+export type CreativeLayout = "quiet" | "statement" | "editorial";
+export type CreativeFont = "clean" | "serif" | "tech" | "poster";
+export type CreativeStyle = { layout: CreativeLayout; font: CreativeFont };
+
+export type InstagramKind = "image" | "carousel" | "reel";
+
+/** What was learned from one account. "source" says what it is based on: only "api" has performance numbers. */
+export type InstagramAccountStudy = {
+  handle: string;
+  own: boolean;
+  source: "api" | "screenshots" | "none";
+  followers?: number;
+  postsRead: number;
+  /** Posts that did clearly better than this account's usual post of the same kind. */
+  standouts: { kind: InstagramKind; times: number; measure: "views" | "likes and comments"; permalink?: string }[];
+  look: string;
+  hooks: string[];
+  formats: string[];
+  whyItWorked: string[];
+  note?: string;
+};
+
+/** The rules the agents follow. The owner can change every field. */
+export type InstagramGuide = {
+  on: boolean;
+  summary: string;
+  colours: string;
+  typography: string;
+  composition: string;
+  /** Added to every picture prompt: light, setting, framing and mood. */
+  pictures: string;
+  captions: string;
+  hooks: string[];
+  formats: string[];
+  reels: string[];
+  avoid: string[];
+  style: CreativeStyle;
+  edited?: boolean;
+};
+
+export type InstagramStyle = {
+  own: string;
+  references: string[];
+  /** Screenshots the owner uploaded. They are kept out of the library, so they never end up in a post. */
+  shots: { id: string; handle: string; key: string }[];
+  study: { at: string; accounts: InstagramAccountStudy[] } | null;
+  guide: InstagramGuide | null;
+};
+
 /** One brand's ads workspace: brand scan, research, ads and what results taught us. */
 export const adProjects = pgTable("ad_projects", {
   id: id(),
@@ -435,6 +487,8 @@ export const adProjects = pgTable("ad_projects", {
   meta: jsonb("meta").$type<{ campaignId?: string; adsetId?: string; dailyBudget?: number; countries?: string[]; live?: boolean; syncedAt?: string } | null>(),
   /** The Buffer channel this company posts on, for each network. Two companies never share one. */
   bufferChannels: jsonb("buffer_channels").$type<Record<string, BufferChannelChoice>>().notNull().default(sql`'{}'::jsonb`),
+  /** The Instagram accounts this brand learns from, and the style guide made from them. */
+  instagram: jsonb("instagram").$type<InstagramStyle | null>(),
   error: text("error"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -595,7 +649,7 @@ export type BufferPost = {
   checkedAt?: string;
 };
 /** What one picture of a post was made from, so it can be opened as an editable design. */
-export type CreativeSource = { width: number; height: number; heading: string; body?: string; footer?: string; primary?: string; ink?: string; showLogo: boolean; backgroundId: string | null };
+export type CreativeSource = { width: number; height: number; heading: string; body?: string; footer?: string; primary?: string; ink?: string; showLogo: boolean; backgroundId: string | null; /** Missing on pictures made before the premium layouts. */ style?: CreativeStyle };
 /** The post's design in Canva. With only a jobId, Canva was still reading the file when the app stopped waiting. */
 export type CanvaDesign = { id?: string; jobId?: string; createdAt: string; pulledAt?: string };
 /** A long article for dev.to and the blog: Markdown body, tags and a short description for search results. */

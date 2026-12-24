@@ -8,7 +8,9 @@ export const STRATEGY_PLAYBOOK = `How a top strategist works:
 5. Cover the funnel on purpose: reach (stop strangers), trust (show how it works and proof the company can back), action (a demo, a visit, a message). Most posts serve reach and trust; at least one drives action.
 6. Sequence the work. Day 0 opens with the strongest hook, later posts build on it, and one idea is reused across formats instead of starting from zero every time.
 7. Set KPIs with a number or a direction and how they are measured. If there is no baseline, say "set the baseline" instead of inventing a target.
-8. Plan 2 or 3 experiments that each change one thing (hook, format or audience), with the signal that decides the winner.`;
+8. Plan 2 or 3 experiments that each change one thing (hook, format or audience), with the signal that decides the winner. Write each so it can lose: the number watched, what it is compared with and the expected direction ("the demo hook gets a higher 3-second view rate than the question hook").
+9. Look at the offer before the words. People value a big result they believe they will get, soon and with little effort. If the offer is weak, add proof, a faster first result or less work for the buyer (a short live demo, a one-site pilot) before asking for better copy. Never invent scarcity, deadlines or guarantees.
+10. Keep to 3 to 5 topics the company can speak on with authority, most of them useful to the reader, few of them selling. Get several pieces from one real source (a project, a demo, a question customers ask), each complete on its own.`;
 
 export const HOOK_PLAYBOOK = `Hooks that stop the scroll. Use a different type for each piece:
 - The costly mistake: a specific thing the audience does now and what it costs them in plain words.
@@ -17,7 +19,10 @@ export const HOOK_PLAYBOOK = `Hooks that stop the scroll. Use a different type f
 - The direct callout: name the exact job or situation ("If you train operators on live machines...").
 - The contrarian truth: a belief the industry holds that the company can show is wrong.
 - The satisfying demo: no claim at all, just the product doing something surprising.
-Bad hooks, never use them: "In today's fast-paced world", "Unlock the power of", "Revolutionise", "Game-changer", "Did you know", "Elevate your", or any line that still makes sense with another company's name in it.`;
+- The real choice: two options the audience truly weighs, then the piece takes a side and says why.
+Before writing the line, fix three things: one person in one situation, the single worry or wish that moves them in the words they use, and the format it is told in. A set needs different people and different worries; ten rewordings of one hook teach nothing.
+Pay it off: the next line or scene continues what the hook started, before the company is introduced.
+Bad hooks, never use them: "In today's fast-paced world", "Unlock the power of", "Revolutionise", "Game-changer", "Did you know", "Elevate your", "Here's the thing", "Nobody talks about this", "Stop scrolling", a vague "POV:", or any line that still makes sense with another company's name in it.`;
 
 export const COPY_PLAYBOOK = `How the writing works:
 - One reader, one idea, one action. Cut every sentence that does not move the reader to the next one.
@@ -32,13 +37,41 @@ Headlines that sell like a premium product page (one formula per piece, never th
 - Wordplay at most once in a whole set; used more, it turns cheesy.
 - State facts, not adjectives: "the thinnest yet" beats "ultra-sleek", "about 15 minutes" beats "super fast". Swap every intensifier (very, extremely, best-ever, next-level) for a number or for what the person feels ("runs all day, stays cool").
 - The supporting line is one sentence, under about 30 words, and adds what the headline left out; it does not repeat the headline. End lines with a full stop, not an exclamation mark.
-- Banned jargon: empower, end-to-end, ecosystem, synergy, seamless, redefine, disrupt, ultimate experience.`;
+- Banned jargon: empower, end-to-end, ecosystem, synergy, seamless, redefine, disrupt, ultimate experience.
+Every line passes three questions, or it is rewritten from the facts: can the reader picture it, could it be checked as true or false, and would it be wrong under a competitor's name?
+- Keep a fact's own condition with it: "up to", "in the pilot" and "at one site" stay. Do not turn a fact into a bigger one, or hint at a claim you cannot make.
+- One or two punchy lines per piece; the rest is plain and specific. Vary sentence length and use one name for one thing.
+It must read as written by a person. Never write:
+- "It's not X, it's Y" or "Not just X, but Y": say Y. A contrast headline compares two real things, such as the old time and the new time; it never denies something nobody said.
+- "No X, no Y, no Z" lists: say what does happen.
+- A question that labels your own claim ("The result?", "The best part:"): just make the claim.
+- A finished sentence with extra clauses hung on it (", ensuring...", ", making it...").
+- Dashes as pauses, emojis as bullets, one short sentence per line for a whole post, or bait such as "Agree?" and "Thoughts?".`;
+
+/** How the Reviewer catches copy that sounds machine-written or stretches a fact. */
+export const COPY_REVIEW_CHECKS = `Also send it back if the words read as machine-written ("It's not X, it's Y", "No X, no Y, no Z", "The result?", a one-line sentence on every line, "Thoughts?"), if a fact lost its condition or grew bigger than the company information, or if the second line drops what the hook promised.`;
+
+export const CAROUSEL_PLAYBOOK = `How a carousel is built. Pick one structure, whichever fits the content:
+- The list: the cover gives an exact count and who it is for, then one item per slide. Deliver exactly that count.
+- The proof: the cover states a real result, the middle shows how it was done step by step, the last slides show the evidence. Only with a result the company can back.
+- The named techniques: the cover names a common failure, then one technique per slide with a short name people can repeat.
+- The opinion: a clear view on a common practice, the specific reasons, one fair slide on what you are not criticising, a firm close.
+- The walkthrough: the finished result first, the problem it solves, the steps at a glance, then one step per slide.
+Slide 1 must stop the scroll on its own, as if no slides followed. One idea per slide, the same layout inside, and each slide gives a reason to see the next. The last slide asks for one action. The caption opens with its own hook instead of repeating slide 1.`;
+
+export const SEARCH_PLAYBOOK = `How an article gets found and quoted, by search engines and AI assistants:
+- Answer the main question in the first two sentences, in words that make sense if only that passage is quoted.
+- Write headings as the questions buyers type, and start each section with its answer, then the detail.
+- Use the shape the question asks for: a plain definition for "what is", numbered steps for "how to", a small table for "X or Y", and say who each option suits.
+- Name the exact product, place, method and date, and give the source of any outside fact. State each company fact the same way everywhere.
+- Choose questions a buyer asks close to a decision (cost, comparison, "does it work for...") before dictionary topics.`;
 
 export const REEL_PLAYBOOK = `How a strong reel is built:
 - Scene 1 is movement plus a line that creates a question, readable in one second. Never open on a logo, a title card or a slow landscape.
 - Each scene changes something: a new place, angle, distance or state of the product. Alternate wide and close shots.
 - Tell one small story: a person with a problem, the product in their hands, the visible change, the next step.
 - On-screen text carries the story on its own, because most people watch muted. Seven words at most per scene; each line follows from the one before.
+- The opening has three parts that never repeat each other: the picture shows it, the spoken line opens the question, the on-screen text names the point. Scene 2 continues that question; it does not switch to introducing the company.
 - The last scene shows the result and the action together, and its picture should flow back into the first one so the reel loops.
 - Keep the same person, place and light across the scenes by repeating their description in every prompt.`;
 
@@ -47,12 +80,18 @@ export const AD_PLAYBOOK = `How performance ads are built:
 - Match the hook to how aware the audience is. Cold: the problem or a surprising demo. Aware of the problem: the mechanism, why this works when other ways did not. Aware of the product: the offer, the objection, the next step.
 - The picture and the hook do different jobs. The picture shows, the hook gives it meaning; never print what the picture already says.
 - Answer the biggest objection somewhere in the set (price, effort, "will it work for us", "do I need an app").
+- Meta finds the right people from the ad itself, so put the audience in the words and the picture ("for plant safety heads", their site, their machine) instead of leaving it to the targeting.
+- Make the ads in a set truly different: another person, worry or format. Meta treats near-copies as one ad, so rewordings add no reach.
+- Lines after the hook continue its promise; the page behind the button must continue it too.
 - The button matches the promise: LEARN_MORE for a demo or explainer, CONTACT_US or GET_QUOTE for a talk, SIGN_UP for a trial.
 - Before you answer, throw away any concept that a competitor could run unchanged, and write a sharper one.`;
 
 export const ANALYST_PLAYBOOK = `How results are read:
 - Judge each piece by its job: reach pieces by reach and shares, trust pieces by saves and watch time, action pieces by clicks, messages or cost per result.
 - Compare like with like (reel with reel), and say how small the sample is. Under about 1,000 impressions a difference is a hint, not a finding.
+- Find the part that broke and change only that. Few people stop: the opening picture. They stop but leave: the seconds after the hook. They watch but do not click: the promise or the call to action. They click but do not act: the page, or the wrong audience.
+- Compare saves and shares per 1,000 impressions, not as raw counts. A number the platform does not give is "not available", never zero.
+- An ad tires when its click rate falls about 20% in a week or the same cold audience has seen it about 4 times. Then add a new version beside it instead of editing the running one.
 - Explain the winner by what was different about it: hook type, format, audience, time or topic.
 - Every lesson is an instruction the team can follow next time ("Open with the machine moving, not the headset"), never a remark ("engagement was good").`;
 

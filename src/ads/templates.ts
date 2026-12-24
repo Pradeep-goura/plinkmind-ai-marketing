@@ -1,6 +1,7 @@
 // Static ad layouts drawn on this server, with no API: bold, before/after split, notes app, social post and meme.
 // None of them shows a review or a quote, because invented testimonials are not allowed.
 import sharp from "sharp";
+import type { CreativeStyle } from "@/db/schema";
 import { badgeSvg, renderCreative, wrapText } from "@/media/template-creative";
 
 export const AD_SIZE = { width: 1080, height: 1350 };
@@ -24,6 +25,8 @@ export type AdArt = {
   showLogo?: boolean;
   /** Adds a visible "AI-generated" label, used whenever an AI creator appears. */
   aiLabel?: boolean;
+  /** The brand's own text style. Without it, "bold" keeps its first design. */
+  style?: CreativeStyle;
 };
 
 function lines(text: string, x: number, y: number, size: number, leading: number, maxChars: number, maxLines: number, fill: string, weight = 400, anchor = "start") {
@@ -133,6 +136,6 @@ async function drawStaticAd(a: AdArt): Promise<Buffer> {
     case "meme":
       return meme(a, primary, ink);
     default:
-      return renderCreative({ ...AD_SIZE, heading: a.hook, body: a.visual.sub || "", footer: a.headline, primaryColor: primary, inkColor: ink, background: a.background, showLogo: Boolean(a.showLogo) });
+      return renderCreative({ ...AD_SIZE, heading: a.hook, body: a.visual.sub || "", footer: a.headline, primaryColor: primary, inkColor: ink, background: a.background, showLogo: Boolean(a.showLogo), style: a.style });
   }
 }

@@ -300,6 +300,55 @@ test("the CMO and Ember share one page, and voice and rules are saved for the wh
   expect(errors).toEqual([]);
 });
 
+test("a brand learns from Instagram accounts and keeps an editable style guide", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("dialog", (d) => d.accept());
+  await login(page);
+  // The accounts can be given while the brand is added.
+  const added = await page.request.post("/api/ads", { data: { url: "style.invalid", competitors: [], instagram: "@mybrand", references: ["https://www.instagram.com/nothing/"] } });
+  expect(added.ok()).toBe(true);
+  const { id } = await added.json().then((j) => j.data ?? j);
+  await expect.poll(async () => (await page.request.get(`/api/ads/${id}`).then((r) => r.json())).project.status, { timeout: 30000 }).toBe("failed");
+  await page.goto(`/ads/${id}`);
+  await page.getByRole("tab", { name: "Instagram style" }).click();
+  await expect(page.getByLabel("Your Instagram (optional)")).toHaveValue("mybrand");
+  await expect(page.getByLabel("Reference account 1", { exact: true })).toHaveValue("nothing");
+  await expect(page.getByRole("button", { name: "Study now" })).toBeDisabled();
+
+  // A post link is refused with a reason, and a profile link is tidied into its name.
+  await page.getByRole("button", { name: "Add an account" }).click();
+  await page.getByLabel("Reference account 2", { exact: true }).fill("https://www.instagram.com/p/ABC/");
+  await page.getByRole("button", { name: "Save accounts" }).click();
+  await expect(page.getByText(/instagram\.com\/p\/ABC/).first()).toBeVisible();
+  await page.getByLabel("Reference account 2", { exact: true }).fill("https://www.instagram.com/apple/");
+  await page.getByRole("button", { name: "Save accounts" }).click();
+  await expect(page.getByLabel("Reference account 2", { exact: true })).toHaveValue("apple");
+
+  const picture = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  await page.getByLabel("Add screenshots of @nothing").setInputFiles([{ name: "a.png", mimeType: "image/png", buffer: picture }]);
+  await expect(page.getByAltText("Screenshot 1 of @nothing")).toBeVisible();
+  await page.getByRole("button", { name: "Study now" }).click();
+  await expect(page.getByText("One calm subject in soft light.")).toBeVisible({ timeout: 30000 });
+  await expect(page.getByText("from your screenshots")).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/instagram-style.png`, fullPage: true });
+
+  await page.getByRole("button", { name: "Edit guide" }).click();
+  await page.getByRole("textbox", { name: "Captions", exact: true }).fill("Two short lines");
+  await page.getByRole("combobox", { name: "Text layout", exact: true }).selectOption("quiet");
+  await page.getByRole("button", { name: "Save guide" }).click();
+  await expect(page.getByText("Two short lines")).toBeVisible();
+  await page.getByLabel("Agents follow this guide").click();
+  await expect(page.getByText("The guide is off")).toBeVisible();
+  await page.reload();
+  await page.getByRole("tab", { name: "Instagram style" }).click();
+  await expect(page.getByLabel("Agents follow this guide")).not.toBeChecked();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/instagram-style-phone.png`, fullPage: true });
+  expect(errors).toEqual([]);
+});
+
 test("voice-over asks for its one-time download before it can be used", async ({ page }) => {
   test.skip(Boolean(process.env.E2E_VOICE_DIR), "The voice files are here.");
   await login(page);

@@ -349,7 +349,7 @@ const FORMAT_LABEL: Record<string, string> = { reel: "Reel", image: "Post", stor
 
 function PostCard({ post, busy, act }: { post: any; busy: string | null; act: (key: string, path: string, body?: object, done?: string) => Promise<void> }) {
   const [copied, setCopied] = useState(false);
-  const caption = `${post.caption}\n\n${post.hashtags.map((h: string) => `#${h}`).join(" ")}`.trim();
+  const caption = `${post.caption}\n\n${post.hashtags.slice(0, 5).map((h: string) => `#${h}`).join(" ")}`.trim();
   const isVideo = post.format === "reel";
   const out = ["published", "sent_manual"].includes(post.status);
   const slides: string[] = post.format === "carousel" && post.resourceId ? [post.resourceId, ...(post.extraResourceIds ?? [])] : [];

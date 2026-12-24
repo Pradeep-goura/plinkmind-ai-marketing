@@ -33,6 +33,8 @@ function brain(req: { messages: { role: string; content: string }[] }) {
     if (user.includes('"format":"article"')) return reply({ ...base, onImageText: "Start VR training in 4 steps", article: { title: "How to Start VR Training: A Practical Guide", description: "A short, practical guide to starting VR training at work.", body: ARTICLE_BODY, tags: ["VR Training", "#XR", "e-learning", "AR", "extra"] } });
     return reply({ ...base, onImageText: "Good morning from the lab ☀️" });
   }
+  // The second slide of the carousel is sent back once. Pictures arrive as a list, not as text.
+  if (system.includes("now looking at finished designs")) return reply(JSON.stringify(user).includes("carousel") ? { ok: false, number: 2, problem: "The picture is crowded.", picture: "One headset on a plain table." } : { ok: true });
   if (system.includes("You are the Reviewer")) return reply({ verdict: "approve", score: 9, notes: [] });
   return reply({});
 }
@@ -103,6 +105,10 @@ describe("carousels, stories and SEO articles, posted by themselves", () => {
     const slides = await (await getDb()).select().from(schema.resources).where(inArray(schema.resources.id, [posts[0].resourceId!, ...posts[0].extraResourceIds]));
     expect(slides).toHaveLength(3);
     expect(slides.every((r) => / Picture from .+\./.test(r.description ?? ""))).toBe(true);
+    // The Reviewer looked at the finished carousel and had one slide made again, once.
+    const talk = (await (await getDb()).select().from(schema.cmoMissions)).map((x) => JSON.stringify(x));
+    expect(talk.filter((x) => x.includes("Slide 2 goes back: The picture is crowded."))).toHaveLength(1);
+    expect(talk.some((x) => x.includes("A new picture could not be made"))).toBe(false);
     expect(posts[2].article).toMatchObject({ title: "How to Start VR Training: A Practical Guide", slug: "how-to-start-vr-training-a-practical-guide" });
     // Publish everything: jump past every scheduled time.
     const later = new Date(Date.now() + 3 * 86400000);

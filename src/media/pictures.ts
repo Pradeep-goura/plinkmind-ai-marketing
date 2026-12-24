@@ -25,10 +25,10 @@ export async function findPicture(opts: Parameters<typeof findAny>[0]): Promise<
   return asPng(await findAny(opts));
 }
 
-async function findAny(opts: { prompt: string; width: number; height: number; stockQuery?: string; index?: number; xr?: boolean; ai?: boolean }): Promise<FoundPicture> {
+async function findAny(opts: { prompt: string; width: number; height: number; stockQuery?: string; index?: number; xr?: boolean; ai?: boolean; /** The brand's own picture style, from its style guide. */ look?: string }): Promise<FoundPicture> {
   const { prompt, width, height } = opts;
   // Plinkmind's own pictures get its XR look; other companies keep plain commercial photography.
-  const full = `${prompt}. ${imagePromptSuffix(Boolean(opts.xr))}`;
+  const full = `${prompt}. ${opts.look ? `${opts.look} ` : ""}${imagePromptSuffix(Boolean(opts.xr), Boolean(opts.look))}`;
   const format = height > width ? "vertical" : width > height ? "horizontal" : "square";
   const problems: string[] = [];
   const cfg = await getImageConfig();

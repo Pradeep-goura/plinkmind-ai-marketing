@@ -10,8 +10,9 @@ import { runResearch } from "./research";
 import { finishVideoAds } from "./video-ads";
 import { agentLog, sayFor } from "./log";
 import { currentWorkspace, inBackground } from "@/workspace/context";
+import { EMPTY } from "@/instagram/accounts";
 
-const BUSY = ["scanning", "researching", "generating", "launching", "syncing"];
+const BUSY = ["scanning", "researching", "generating", "launching", "syncing", "studying"];
 const store = globalThis as unknown as { __pmAdJobs?: Map<string, Promise<void>> };
 const jobs = (store.__pmAdJobs ??= new Map());
 
@@ -42,7 +43,7 @@ export function startJob(projectId: string, status: string, work: () => Promise<
   jobs.set(projectId, run);
 }
 
-export async function createProject(url: string, competitors: string[]) {
+export async function createProject(url: string, competitors: string[], instagram?: { own: string; references: string[] }) {
   const db = await getDb();
   const host = (() => {
     try {
@@ -51,7 +52,7 @@ export async function createProject(url: string, competitors: string[]) {
       throw new ApiError(400, `Enter a website address, such as ${currentWorkspace().owner ? "plinkmind.tech" : "yourcompany.com"}.`, "VALIDATION");
     }
   })();
-  const [row] = await db.insert(schema.adProjects).values({ name: host, url, competitorNames: competitors }).returning();
+  const [row] = await db.insert(schema.adProjects).values({ name: host, url, competitorNames: competitors, ...(instagram && (instagram.own || instagram.references.length) ? { instagram: { ...EMPTY, ...instagram } } : {}) }).returning();
   startJob(row.id, "scanning", async () => {
     const brand = await scanBrand(url, sayFor(row.id));
     await setProject(row.id, { brand, name: brand.name || host });

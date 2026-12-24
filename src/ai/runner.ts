@@ -8,6 +8,7 @@ import { chat, LlmError, type ChatMessage, type ChatRequest, type ChatResponse }
 import { OUTPUT_CONTRACT, parseAgentOutput, salvageOutput, VIDEO_PLAN_CONTRACT, type AgentOutput } from "./output";
 import { BRAND_PLAYBOOK, DESIGN_PLAYBOOK, XR_CREATIVE_PLAYBOOK } from "./playbook";
 import { currentWorkspace } from "@/workspace/context";
+import { workspaceStyleText } from "@/instagram/guide";
 import { runTool, toolsForAgent, type ToolContext } from "./tools";
 
 export type AgentRow = typeof schema.agents.$inferSelect;
@@ -107,6 +108,8 @@ export async function buildSystemPrompt(agent: AgentRow, mode: "task" | "chat", 
   const owner = currentWorkspace().owner;
   // Plinkmind's XR creative direction is only for the owner's workspace.
   const parts = [agent.systemPrompt, companyRules(), BRAND_PLAYBOOK, DESIGN_PLAYBOOK, ...(owner ? [XR_CREATIVE_PLAYBOOK] : [])];
+  const style = await workspaceStyleText();
+  if (style) parts.push(style);
   if (library.text) parts.push(`Relevant items from the shared library (only these are confirmed to exist):\n${library.text}`);
   else parts.push("The shared library had no matching items for this request.");
   if (canAskOthers) parts.push(`Agents you can ask with request_info:\n${others.map((a) => `- ${a.id}: ${a.role}`).join("\n")}`);

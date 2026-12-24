@@ -3,6 +3,7 @@ const STATES: Record<string, { label: string; className: string }> = {
   new: { label: "New", className: "bg-idle-soft text-idle" },
   scanning: { label: "Reading website", className: "bg-ultra-soft text-ultra-dark" },
   researching: { label: "Researching", className: "bg-ultra-soft text-ultra-dark" },
+  studying: { label: "Studying Instagram", className: "bg-ultra-soft text-ultra-dark" },
   generating: { label: "Making ads", className: "bg-ultra-soft text-ultra-dark" },
   launching: { label: "Sending to Meta", className: "bg-ultra-soft text-ultra-dark" },
   ready: { label: "Ready", className: "bg-good-soft text-good" },
@@ -17,7 +18,7 @@ const STATES: Record<string, { label: string; className: string }> = {
   learning: { label: "Still learning", className: "bg-idle-soft text-idle" },
 };
 
-export const BUSY_STATES = ["scanning", "researching", "generating", "launching"];
+export const BUSY_STATES = ["scanning", "researching", "generating", "launching", "studying"];
 
 export function AdBadge({ state }: { state: string }) {
   const s = STATES[state] ?? { label: state, className: "bg-idle-soft text-idle" };

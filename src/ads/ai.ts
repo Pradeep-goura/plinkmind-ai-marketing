@@ -1,15 +1,26 @@
 // Asks the AI for one JSON object and checks it against a schema. Usage limits apply, because it goes through meteredChat.
 import type { ZodType } from "zod";
+import { LlmError, type ChatImage } from "@/ai/llm";
 import { continueIfCutOff, COMPANY_RULES, meteredChat } from "@/ai/runner";
 import { extractJson } from "@/ai/output";
 
 export class AdsAiError extends Error {}
 
-export async function aiJson<T>(opts: { system: string; prompt: string; schema: ZodType<T>; purpose: string; temperature?: number }): Promise<T> {
+/** The chosen AI model only reads text. */
+export class CannotSeeError extends AdsAiError {
+  constructor(detail = "") {
+    super(`The AI model could not look at the pictures. Choose a model that can see pictures in Settings, such as Google Gemini.${detail ? ` (${detail.slice(0, 160)})` : ""}`);
+  }
+}
+
+export async function aiJson<T>(opts: { system: string; prompt: string; schema: ZodType<T>; purpose: string; temperature?: number; images?: ChatImage[] }): Promise<T> {
   const system = `${opts.system}\n\n${COMPANY_RULES.split("\n").slice(1).join("\n")}\n\nReturn only one JSON object, with no text around it.`;
-  const req = { system, messages: [{ role: "user" as const, content: opts.prompt }], temperature: opts.temperature ?? 0.7 };
+  const req = { system, messages: [{ role: "user" as const, content: opts.prompt, ...(opts.images?.length ? { images: opts.images } : {}) }], temperature: opts.temperature ?? 0.7 };
   const meta = { purpose: opts.purpose };
-  const first = await meteredChat(req, meta);
+  const first = await meteredChat(req, meta).catch((err) => {
+    if (opts.images?.length && err instanceof LlmError && err.code === "BAD_REQUEST") throw new CannotSeeError(err.message);
+    throw err;
+  });
   const full = await continueIfCutOff(first, req, meta);
   let problem = "";
   try {

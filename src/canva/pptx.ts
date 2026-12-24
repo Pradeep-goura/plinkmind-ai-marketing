@@ -30,11 +30,11 @@ export async function designFile(title: string, pages: DesignPage[]): Promise<Bu
       slide.addImage({ data: uri(page.flat.data, page.flat.type), ...full });
       continue;
     }
-    const l = await creativeLayers({ width, height, heading: s.heading, body: s.body, footer: s.footer, primaryColor: s.primary, inkColor: s.ink, showLogo: s.showLogo, background: s.background });
+    const l = await creativeLayers({ width, height, heading: s.heading, body: s.body, footer: s.footer, primaryColor: s.primary, inkColor: s.ink, showLogo: s.showLogo, background: s.background, style: s.style });
     if (l.photo) slide.addImage({ data: uri(l.photo, "jpeg"), altText: "Photo", ...full });
     slide.addImage({ data: uri(l.shade, "png"), altText: l.photo ? "Shade" : "Background", ...full });
     for (const t of l.texts) {
-      slide.addText(t.text, { x: inch(t.x), y: inch(t.y), w: inch(t.w), h: inch(t.h), fontFace: "Inter", fontSize: points(t.size), lineSpacing: points(t.leading), bold: t.bold, color: "FFFFFF", transparency: Math.round((1 - t.opacity) * 100), align: "left", valign: t.anchor, margin: 0, fit: "none", wrap: true });
+      slide.addText(t.text, { x: inch(t.x), y: inch(t.y), w: inch(t.w), h: inch(t.h), fontFace: t.font ?? "Inter", fontSize: points(t.size), lineSpacing: points(t.leading), bold: t.bold, color: (t.color ?? "#FFFFFF").slice(1), transparency: Math.round((1 - t.opacity) * 100), align: t.centred ? "center" : "left", valign: t.anchor, margin: 0, fit: "none", wrap: true });
     }
     if (l.logo) slide.addImage({ data: uri(l.logo.data, "png"), altText: "Logo", x: inch(l.logo.x), y: inch(l.logo.y), w: inch(l.logo.w), h: inch(l.logo.h) });
   }

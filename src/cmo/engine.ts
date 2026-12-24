@@ -17,7 +17,7 @@ import { renderCreative } from "@/media/template-creative";
 import { startRender, waitForRender } from "@/media/video";
 import { createFileResource } from "@/services/resources";
 import { lessonsKey } from "@/ads/brand";
-import { analystReport, brandOf, brandProject, copywriterDraft, reviewerCheck, strategistPlan, TEAM, type Draft } from "./agents";
+import { analystReport, brandOf, brandProject, copywriterDraft, reviewerCheck, reviewerLook, strategistPlan, TEAM, type Draft } from "./agents";
 import { filmAd, missionAds, nextUnfilmed, prepareBrand, writeMissionAds } from "./ember";
 import { publishBlog, publishDevto } from "./blog";
 import { publicMediaUrl } from "./media-link";
@@ -26,6 +26,7 @@ import { sendButtons, sendFile, sendText } from "./whatsapp";
 import { approveWeek, campaignOf, decide, finishWeekPlan, prepareWeek, setCampaign, setOpportunity } from "./weekly/campaign";
 import { checkPost, choicesFor, heldByBuffer, inBuffer, instagramText as fullCaption, linkedinText, needsCheck, needsQueue, queuePost, postBusy, removeFromBuffer, withPost } from "@/buffer/queue";
 import { getVoice } from "./voice";
+import { creativeStyle, DEFAULT_STYLE, pictureLook } from "@/instagram/guide";
 import { latestProfile } from "./weekly/profile";
 import { reviewPost, type ReviewFacts } from "./review";
 import { DAY_NAMES } from "./weekly/week";
@@ -203,7 +204,7 @@ async function ownerPhotos(missionId: string) {
 async function picture(m: Mission, index: number, prompt: string, width: number, height: number, stockQuery?: string): Promise<{ data: Buffer; source: string }> {
   const photos = await ownerPhotos(m.id);
   if (photos.length) return { data: await getStorage().read(photos[index % photos.length].storageKey!), source: "your photo" };
-  const pic = await requirePicture({ prompt, width, height, stockQuery, index, xr: brandOf(m.plan).own });
+  const pic = await requirePicture({ prompt, width, height, stockQuery, index, xr: brandOf(m.plan).own, look: pictureLook(await brandProject(m.plan?.adProjectId)) });
   // The owner hears once per goal why the first choice was not used, such as an expired key.
   const problem = pic.problems[0];
   if (problem && !told.has(`${m.id}:${problem}`)) {
@@ -218,22 +219,50 @@ const told = new Set<string>();
 async function look(m: Mission) {
   const b = brandOf(m.plan);
   const own = b.own ? await getSetting<{ primary?: string; ink?: string }>("brand", {}) : b;
-  return { site: b.site, own: b.own, primary: own.primary, ink: own.ink };
+  return { site: b.site, own: b.own, primary: own.primary, ink: own.ink, style: creativeStyle(await brandProject(m.plan?.adProjectId)) ?? DEFAULT_STYLE };
 }
 
 /** Draws a branded picture and keeps what it was made from, so it can be edited in Canva later. */
 async function draw(post: Post, brand: Awaited<ReturnType<typeof look>>, pic: { data: Buffer | null; source: string } | null, c: { width: number; height: number; heading: string; body?: string; footer: string; showLogo: boolean }) {
-  const png = await renderCreative({ ...c, background: pic?.data, primaryColor: brand.primary, inkColor: brand.ink });
+  const png = await renderCreative({ ...c, background: pic?.data, primaryColor: brand.primary, inkColor: brand.ink, style: brand.style });
   const background = pic?.data ? await createFileResource({ title: `CMO photo: ${post.title}`, description: `The picture without text. Picture from ${pic.source}.`, category: "campaign", trustLevel: "ai_draft", fileName: "photo.jpg", data: await sharp(pic.data).jpeg({ quality: 92 }).toBuffer(), createdBy: "cmo" }) : null;
-  const source: CreativeSource = { ...c, primary: brand.primary, ink: brand.ink, backgroundId: background?.id ?? null };
+  const source: CreativeSource = { ...c, primary: brand.primary, ink: brand.ink, style: brand.style, backgroundId: background?.id ?? null };
   return { png, source };
+}
+
+/**
+ * The Reviewer looks at the finished pictures and can have the weakest one made once more. This is an extra check:
+ * when the AI cannot look (a model without sight, or a used-up limit), the pictures stay as they are.
+ */
+async function secondLook(m: Mission, post: Post, pictures: Buffer[], redo: (index: number, direction: string) => Promise<void>) {
+  // The owner's own photos are never sent back.
+  if ((await ownerPhotos(m.id)).length) return;
+  const seen = await reviewerLook({ post, plan: m.plan!, pictures }).catch((err) => {
+    console.warn("[design review]", err instanceof Error ? err.message.slice(0, 200) : err);
+    return null;
+  });
+  if (!seen || seen.ok || !seen.picture) return;
+  const index = Math.min(seen.number, pictures.length) - 1;
+  await say(m.id, TEAM.reviewer, `${pictures.length > 1 ? `Slide ${index + 1}` : "The picture"} goes back: ${seen.problem || "it is not good enough"}`, { to: TEAM.designer });
+  try {
+    await redo(index, seen.picture);
+  } catch (err) {
+    await say(m.id, TEAM.designer, `A new picture could not be made, so I kept the first one. ${err instanceof Error ? err.message.slice(0, 200) : ""}`, { kind: "error" });
+  }
 }
 
 async function produceImage(m: Mission, post: Post, d: Draft, index: number, height = 1350) {
   await say(m.id, TEAM.designer, `Making the ${height > 1600 ? "story picture" : "picture"} for "${post.title}".`, { to: TEAM.copywriter });
-  const pic = await picture(m, index, d.imagePrompt, 1080, height, d.stockQuery);
   const brand = await look(m);
-  const { png, source } = await draw(post, brand, pic, { width: 1080, height, heading: d.onImageText || post.title, footer: brand.site, showLogo: brand.own });
+  const make = async (prompt: string, at: number) => {
+    const pic = await picture(m, at, prompt, 1080, height, d.stockQuery);
+    return { pic, ...(await draw(post, brand, pic, { width: 1080, height, heading: d.onImageText || post.title, footer: brand.site, showLogo: brand.own })) };
+  };
+  let made = await make(d.imagePrompt, index);
+  await secondLook(m, post, [made.png], async (_, direction) => {
+    made = await make(`${direction} ${d.imagePrompt}`, index + 3);
+  });
+  const { pic, png, source } = made;
   await setPost(post.id, { creative: [source], canva: null });
   const file = await createFileResource({ title: `CMO post: ${post.title}`, description: `Made by the AI CMO for: ${m.goal}. Picture from ${pic.source}.`, category: "campaign", trustLevel: "ai_draft", fileName: "post.png", data: png, createdBy: "cmo" });
   await say(m.id, TEAM.designer, `Picture ready, using ${pic.source}.`, { kind: "done" });
@@ -245,18 +274,25 @@ async function produceCarousel(m: Mission, post: Post, d: Draft, index: number) 
   const slides = (d.slides?.length ? d.slides : [{ heading: d.onImageText || post.title, body: "" }]).slice(0, 6);
   await say(m.id, TEAM.designer, `Designing a ${slides.length}-slide carousel for "${post.title}".`, { to: TEAM.copywriter });
   const brand = await look(m);
-  const cover = await picture(m, index, d.imagePrompt, 1080, 1350, d.stockQuery);
+  const make = async (i: number, direction = "") => {
+    const slide = slides[i];
+    // Every slide gets a picture of its own, never a plain colour.
+    const pic = await picture(m, (i === 0 ? index : index * 10 + i) + (direction ? 3 : 0), `${direction ? `${direction} ` : ""}${d.imagePrompt}${i === 0 ? "" : ` This slide is about: ${slide.heading}`}`, 1080, 1350, d.stockQuery);
+    return { pic, ...(await draw(post, brand, pic, { width: 1080, height: 1350, heading: slide.heading, body: slide.body, footer: `${brand.site} · ${i + 1}/${slides.length}`, showLogo: brand.own && (i === 0 || i === slides.length - 1) })) };
+  };
+  const made: Awaited<ReturnType<typeof make>>[] = [];
+  for (const i of slides.keys()) made.push(await make(i));
+  await secondLook(m, post, made.map((x) => x.png), async (i, direction) => {
+    made[i] = await make(i, direction);
+  });
   const ids: string[] = [];
   const creative: CreativeSource[] = [];
-  for (const [i, slide] of slides.entries()) {
-    // Every slide gets a picture of its own, never a plain colour.
-    const pic = i === 0 ? cover : await picture(m, index * 10 + i, `${d.imagePrompt} This slide is about: ${slide.heading}`, 1080, 1350, d.stockQuery);
-    const { png, source } = await draw(post, brand, pic, { width: 1080, height: 1350, heading: slide.heading, body: slide.body, footer: `${brand.site} · ${i + 1}/${slides.length}`, showLogo: brand.own && (i === 0 || i === slides.length - 1) });
+  for (const [i, { pic, png, source }] of made.entries()) {
     creative.push(source);
     ids.push((await createFileResource({ title: `CMO carousel: ${post.title} (${i + 1})`, description: `Slide ${i + 1} of ${slides.length}, made by the AI CMO for: ${m.goal}. Picture from ${pic.source}.`, category: "campaign", trustLevel: "ai_draft", fileName: `slide-${i + 1}.png`, data: png, createdBy: "cmo" })).id);
   }
   await setPost(post.id, { extraResourceIds: ids.slice(1), creative, canva: null });
-  await say(m.id, TEAM.designer, `Carousel ready: ${slides.length} slides, each with its own picture (cover from ${cover.source}).`, { kind: "done" });
+  await say(m.id, TEAM.designer, `Carousel ready: ${slides.length} slides, each with its own picture (cover from ${made[0].pic.source}).`, { kind: "done" });
   return ids[0];
 }
 
@@ -289,7 +325,7 @@ async function produceReel(m: Mission, post: Post, d: Draft, index: number) {
     if (pic.data) imageResourceId = (await createFileResource({ title: `CMO reel scene: ${post.title} ${i + 1}`, description: `Scene picture from ${pic.source}.`, category: "content", trustLevel: "ai_draft", fileName: "scene.png", data: pic.data, createdBy: "cmo" })).id;
     planScenes.push({ durationSec: Math.round(s.durationSec), voiceover: s.voiceover ?? "", onScreenText: s.onScreenText, visual: s.aiPrompt, aiPrompt: s.aiPrompt, stockQuery: s.stockQuery, imageResourceId });
   }
-  const plan = { objective: post.brief, audience: m.plan?.audience ?? "", concept: post.title, hook: scenes[0].onScreenText, scenes: planScenes, shotList: [], editingInstructions: "", musicSuggestion: "", socialCaption: d.caption, brand: brandOf(m.plan), callToAction: `Visit ${brandOf(m.plan).site}`, alternativeHooks: [], performanceMetrics: [] };
+  const plan = { objective: post.brief, audience: m.plan?.audience ?? "", concept: post.title, hook: scenes[0].onScreenText, scenes: planScenes, shotList: [], editingInstructions: "", musicSuggestion: "", socialCaption: d.caption, brand: brandOf(m.plan), style: (await look(m)).style, callToAction: `Visit ${brandOf(m.plan).site}`, alternativeHooks: [], performanceMetrics: [] };
   const [vp] = await db.insert(schema.videoProjects).values({ title: `CMO reel: ${post.title}`, brief: post.brief, format: "vertical", status: "planned", plan: plan as never }).returning();
   await setPost(post.id, { videoProjectId: vp.id });
   let footage = "";

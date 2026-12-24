@@ -169,7 +169,7 @@ describe("the CMO and Ember as one team", () => {
     expect(asked.length).toBeGreaterThan(3);
     for (const p of asked) {
       expect(p.system).not.toMatch(/plinkmind/i);
-      expect(p.user).not.toMatch(/SECRET-OWNER-VOICE|OWNER-LESSON|Glamify|plinkmind\.world/);
+      expect(typeof p.user === "string" ? p.user : JSON.stringify((p.user as { type: string }[]).filter((x) => x.type === "text"))).not.toMatch(/SECRET-OWNER-VOICE|OWNER-LESSON|Glamify|plinkmind\.world/);
     }
     const video = (await adsOf(m.id)).find((a) => a.format === "video")!;
     const [vp] = await db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, video.videoProjectId!));

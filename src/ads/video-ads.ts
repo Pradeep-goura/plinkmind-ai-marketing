@@ -8,11 +8,12 @@ import { isOwnBrand } from "./brand";
 import { createFileResource } from "@/services/resources";
 import { startRender, waitForRender } from "@/media/video";
 import { quiet, type Say } from "./log";
+import { pictureLook } from "@/instagram/guide";
 
 export const VIDEO_AD_FORMATS = ["video", "creator_video"];
 
 /** A scene that got no footage shows a moving picture instead of a plain colour. */
-async function addStills(videoProjectId: string, xr: boolean) {
+async function addStills(videoProjectId: string, xr: boolean, look?: string) {
   const db = await getDb();
   const [project] = await db.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, videoProjectId));
   if (!project?.plan) return;
@@ -20,7 +21,7 @@ async function addStills(videoProjectId: string, xr: boolean) {
   for (const [i, s] of scenes.entries()) {
     if (s.clipResourceId || s.imageResourceId) continue;
     // Every scene gets a picture; a plain colour is never used in place of one.
-    const pic = await requirePicture({ prompt: s.aiPrompt || s.visual, width: 1080, height: 1920, stockQuery: s.stockQuery, index: i, xr });
+    const pic = await requirePicture({ prompt: s.aiPrompt || s.visual, width: 1080, height: 1920, stockQuery: s.stockQuery, index: i, xr, look });
     const file = await createFileResource({ title: `Ad scene: ${project.title} ${i + 1}`.slice(0, 200), description: `Scene picture from ${pic.source}.`, category: "content", trustLevel: "ai_draft", fileName: "scene.png", data: pic.data, createdBy: "ads" });
     scenes[i] = { ...s, imageResourceId: file.id };
   }
@@ -41,7 +42,7 @@ export async function finishVideoAd(adId: string, say: Say = quiet): Promise<boo
     }
     if (ad.format === "video") {
       const [p] = await db.select().from(schema.adProjects).where(eq(schema.adProjects.id, ad.projectId));
-      await addStills(ad.videoProjectId, isOwnBrand(p));
+      await addStills(ad.videoProjectId, isOwnBrand(p), pictureLook(p));
     }
     await startRender(ad.videoProjectId);
     await waitForRender(ad.videoProjectId);

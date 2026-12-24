@@ -177,7 +177,7 @@ export const redrawPictures = (postId: string) =>
     const pages: Buffer[] = [];
     for (const c of post.creative) {
       const background = c.backgroundId ? await getStorage().read((await filesOf([c.backgroundId]))[0].storageKey) : null;
-      pages.push(await renderCreative({ width: c.width, height: c.height, heading: c.heading, body: c.body, footer: c.footer, showLogo: c.showLogo, primaryColor: c.primary, inkColor: c.ink, background }));
+      pages.push(await renderCreative({ width: c.width, height: c.height, heading: c.heading, body: c.body, footer: c.footer, showLogo: c.showLogo, primaryColor: c.primary, inkColor: c.ink, background, style: c.style }));
     }
     await replacePictures(post, pages, "Drawn again with the new website address.");
     // The layers still describe the new pictures, so they are kept.

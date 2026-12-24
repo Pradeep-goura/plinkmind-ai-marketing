@@ -23,6 +23,10 @@ export function defaultBrain(req, state) {
       }),
     };
   }
+  if (system.includes("You study one Instagram account")) return { content: JSON.stringify({ look: "Soft grey light and one object.", hooks: ["Opens on the object"], formats: ["One product"], whyItWorked: ["Likely: one clear subject"] }) };
+  if (system.includes("one short style guide")) {
+    return { content: JSON.stringify({ summary: "One calm subject in soft light.", colours: "Grey with one accent", typography: "Small and clean", composition: "Half the frame is empty", pictures: "Matt surfaces in gradient light", captions: "One short line", hooks: ["Show the result first"], formats: ["Single product"], reels: ["Move in the first second"], avoid: ["Crowded frames"], layout: "editorial", font: "serif" }) };
+  }
   if (system.includes("Review a specialist")) return { content: JSON.stringify({ approved: true, issues: [], revision_instructions: "" }) };
   if (system.includes("Consolidate your team")) {
     return { content: JSON.stringify({ summary: "All agents finished.", final_markdown: `# Consolidated package\n\n${lastUser.slice(0, 3000)}`, conflicts: [], next_actions: ["Review the drafts"] }) };

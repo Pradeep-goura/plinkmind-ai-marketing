@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
+import type { CreativeStyle } from "@/db/schema";
 
 export const CREATIVE_SIZES: Record<string, { label: string; width: number; height: number }> = {
   square: { label: "Square post, 1080 × 1080", width: 1080, height: 1080 },
@@ -12,7 +13,7 @@ export const CREATIVE_SIZES: Record<string, { label: string; width: number; heig
 };
 
 /** When a photo is cut to size, keep its most eye-catching part (the subject) instead of the exact centre. */
-const FOCUS = sharp.strategy.attention;
+export const FOCUS = sharp.strategy.attention;
 
 function escapeXml(text: string) {
   return text.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c]!);
@@ -68,6 +69,8 @@ export type CreativeInput = {
   overlayOnly?: boolean;
   /** A small label in the top right corner, such as "AI-generated". */
   badge?: string;
+  /** One of the premium layouts. Without it, the first design is drawn, as on older posts. */
+  style?: CreativeStyle;
 };
 
 /** Draws a rounded label in the top right corner, sized to the frame. */
@@ -141,7 +144,7 @@ function backdropSvg(input: CreativeInput, { primary, ink, margin }: { primary: 
   return `${backdrop}${topShade}`;
 }
 
-export type CreativeText = { text: string; x: number; y: number; w: number; h: number; size: number; leading: number; bold: boolean; opacity: number; anchor: "top" | "bottom" };
+export type CreativeText = { text: string; x: number; y: number; w: number; h: number; size: number; leading: number; bold: boolean; opacity: number; anchor: "top" | "bottom"; font?: string; color?: string; centred?: boolean };
 export type CreativeLayers = {
   /** The photo, cut to size. Null for a design without one. */
   photo: Buffer | null;
@@ -154,6 +157,7 @@ export type CreativeLayers = {
 
 /** The same creative as renderCreative, in separate pieces that a design program can edit. */
 export async function creativeLayers(input: CreativeInput): Promise<CreativeLayers> {
+  if (input.style) return (await import("./premium")).premiumLayers(input, input.style);
   const { width, height } = input;
   const l = layoutOf(input);
   const photo = input.background ? await sharp(input.background).resize(width, height, { fit: "cover", position: FOCUS }).flatten({ background: l.ink }).jpeg({ quality: 92 }).toBuffer() : null;
@@ -174,6 +178,7 @@ export async function creativeLayers(input: CreativeInput): Promise<CreativeLaye
 }
 
 export async function renderCreative(input: CreativeInput): Promise<Buffer> {
+  if (input.style) return (await import("./premium")).renderPremium(input, input.style);
   const { width, height } = input;
   const l = layoutOf(input);
   const { margin, headingSize, bodySize, headingLines, bodyLines, headingLeading, bodyLeading, top, bodyTop } = l;

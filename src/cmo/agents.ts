@@ -9,7 +9,7 @@ import type { CmoChannel, CmoFormat, CmoPlan, CmoPlanAd } from "@/db/schema";
 import { getSetting } from "@/lib/settings";
 import { aiJson, asList, asText } from "@/ads/ai";
 import { AGENT_NAME } from "@/ads/agent-name";
-import { ANALYST_PLAYBOOK, BRAND_PLAYBOOK, COPY_PLAYBOOK, DESIGN_PLAYBOOK, DESIGN_REVIEW_CHECKS, HOOK_PLAYBOOK, REEL_PLAYBOOK, STRATEGY_PLAYBOOK, XR_CREATIVE_PLAYBOOK } from "@/ai/playbook";
+import { ANALYST_PLAYBOOK, BRAND_PLAYBOOK, CAROUSEL_PLAYBOOK, COPY_PLAYBOOK, COPY_REVIEW_CHECKS, DESIGN_PLAYBOOK, DESIGN_REVIEW_CHECKS, HOOK_PLAYBOOK, REEL_PLAYBOOK, SEARCH_PLAYBOOK, STRATEGY_PLAYBOOK, XR_CREATIVE_PLAYBOOK } from "@/ai/playbook";
 import { brandLook, isOwnBrand, lessonsKey } from "@/ads/brand";
 import { getVoice, voiceBlock } from "./voice";
 import { any, list, rows, text } from "./weekly/shape";
@@ -17,6 +17,8 @@ import { fitDays } from "./weekly/week";
 import { IMAGE_PROMPT_GUIDE, STOCK_QUERY_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
 import { currentWorkspace } from "@/workspace/context";
 import { background } from "@/ai/compact";
+import { styleText } from "@/instagram/guide";
+import { contactSheet } from "@/instagram/read";
 
 export const TEAM = {
   cmo: "CMO",
@@ -67,6 +69,7 @@ export async function companyContext(adProjectId?: string | null) {
   return [
     own ? XR_CREATIVE_PLAYBOOK : currentWorkspace().owner ? `This work is for ${brandLook(project).name} (${brandLook(project).site}), not for Plinkmind. Never mention Plinkmind, its products or its website.` : `This work is for ${brandLook(project).name}${brandLook(project).site ? ` (${brandLook(project).site})` : ""}.`,
     voice,
+    styleText(project),
     b ? `Brand profile from the website: ${JSON.stringify({ name: b.name, oneLiner: b.oneLiner, products: b.products, audience: b.audience, tone: b.tone, valueProps: b.valueProps, proofPoints: b.proofPoints, offers: b.offers, avoid: b.avoid, website: b.url })}` : "No brand scan yet. Use the company rules and files below.",
     r
       ? background(`${AGENT_NAME}'s market research (use it, it is the team's edge)`, `Competitors: ${r.competitors.map((c) => `${c.name}${c.positioning ? ` (${c.positioning})` : ""}`).join("; ") || "unknown"}
@@ -204,10 +207,13 @@ export function fitChannels(format: CmoFormat, wanted: CmoChannel[], available: 
   return picked.length ? picked : allowed;
 }
 
+/** Instagram takes at most 5 hashtags on a post or reel since December 2025, and LinkedIn posts get 5 too. */
+export const MAX_HASHTAGS = 5;
+
 const draftSchema = z.object({
   caption: z.unknown().transform((v) => asText(v).slice(0, 2000)),
   linkedinText: z.unknown().transform((v) => asText(v).slice(0, 2800)),
-  hashtags: z.unknown().transform((v) => asList(v).map((h) => h.replace(/^#+/, "").replace(/\s+/g, "")).filter(Boolean).slice(0, 15)),
+  hashtags: z.unknown().transform((v) => asList(v).map((h) => h.replace(/^#+/, "").replace(/\s+/g, "")).filter(Boolean).slice(0, MAX_HASHTAGS)),
   onImageText: z.unknown().transform((v) => asText(v).slice(0, 80)),
   imagePrompt: z.unknown().transform(asText),
   stockQuery: z.unknown().optional().transform((v) => asText(v).slice(0, 80) || undefined),
@@ -243,13 +249,13 @@ export async function copywriterDraft(opts: { post: { title: string; format: str
     schema: draftSchema,
     system: `You are the Copywriter on ${brandOf(opts.plan).name}'s AI marketing team. You write social posts that stop the scroll and earn real engagement.
 ${HOOK_PLAYBOOK}
-${COPY_PLAYBOOK}${opts.post.format === "reel" ? `\n${REEL_PLAYBOOK}` : ""}
+${COPY_PLAYBOOK}${opts.post.format === "reel" ? `\n${REEL_PLAYBOOK}` : ""}${opts.post.format === "carousel" ? `\n${CAROUSEL_PLAYBOOK}` : ""}${opts.post.format === "article" ? `\n${SEARCH_PLAYBOOK}` : ""}
 ${BRAND_PLAYBOOK}
 ${DESIGN_PLAYBOOK}
 Platform rules:
-- Instagram "caption": a strong first line (the hook), short lines, one clear call to action (visit ${brandOf(opts.plan).site}, comment, save or share). Emojis sparingly.
-- LinkedIn "linkedinText": professional and specific, 600 to 1300 characters, a hook in the first line, a short story or insight, a call to action.
-- "hashtags": 6 to 12 relevant ones without the # sign, mixing broad and niche ones from this company's own field.
+- Instagram "caption": a strong first line (the hook, inside the first 125 characters, because the rest is hidden behind "more"), short paragraphs, one clear call to action (visit ${brandOf(opts.plan).site}, comment, save or share). Emojis sparingly.
+- LinkedIn "linkedinText": professional and specific, 600 to 1300 characters, a hook in the first 210 characters, a short story or insight, a call to action.
+- "hashtags": 3 to 5 without the # sign, never more: specific ones this buyer follows, from this company's own field.
 - "onImageText": at most 8 words shown on the picture or first frame.
 - "onImageText" and each scene's "onScreenText" must work on their own as a scroll-stopping line: a question, a bold claim the brand can back, or a before/after. No vague slogans.
 - For a reel, "scenes": 3 to 5 scenes of 3 to 5 seconds; the first one is the hook, the last one shows the call to action.${voiceover ? ` ${voiceover}` : ""}
@@ -289,8 +295,33 @@ Ask first: would the target audience stop for this first line, and could a compe
 ${HOOK_PLAYBOOK}
 Send the draft back ("revise") if any of these fail: for an article, every fact is supported by the company information or is common knowledge, and it reads as genuinely useful rather than an advert; the first line hooks; it fits each platform; the call to action is clear; hashtags are relevant; it sounds like ${brandOf(opts.plan).name} and names no other company as the sender; it makes no invented or unprovable claims (clients, numbers, awards, guarantees); and the image and video prompts show the real product in a specific, real situation with camera and lighting direction, instead of generic or abstract technology imagery.
 ${DESIGN_REVIEW_CHECKS}
+${COPY_REVIEW_CHECKS}
 Approve when it is good enough to post. Score 9 or 10 only for work you would put money behind; 7 or 8 is good enough to post. Give at most 4 short notes, each saying exactly what to change and to what.`,
     prompt: `Post: ${JSON.stringify(opts.post)}\nDraft: ${JSON.stringify(opts.draft)}${opts.plan?.strategy ? `\nBig idea it should carry: ${opts.plan.strategy.bigIdea}` : ""}\n\n${await companyContext(opts.plan?.adProjectId)}\n\nReturn JSON: {"verdict": "approve"|"revise", "score": 0-10, "notes": []}`,
+  });
+}
+
+const lookSchema = z.object({
+  ok: z.unknown().optional().transform((v) => v !== false && String(v).toLowerCase() !== "false"),
+  number: z.coerce.number().int().min(1).catch(1),
+  problem: z.unknown().optional().transform((v) => asText(v).slice(0, 240)),
+  picture: z.unknown().optional().transform((v) => asText(v).slice(0, 400)),
+});
+
+/** The Reviewer looks at the finished pictures of a post, and names the one that lets it down, if any. */
+export async function reviewerLook(opts: { post: { title: string; format: string }; plan: CmoPlan; pictures: Buffer[] }) {
+  const project = await brandProject(opts.plan.adProjectId);
+  const image = await contactSheet(opts.pictures.map((data, i) => ({ label: String(i + 1), data })), opts.pictures.length > 1 ? { width: 480, height: 600 } : { width: 864, height: 1080 });
+  return aiJson({
+    purpose: "CMO design review",
+    temperature: 0.2,
+    schema: lookSchema,
+    images: [image],
+    system: `You are the Reviewer on ${brandOf(opts.plan).name}'s AI marketing team, now looking at finished designs. The number in each corner is only a label and is not part of the design.
+Send one back ("ok": false) only for a fault a viewer would notice: a crowded or messy picture behind the words, words that are hard to read or that cover a face, broken hands or faces, stray letters or marks drawn into the picture, no clear subject, a picture that has nothing to do with the post, or a cheap stock-photo look. Taste alone is not a fault.
+The lettering, its place and the logo are fixed. Only the picture behind them can be made again.
+${styleText(project)}`,
+    prompt: `Post: ${JSON.stringify({ title: opts.post.title, format: opts.post.format })}\n\nReturn JSON: {"ok": true or false, "number": the worst one, "problem": one short sentence, "picture": what the new picture should show instead, in one or two sentences}`,
   });
 }
 

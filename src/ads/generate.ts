@@ -10,6 +10,7 @@ import { getImageConfig } from "@/lib/settings";
 import sharp from "sharp";
 import { generateAiImage } from "@/media/images";
 import { findPicture } from "@/media/pictures";
+import { creativeStyle, pictureLook, styleText } from "@/instagram/guide";
 import { getStorage } from "@/lib/storage";
 import { createFileResource } from "@/services/resources";
 import { AD_PLAYBOOK, BRAND_PLAYBOOK, COPY_PLAYBOOK, DESIGN_PLAYBOOK, HOOK_PLAYBOOK, REEL_PLAYBOOK, XR_CREATIVE_PLAYBOOK } from "@/ai/playbook";
@@ -107,7 +108,7 @@ function learningsText(learnings: AdLearning[]) {
 /** What Ember shares with the CMO team: the owner's voice (for the owner's own company) and the lessons from organic posts. */
 async function teamText(p: Project) {
   const lessons = await getSetting<string[]>(lessonsKey(p), []);
-  return [isOwnBrand(p) ? voiceBlock(await getVoice()) : "", isOwnBrand(p) ? XR_CREATIVE_PLAYBOOK : "", lessons.length ? `Lessons the CMO team learned from posts:\n${lessons.slice(-10).map((l) => `- ${l}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
+  return [styleText(p), isOwnBrand(p) ? voiceBlock(await getVoice()) : "", isOwnBrand(p) ? XR_CREATIVE_PLAYBOOK : "", lessons.length ? `Lessons the CMO team learned from posts:\n${lessons.slice(-10).map((l) => `- ${l}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
 }
 
 function brandText(p: Project) {
@@ -147,7 +148,7 @@ async function renderAndSave(p: Project, ad: { id: string; template: string; for
     background = (await generateAiImage(`Photorealistic smartphone photo of a fictional person: ${creator.look}. ${ad.imagePrompt}. No text, no logos.`, 1024, 1280)).data;
   } else if (["bold", "meme"].includes(ad.template)) {
     // These designs always get a photo of their own: the AI one when it is on and works, otherwise a free photo.
-    const pic = await findPicture({ prompt: ad.imagePrompt || ad.hook, width: 1024, height: 1280, xr: isOwnBrand(p), ai: useAiImage, index: ad.id.charCodeAt(0) });
+    const pic = await findPicture({ prompt: ad.imagePrompt || ad.hook, width: 1024, height: 1280, xr: isOwnBrand(p), look: pictureLook(p), ai: useAiImage, index: ad.id.charCodeAt(0) });
     if (!pic.data) throw new Error(`No photo could be found for this ad, so it was not made with plain colours. ${pic.problems.join(" ")}`.trim());
     background = pic.data;
     bgSource = pic.source;
@@ -169,6 +170,7 @@ async function renderAndSave(p: Project, ad: { id: string; template: string; for
     background,
     showLogo: isOwnBrand(p),
     aiLabel: Boolean(creator),
+    style: creativeStyle(p),
   });
   const resource = await createFileResource({
     title: `${p.name} ad: ${ad.hook.slice(0, 60)}`,
@@ -215,6 +217,7 @@ async function createVideoProject(p: Project, c: Concept, creator?: AiCreator | 
     performanceMetrics: ["Thumbstop rate", "Hold rate", "Cost per result"],
     aiDisclosure: Boolean(creator),
     brand: brandLook(p),
+    style: creativeStyle(p),
   };
   const [row] = await db.insert(schema.videoProjects).values({ title: `${p.name} ad${creator ? ` with ${creator.name} (AI)` : ""}: ${c.hook.slice(0, 50)}`, brief: c.primaryText, format: "vertical", status: "planned", plan }).returning();
   return row.id;
@@ -291,6 +294,7 @@ export async function remixAd(projectId: string, opts: { text: string; competito
 - Do not copy the competitor's wording, slogans or claims. Do not mention the competitor by name.`,
     prompt: `Brand profile: ${brandText(p)}
 ${researchText(p)}
+${styleText(p)}
 Competitor ad${opts.competitor ? ` from ${opts.competitor}` : ""}:
 """${opts.text.slice(0, 2000)}"""
 
@@ -317,6 +321,7 @@ export async function makeVariations(adId: string, count: number, useAiImages: b
     system: `You are an ad creative strategist making variations of a proven ad.\n${CRAFT}\n${FORMAT_GUIDE}${await voiceGuide()}\n${VISUAL_CRAFT}\n${RULES}`,
     prompt: `Brand profile: ${brandText(p)}
 ${learningsText(p.learnings)}
+${styleText(p)}
 This ad performed well:
 ${JSON.stringify({ format: ad.format, template: ad.template, persona: ad.persona, angle: ad.angle, hook: ad.hook, headline: ad.headline, primaryText: ad.primaryText, visual: ad.visual })}
 ${m ? `Results: ${m.impressions} impressions, CTR ${(m.ctr * 100).toFixed(2)}%${m.roas ? `, ROAS ${m.roas}` : ""}${m.cpa ? `, cost per result ${m.cpa}` : ""}${m.thumbstop ? `, thumbstop ${(m.thumbstop * 100).toFixed(0)}%` : ""}.` : ""}

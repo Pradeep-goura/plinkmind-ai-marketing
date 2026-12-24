@@ -54,7 +54,7 @@ export async function buildMissionPack(missionId: string) {
     const dir = `posts/${p.ref}-${p.format}-${slug(p.title)}`;
     await add(`${dir}/${p.extraResourceIds.length && p.format === "carousel" ? "slide-1" : p.format}`, p.resourceId);
     for (const [i, id] of p.extraResourceIds.entries()) await add(`${dir}/${p.format === "carousel" ? `slide-${i + 2}` : "article"}`, id);
-    const tags = p.hashtags.map((h) => `#${h}`).join(" ");
+    const tags = p.hashtags.slice(0, 5).map((h) => `#${h}`).join(" ");
     zip.file(`${dir}/text.txt`, `Channels: ${p.channels.join(", ")}\n${p.scheduledAt ? `Planned for: ${p.scheduledAt.toISOString().slice(0, 16).replace("T", " ")} UTC\n` : ""}\n--- Caption ---\n${p.caption}\n\n${tags}\n\n--- LinkedIn ---\n${p.linkedinText}\n`);
   }
   for (const [i, a] of ads.filter((x) => x.resourceId).entries()) {

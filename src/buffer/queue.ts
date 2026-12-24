@@ -34,7 +34,7 @@ export async function choicesFor(adProjectId: string | null | undefined): Promis
 export const bufferChannelsOf = (post: Post, choices: Choices) => (post.article ? [] : post.channels.filter((c) => BUFFER_NETWORKS.includes(c) && choices[c]));
 
 const tags = (list: string[]) => list.map((h) => `#${h}`).join(" ");
-export const instagramText = (p: Pick<Post, "caption" | "hashtags">) => `${p.caption}\n\n${tags(p.hashtags)}`.trim();
+export const instagramText = (p: Pick<Post, "caption" | "hashtags">) => `${p.caption}\n\n${tags(p.hashtags.slice(0, 5))}`.trim();
 export const linkedinText = (p: Pick<Post, "linkedinText" | "hashtags">, link?: string) => `${p.linkedinText}${link ? `\n\n${link}` : ""}\n\n${tags(p.hashtags.slice(0, 5))}`.trim();
 /** Exactly what goes out on a channel. Instagram stories have no caption. */
 export function channelText(post: Post, channel: string) {

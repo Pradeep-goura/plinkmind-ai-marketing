@@ -7,6 +7,7 @@ import { Check, Copy, Download, ExternalLink, Package, Pause, Play, RefreshCw, S
 import { api, formatDate, formatNumber, useApi } from "@/lib/client";
 import { Button, Empty, ErrorBanner, Field, Input, Loading, Notice, Panel, Select, Tabs, Textarea, useToast } from "@/components/ui";
 import { AdBadge, AGENT_NAME, BUSY_STATES } from "@/components/ads-ui";
+import { InstagramTab } from "@/components/instagram-style";
 import { AgentAvatar, AgentConsole, StageTracker, stageDone } from "@/components/agent-console";
 
 const CTAS = ["LEARN_MORE", "SHOP_NOW", "SIGN_UP", "CONTACT_US", "DOWNLOAD", "GET_QUOTE", "SUBSCRIBE", "BOOK_NOW", "GET_OFFER", "ORDER_NOW", "WATCH_MORE", "APPLY_NOW"];
@@ -104,6 +105,7 @@ export default function AdsProjectPage({ params }: { params: Promise<{ id: strin
             tabs={[
               { id: "brand", label: "Brand" },
               { id: "research", label: "Research" },
+              { id: "instagram", label: "Instagram style" },
               { id: "creators", label: `AI creators (${p.creators.length})` },
               { id: "ads", label: `Ads (${ads.length})` },
               { id: "launch", label: "Launch and results" },
@@ -111,6 +113,7 @@ export default function AdsProjectPage({ params }: { params: Promise<{ id: strin
           />
           {tab === "brand" && <BrandTab {...props} />}
           {tab === "research" && <ResearchTab {...props} setup={setup} goToAds={() => setTab("ads")} />}
+          {tab === "instagram" && <InstagramTab {...props} linkProblem={setup.instagramLinks} />}
           {tab === "creators" && <CreatorsTab {...props} setup={setup} makeAds={(creatorId) => { setPreset({ creatorId }); setTab("ads"); }} />}
           {tab === "ads" && <AdsTab {...props} ads={ads} setup={setup} preset={preset} goToCreators={() => setTab("creators")} />}
           {tab === "launch" && <LaunchTab {...props} ads={ads} setup={setup} />}

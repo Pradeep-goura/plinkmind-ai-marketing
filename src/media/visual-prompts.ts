@@ -26,5 +26,8 @@ export const IMAGE_PROMPT_SUFFIX = "Professional commercial photography, sharp f
 /** Plinkmind's own look: real people and places with a holographic XR layer. See XR_CREATIVE_PLAYBOOK. */
 export const XR_IMAGE_PROMPT_SUFFIX = "Photorealistic cinematic photograph of real people in a real place, with a glowing holographic augmented-reality layer, deep navy shadows lit by electric cyan and blue light, soft volumetric haze, reflections, shallow depth of field, high detail. No text, no letters, no numbers, no logos, no watermarks.";
 
+/** Plinkmind's look when its style guide sets the light and colours: the XR layer stays, the fixed navy and cyan do not. */
+export const XR_STYLED_SUFFIX = "Photorealistic photograph of real people in a real place, with one precise augmented-reality layer in the scene, natural reflections, high detail. No text, no letters, no numbers, no logos, no watermarks.";
+
 /** The finishing words for a picture: Plinkmind's XR look for its own work, plain commercial photography for other companies. */
-export const imagePromptSuffix = (xr: boolean) => (xr ? XR_IMAGE_PROMPT_SUFFIX : IMAGE_PROMPT_SUFFIX);
+export const imagePromptSuffix = (xr: boolean, styled = false) => (xr ? (styled ? XR_STYLED_SUFFIX : XR_IMAGE_PROMPT_SUFFIX) : IMAGE_PROMPT_SUFFIX);

@@ -240,7 +240,7 @@ function EditPost({ post, close, act, busy }: { post: any; close: () => void; bu
       {error != null && <ErrorBanner error={error} />}
       {post.channels.includes("instagram") && <Field label="Instagram caption"><Textarea rows={5} value={caption} onChange={(e) => setCaption(e.target.value)} /></Field>}
       {post.channels.includes("linkedin") && <Field label="LinkedIn text" hint="The tracked link is added below it."><Textarea rows={6} value={linkedinText} onChange={(e) => setLinkedinText(e.target.value)} /></Field>}
-      <Field label="Hashtags" hint="LinkedIn gets the first 5."><Input value={hashtags} onChange={(e) => setHashtags(e.target.value)} /></Field>
+      <Field label="Hashtags" hint="Only the first 5 are posted. Instagram allows no more."><Input value={hashtags} onChange={(e) => setHashtags(e.target.value)} /></Field>
       <Field label="Goes out"><Input type="datetime-local" value={time} onChange={(e) => setTime(e.target.value)} /></Field>
       <div className="flex gap-2"><Button type="submit" small busy={saving}>Save</Button><Button type="button" small variant="ghost" onClick={close}>Cancel</Button></div>
     </form>

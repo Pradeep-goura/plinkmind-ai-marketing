@@ -7,6 +7,7 @@ import { api, formatDate, useApi } from "@/lib/client";
 import { Button, Empty, ErrorBanner, Field, Input, Loading, Panel } from "@/components/ui";
 import { AdBadge, AGENT_NAME, BUSY_STATES } from "@/components/ads-ui";
 import { AgentAvatar } from "@/components/agent-console";
+import { AccountFields } from "@/components/instagram-style";
 
 /** The brands Ember works on. Shown inside the AI CMO page, because Ember is part of the same team. */
 export function EmberBrands() {
@@ -14,6 +15,7 @@ export function EmberBrands() {
   const { data, error, loading, reload } = useApi<any[]>("/api/ads", { poll: (d) => (d?.some((p) => BUSY_STATES.includes(p.status)) ? 3000 : false) });
   const [url, setUrl] = useState("");
   const [competitors, setCompetitors] = useState("");
+  const [insta, setInsta] = useState({ own: "", references: [""] });
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<unknown>(null);
 
@@ -22,7 +24,7 @@ export function EmberBrands() {
     setBusy(true);
     setFormError(null);
     try {
-      const project = await api("/api/ads", { body: { url, competitors: competitors.split(",").map((c) => c.trim()).filter(Boolean) } });
+      const project = await api("/api/ads", { body: { url, competitors: competitors.split(",").map((c) => c.trim()).filter(Boolean), instagram: insta.own, references: insta.references } });
       router.push(`/ads/${project.id}`);
     } catch (err) {
       setFormError(err);
@@ -44,6 +46,7 @@ export function EmberBrands() {
           <form onSubmit={submit} className="space-y-3">
             <Field label="Website"><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="plinkmind.tech" required /></Field>
             <Field label="Competitors (optional)" hint="Separate names with commas. Leave empty and the research step will suggest some."><Input value={competitors} onChange={(e) => setCompetitors(e.target.value)} placeholder="8th Wall, Zappar" /></Field>
+            <AccountFields own={insta.own} references={insta.references} onChange={(own, references) => setInsta({ own, references })} />
             <ErrorBanner error={formError} />
             <Button type="submit" busy={busy}>Start with this website</Button>
           </form>

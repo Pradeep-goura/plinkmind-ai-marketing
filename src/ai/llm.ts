@@ -7,8 +7,11 @@ import { fitRequest } from "./compact";
 export type ToolDef = { name: string; description: string; parameters: Record<string, unknown> };
 export type ToolCall = { id: string; name: string; args: Record<string, unknown>; raw?: unknown };
 
+/** A picture sent along with a message, as base64. */
+export type ChatImage = { mime: "image/jpeg" | "image/png"; data: string };
+
 export type ChatMessage =
-  | { role: "user"; content: string }
+  | { role: "user"; content: string; images?: ChatImage[] }
   | { role: "assistant"; content: string; toolCalls?: ToolCall[] }
   | { role: "tool"; toolCallId: string; name: string; content: string };
 
@@ -113,6 +116,8 @@ async function chatOpenAiCompatible(cfg: LlmConfig, req: ChatRequest, delays?: n
     else if (m.role === "assistant" && m.toolCalls?.length) {
       // Original call objects are sent back unchanged: some providers attach required signatures.
       messages.push({ role: "assistant", content: m.content || null, tool_calls: m.toolCalls.map((c) => c.raw) });
+    } else if (m.role === "user" && m.images?.length) {
+      messages.push({ role: "user", content: [{ type: "text", text: m.content }, ...m.images.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mime};base64,${i.data}` } }))] });
     } else messages.push({ role: m.role, content: m.content });
   }
   const body: Record<string, unknown> = { model: cfg.model, messages, temperature: req.temperature ?? 0.5, max_tokens: req.maxTokens ?? 4096 };
@@ -152,6 +157,8 @@ async function chatAnthropic(cfg: LlmConfig, req: ChatRequest, delays?: number[]
       const blocks: unknown[] = m.content ? [{ type: "text", text: m.content }] : [];
       for (const c of m.toolCalls) blocks.push({ type: "tool_use", id: c.id, name: c.name, input: c.args });
       messages.push({ role: "assistant", content: blocks });
+    } else if (m.role === "user" && m.images?.length) {
+      messages.push({ role: "user", content: [...m.images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mime, data: i.data } })), { type: "text", text: m.content }] });
     } else messages.push({ role: m.role, content: m.content });
   }
   const body: Record<string, unknown> = { model: cfg.model, system: req.system, messages, max_tokens: req.maxTokens ?? 4096 };
@@ -238,16 +245,18 @@ export async function chat(req: ChatRequest, cfg?: LlmConfig): Promise<ChatRespo
   if (main.problem || !main.provider) return chatWith(backup, req);
   const resting = mainResting();
   const [first, second] = resting ? [backup, main] : [main, backup];
+  // A model that only reads text refuses pictures, so the other provider gets those requests too.
+  const pictures = req.messages.some((m) => m.role === "user" && m.images?.length);
   let err1: LlmError;
   try {
     return await chatWith(first, req, SHORT_WAITS, false);
   } catch (err) {
-    if (!(err instanceof LlmError) || !FAILOVER.includes(err.code)) throw err;
+    if (!(err instanceof LlmError) || !(FAILOVER.includes(err.code) || (pictures && err.code === "BAD_REQUEST"))) throw err;
     err1 = err;
   }
   const tooLarge = err1 instanceof TooLargeError;
-  // A provider that only refused this request's size is not down.
-  if (!resting && !tooLarge) markMainDown();
+  // A provider that only refused this request's size or pictures is not down.
+  if (!resting && !tooLarge && err1.code !== "BAD_REQUEST") markMainDown();
   try {
     // The short wait is for when the first one can still help after this.
     return await chatWith(second, req, tooLarge || err1.code === "RATE_LIMIT" ? SHORT_WAITS : undefined, !tooLarge);
