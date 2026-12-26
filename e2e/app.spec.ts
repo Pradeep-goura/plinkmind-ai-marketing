@@ -300,6 +300,64 @@ test("the CMO and Ember share one page, and voice and rules are saved for the wh
   expect(errors).toEqual([]);
 });
 
+test("a brand page shows the whole analysis, and only the website is asked for", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await login(page);
+  await page.goto("/cmo?tab=ads");
+  await expect(page.getByLabel("Website")).toBeVisible();
+  await expect(page.getByLabel("Competitors (optional)")).toBeHidden();
+  await page.getByText("I already know some competitors").click();
+  await expect(page.getByLabel("Competitors (optional)")).toBeVisible();
+  await expect(page.getByLabel("Your Instagram (optional)")).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/add-brand.png`, fullPage: true });
+
+  const { id } = await page.request.post("/api/ads", { data: { url: "flow.invalid", competitors: [] } }).then((r) => r.json()).then((j) => j.data ?? j);
+  await expect.poll(async () => (await page.request.get(`/api/ads/${id}`).then((r) => r.json())).project.status, { timeout: 30000 }).toBe("failed");
+  // The test machine has no real website to read, so the page gets a finished analysis.
+  await page.route(`**/api/ads/${id}`, async (route) => {
+    const real = await (await route.fetch()).json();
+    const at = new Date().toISOString();
+    const brand = { name: "Acme Glow", url: "https://acme.test", oneLiner: "A vitamin C serum for dull skin.", products: ["Serum"], audience: "Adults", tone: ["warm"], valueProps: [], proofPoints: [], offers: [], avoid: [], palette: { primary: "#E4572E", ink: "#1B1B3A" } };
+    const research = {
+      full: true, at, personas: [], competitorAds: [], angles: [], gaps: [], sources: [], notes: ["Competitors were suggested by the AI. Check them."],
+      market: { summary: "People want a short routine they can trust.", buyers: "Adults who read reviews first.", trends: ["Shorter routines"] },
+      competitors: [{ name: "Rival Serum", url: "https://rival.test", checked: true, summary: "Sells one serum with a skin quiz.", strengths: ["A quiz that picks the product"], weaknesses: ["No prices on the page"], learn: "Offer a two-question quiz." }, { name: "Other Co", checked: false, positioning: "A larger skin care shop." }],
+      swot: { strengths: ["One clear product"], weaknesses: ["No customer reviews"], opportunities: ["Quizzes are rare here"], threats: ["Many cheap sellers"] },
+      marketing: { doingWell: ["The offer is clear in one line"], lacking: [{ what: "Customer reviews", who: "Rival Serum", fix: "Ask ten buyers for two sentences." }], fixFirst: "Collect ten reviews this week." },
+      campaigns: [], position: "For busy adults, one serum instead of a shelf.", buyerQueries: [], leadQueries: [],
+    };
+    const market = { visibility: [{ at, asked: 2, seen: 1, queries: [{ query: "best vitamin c serum", rank: 4, competitors: ["Rival Serum"] }, { query: "serum for dull skin", rank: null, competitors: [] }] }], leads: { at, items: [{ name: "Skin Clinic", url: "https://clinic.test", why: "Sells skin care to the same buyers.", opener: "Hello, we make a vitamin C serum your clients may like." }] }, reports: [{ at, text: "A quiet week.\nNext: collect reviews.", numbers: [{ label: "Posts out", value: "3" }] }] };
+    const website = { at, funnelGaps: [], seo: { score: 72, issues: [{ page: "/", problem: "The title is too short.", fix: "Use 30 to 60 characters." }], pages: [], answers: [{ area: "AEO", label: "A questions and answers section", ok: false, fix: "Add a short FAQ." }, { area: "AIO", label: "Search and AI crawlers may read the site", ok: true, fix: "" }], fixes: { title: "Acme Glow | Vitamin C serum for dull skin", description: "A serum.", h1: "Vitamin C serum", answer: "Acme Glow makes a serum.", faq: [{ q: "How do I use it?", a: "Two drops each morning." }] } } };
+    const flow = real.flow.map((s: { state: string }, i: number) => (i < 6 ? { ...s, state: "done" } : s));
+    await route.fulfill({ json: { ...real, project: { ...real.project, name: "Acme Glow", status: "ready", error: null, brand, research, market }, website, flow } });
+  });
+  await page.goto(`/ads/${id}`);
+  await expect(page.getByRole("tab", { name: "Analysis" })).toHaveAttribute("aria-selected", "true");
+  for (const text of ["Top 5 competitors", "Where you lack", "What you do well", "Collect ten reviews this week.", "you are number 4", "Skin Clinic", "Two drops each morning.", "A quiet week."]) await expect(page.getByText(text).first()).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/analysis.png`, fullPage: true });
+  await page.setViewportSize({ width: 375, height: 800 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+test("the calendar shows each ad's face and type, and filters by type", async ({ page }) => {
+  await login(page);
+  const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  await page.route("**/api/resources/face/file", (route) => route.fulfill({ body: pixel, contentType: "image/png" }));
+  const at = new Date().toISOString();
+  const item = (id: string, title: string, contentType: string, more = {}) => ({ id, title, contentType, platform: "Meta ads", publicationStatus: "scheduled", scheduledFor: at, publishedAt: null, href: "/cmo", brand: "Acme", ...more });
+  await page.route("**/api/calendar?*", (route) => route.fulfill({ json: { dated: [item("1", "Glow in the morning", "ad: creator video", { face: "Maya", picture: "/api/resources/face/file" }), item("2", "A plain post", "image")], unscheduled: [] } }));
+  await page.goto("/calendar");
+  await expect(page.getByText("Ad: creator video: Glow in the morning")).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/calendar.png`, fullPage: true });
+  await page.getByRole("tab", { name: "List" }).click();
+  await expect(page.getByText(/face: Maya/)).toBeVisible();
+  await page.getByLabel("Type").selectOption("image");
+  await expect(page.getByText("A plain post")).toBeVisible();
+  await expect(page.getByText("Glow in the morning")).toBeHidden();
+});
+
 test("a brand learns from Instagram accounts and keeps an editable style guide", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));

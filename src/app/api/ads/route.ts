@@ -2,6 +2,7 @@ import { z } from "zod";
 import { parseBody, route } from "@/lib/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { createProject, listProjects } from "@/ads/projects";
+import { analyseNew } from "@/market/analyse";
 import { readAccounts } from "@/instagram/accounts";
 
 export const GET = route(async () => listProjects());
@@ -17,5 +18,5 @@ export const POST = route(async (req) => {
   rateLimit("ads-create", 10, 60000);
   const body = await parseBody(req, input);
   // Checked first, so a mistyped account does not leave a half-made brand behind.
-  return createProject(body.url, body.competitors, readAccounts(body.instagram, body.references));
+  return createProject(body.url, body.competitors, readAccounts(body.instagram, body.references), analyseNew);
 });

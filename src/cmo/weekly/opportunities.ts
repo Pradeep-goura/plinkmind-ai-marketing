@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/db";
 import type { AdResearch, BrandProfile, Evidence, OpportunityKind } from "@/db/schema";
 import { aiJson, asList, asText } from "@/ads/ai";
-import { webSearch } from "@/ads/research";
+import { webSearch } from "@/market/search";
 import { any } from "./shape";
 import { describeFunnel, type ProfileRow, type Tell } from "./profile";
 

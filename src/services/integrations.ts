@@ -1,7 +1,8 @@
 // The Integrations page reads this list. Status values come from real configuration and real test results.
+import { searchKind } from "@/market/search";
 import { bufferKey } from "@/buffer/client";
 import { canvaStatus } from "@/canva/client";
-import { getImageConfig, getLlmConfig, getMetaConfig, getWhatsAppConfig, getLinkedInConfig, getDevtoConfig, getBlogConfig, getPublicBaseUrl, getPublishWebhook, getSetting, getTavilyKey, getVideoConfig, LLM_PRESETS, setSetting, VIDEO_PRESETS } from "@/lib/settings";
+import { getImageConfig, getLlmConfig, getMetaConfig, getWhatsAppConfig, getLinkedInConfig, getDevtoConfig, getBlogConfig, getPublicBaseUrl, getPublishWebhook, getSetting, getVideoConfig, LLM_PRESETS, setSetting, VIDEO_PRESETS } from "@/lib/settings";
 import { findFfmpeg } from "@/media/video";
 
 export type IntegrationStatus = "connected" | "ready" | "not_configured" | "not_built";
@@ -29,7 +30,7 @@ export async function listIntegrations(): Promise<Integration[]> {
     getLlmConfig(),
     getImageConfig(),
     getVideoConfig(),
-    getTavilyKey(),
+    searchKind().then((k) => k === "live"),
     getPublishWebhook(),
     findFfmpeg(),
     getSetting<Record<string, Integration["lastTest"]>>("integration_tests", {}),
@@ -101,10 +102,10 @@ export async function listIntegrations(): Promise<Integration[]> {
     {
       id: "search",
       group: "Research",
-      name: "Web search (Tavily)",
+      name: "Web search (Tavily or Firecrawl)",
       status: tavily ? "ready" : "not_configured",
       detail: tavily ? "The research agent can search the web." : "Without this, research relies on the library and pages it can read directly, and labels gaps as assumptions.",
-      cost: "Free monthly allowance. Check tavily.com for current limits.",
+      cost: "Free monthly allowance. Check tavily.com or firecrawl.dev for current limits.",
       testable: false,
     },
     {

@@ -1,33 +1,15 @@
 // Market research for ads: who the competitors are, what customers say, and which angles competitors use.
-// Sources are web search (Tavily) and, when a Meta token is saved, Meta's public Ad Library.
+// Sources are web search, the competitors' own websites and, when a Meta token is saved, Meta's public Ad Library.
 import { z } from "zod";
 import type { AdResearch, BrandProfile, CompetitorAd } from "@/db/schema";
-import { getMetaConfig, getTavilyKey } from "@/lib/settings";
+import { getMetaConfig } from "@/lib/settings";
 import { HOOK_PLAYBOOK } from "@/ai/playbook";
 import { aiJson, asList, asText } from "./ai";
 import { MetaError, searchAdLibrary } from "./meta";
 import { quiet, type Say } from "./log";
-
-type SearchHit = { title: string; url: string; content: string };
-
-export async function webSearch(query: string, max = 5): Promise<SearchHit[]> {
-  const key = await getTavilyKey();
-  if (!key) return [];
-  const base = (process.env.TAVILY_BASE_URL || "https://api.tavily.com").replace(/\/+$/, "");
-  try {
-    const res = await fetch(`${base}/search`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-      body: JSON.stringify({ query, max_results: max }),
-      signal: AbortSignal.timeout(30000),
-    });
-    if (!res.ok) return [];
-    const json = (await res.json()) as { results?: SearchHit[] };
-    return (json.results ?? []).map((r) => ({ title: r.title, url: r.url, content: (r.content ?? "").slice(0, 700) }));
-  } catch {
-    return [];
-  }
-}
+import { analyseMarket } from "@/market/analysis";
+import { inspectCompetitor, MAX_COMPETITORS, type Inspected } from "@/market/competitors";
+import { searchKind, webSearch, type SearchHit } from "@/market/search";
 
 const competitorsSchema = z.object({ competitors: z.array(z.object({ name: z.unknown().transform(asText), url: z.unknown().transform(asText).optional(), positioning: z.unknown().transform(asText).optional() })).max(8) });
 
@@ -52,36 +34,50 @@ const synthesisSchema = z.object({
 
 const daysSince = (iso?: string) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)) : undefined);
 
-export async function runResearch(brand: BrandProfile, givenCompetitors: string[], say: Say = quiet): Promise<AdResearch> {
+export async function runResearch(brand: BrandProfile, givenCompetitors: string[], say: Say = quiet, own: { siteFacts?: string; results?: string } = {}): Promise<AdResearch> {
   const notes: string[] = [];
   const sources: { title: string; url: string }[] = [];
-  const hasSearch = Boolean(await getTavilyKey());
-  if (!hasSearch) notes.push("Web search is not set up, so research uses the website and the AI model's general knowledge only. Add a Tavily key in Settings for live research.");
+  const kind = await searchKind();
+  if (kind !== "live") notes.push(`Web search is not set up, so research uses the websites it can open${kind === "ai" ? ", a few searches through Groq" : ""} and the AI model's general knowledge. Add a free Tavily or Firecrawl key in Settings for live research.`);
 
   // 1. Competitors: the ones the person named, otherwise found from the web.
-  let competitors: AdResearch["competitors"] = givenCompetitors.filter(Boolean).slice(0, 6).map((name) => ({ name }));
+  let competitors: AdResearch["competitors"] = givenCompetitors.filter(Boolean).slice(0, 6).map((name) => (/^(https?:\/\/)?[\w-]+(\.[\w-]+)+(\/\S*)?$/i.test(name.trim()) ? { name, url: name.trim() } : { name }));
   if (competitors.length) await say(`Using the competitors you named: ${competitors.map((c) => c.name).join(", ")}`);
   if (!competitors.length) {
     await say("Looking for competitors");
-    const hits = hasSearch ? await webSearch(`${brand.oneLiner || brand.name} competitors alternatives`, 6) : [];
+    const hits = await webSearch(`${brand.oneLiner || brand.name} competitors alternatives`, 6, { vital: true });
     hits.forEach((h) => sources.push({ title: h.title, url: h.url }));
     const found = await aiJson({
       purpose: "competitor discovery",
       temperature: 0.2,
       schema: competitorsSchema,
       system: "You identify direct competitors of a business. Only name real companies you are confident exist. Prefer ones from the search results.",
-      prompt: `Business: ${brand.name}. ${brand.oneLiner}\nProducts: ${brand.products.join(", ")}\nAudience: ${brand.audience}\n\nSearch results:\n${hits.map((h) => `${h.title} (${h.url}): ${h.content}`).join("\n") || "(none)"}\n\nReturn {"competitors": [{"name", "url", "positioning"}]} with 3 to 5 direct competitors.`,
+      prompt: `Business: ${brand.name}. ${brand.oneLiner}\nProducts: ${brand.products.join(", ")}\nAudience: ${brand.audience}\n\nSearch results:\n${hits.map((h) => `${h.title} (${h.url}): ${h.content}`).join("\n") || "(none)"}\n\nReturn {"competitors": [{"name", "url": its own website, "positioning"}]} with the 5 most direct competitors, fewer if you are not sure of five. Prefer companies of a similar size in the same region over famous giants.`,
     });
-    competitors = found.competitors.filter((c) => c.name && c.name.toLowerCase() !== brand.name.toLowerCase()).slice(0, 5);
+    competitors = found.competitors.filter((c) => c.name && c.name.toLowerCase() !== brand.name.toLowerCase()).slice(0, MAX_COMPETITORS);
     await say(competitors.length ? `Found competitors: ${competitors.map((c) => c.name).join(", ")}` : "Could not name any competitors with confidence");
     if (competitors.length) notes.push("Competitors were suggested by the AI. Check them, and edit the list if any are wrong.");
+  }
+
+  // A name alone has no address. A search finds it; the check below makes sure it is the right one.
+  if (kind === "live") {
+    for (const c of competitors) if (!c.url) c.url = (await webSearch(`${c.name} official website ${brand.products[0] ?? ""}`, 1))[0]?.url;
+  }
+  let inspected: Inspected[] = [];
+  if (competitors.length) {
+    await say("Opening the competitors' websites");
+    inspected = await Promise.all(competitors.map(inspectCompetitor));
+    competitors = inspected.map((i) => i.competitor);
+    const read = competitors.filter((c) => c.checked);
+    await say(`Read ${read.length} of ${competitors.length} competitor websites${read.length ? `: ${read.map((c) => c.name).join(", ")}` : ""}`);
+    if (read.length < competitors.length) notes.push(`These websites could not be read, so little is said about them: ${competitors.filter((c) => !c.checked).map((c) => c.name).join(", ")}.`);
   }
 
   // 2. What customers say, from public discussions and reviews.
   const category = brand.products[0] || brand.oneLiner || brand.name;
   const voiceQueries = [`${category} reddit what people complain about`, `${category} reviews pros and cons`, ...competitors.slice(0, 2).map((c) => `${c.name} reviews complaints`)];
   const voice: SearchHit[] = [];
-  if (hasSearch) {
+  if (kind === "live") {
     for (const q of voiceQueries) {
       const hits = await webSearch(q, 4);
       voice.push(...hits);
@@ -152,7 +148,24 @@ Return JSON:
  "gaps": [things competitors' ads do not say that this brand can]}`,
   });
 
+  // 5. Where the brand stands. The audiences above are still worth keeping if this one answer fails.
+  await say("Comparing the brand with its competitors: SWOT, marketing and campaigns");
+  const a = await analyseMarket({ brand, siteFacts: own.siteFacts ?? "", inspected, voice, ads: competitorAds, ownResults: own.results ?? "none yet" }).catch(async (err) => {
+    notes.push(`The market comparison and SWOT could not be finished (${err instanceof Error ? err.message.slice(0, 160) : "unknown error"}). Analyse again, or a goal started after a day does it.`);
+    await say("The market comparison did not finish");
+    return null;
+  });
+  if (a) {
+    const same = (x: string, y: string) => x.trim().toLowerCase() === y.trim().toLowerCase();
+    competitors = competitors.map((c) => {
+      const { name: _, ...found } = a.competitors.find((x) => same(x.name, c.name)) ?? { name: "" };
+      return { ...c, ...found };
+    });
+  }
+
   return {
+    full: Boolean(a),
+    ...(a ? { market: a.market, swot: a.swot, marketing: a.marketing, campaigns: a.campaigns, position: a.position, buyerQueries: a.buyerQueries, leadQueries: a.leadQueries } : {}),
     competitors,
     personas: synthesis.personas,
     competitorAds: competitorAds.slice(0, 30),

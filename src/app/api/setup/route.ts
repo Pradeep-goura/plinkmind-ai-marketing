@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { createProject } from "@/ads/projects";
+import { analyseNew } from "@/market/analyse";
 import { LlmError, resetLlmFailover, testLlmConnection } from "@/ai/llm";
 import { ApiError, parseBody, route } from "@/lib/api";
 import { logActivity } from "@/lib/activity";
@@ -51,6 +52,6 @@ export const POST = route(async (req) => {
     await logActivity({ action: "AI provider connected", detail: label, actor: "user" });
   }
   // After the key: reading the website already needs the AI.
-  if (!done.company && website) await createProject(website, []);
+  if (!done.company && website) await createProject(website, [], undefined, analyseNew);
   return { ok: true, note };
 });

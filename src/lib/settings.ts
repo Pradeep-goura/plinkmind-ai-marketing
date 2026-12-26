@@ -423,6 +423,11 @@ export async function getTavilyKey() {
   return ownerEnv("TAVILY_API_KEY")?.trim() || (await getSecret("search.tavilyKey"));
 }
 
+/** A second search service, used when Tavily has no key or is out of its allowance. */
+export async function getFirecrawlKey() {
+  return ownerEnv("FIRECRAWL_API_KEY")?.trim() || (await getSecret("search.firecrawlKey"));
+}
+
 export async function getPublishWebhook() {
   return ownerEnv("PUBLISH_WEBHOOK_URL")?.trim() || (await getSecret("publish.webhookUrl"));
 }

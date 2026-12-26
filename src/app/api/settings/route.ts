@@ -12,6 +12,7 @@ import {
   getSecret,
   getSetting,
   getTavilyKey,
+  getFirecrawlKey,
   getMetaConfig,
   getCmoConfig,
   getWhatsAppConfig,
@@ -80,6 +81,7 @@ export const GET = route(async () => {
     videoPresets: VIDEO_PRESETS,
     meta: { apiVersion: meta.apiVersion, adAccountId: meta.adAccountId, pageId: meta.pageId, instagramUserId: meta.instagramUserId, adLibraryCountries: meta.adLibraryCountries, problem: meta.problem, hasToken: Boolean(meta.accessToken), tokenSavedHere: Boolean(metaSecret) },
     hasTavilyKey: Boolean(tavily),
+    hasFirecrawlKey: Boolean(await getFirecrawlKey()),
     hasPexelsKey: Boolean(await getPexelsKey()),
     hasPixabayKey: Boolean(await getPixabayKey()),
     cmo: { ...(await getCmoConfig()), freeImages: (await getSetting<{ freeImages?: boolean }>("cmo", {})).freeImages !== false },
@@ -174,6 +176,7 @@ const inputSchema = z.object({
     })
     .optional(),
   tavilyKey: optionalSecret,
+  firecrawlKey: optionalSecret,
   pexelsKey: optionalSecret,
   pixabayKey: optionalSecret,
   cmo: z
@@ -241,7 +244,7 @@ const inputSchema = z.object({
 
 export const PUT = route(async (req) => {
   const input = await parseBody(req, inputSchema);
-  const needsEncryption = input.llmBackup?.apiKey || input.llm?.apiKey || input.image?.apiKey || input.video?.apiKey || input.videoBackup?.apiKey || input.meta?.accessToken || input.tavilyKey || input.pexelsKey || input.pixabayKey || input.whatsapp?.token || input.whatsapp?.appSecret || input.whatsapp?.verifyToken || input.linkedin?.token || input.devto?.apiKey || input.blog?.token || input.webhookUrl;
+  const needsEncryption = input.llmBackup?.apiKey || input.llm?.apiKey || input.image?.apiKey || input.video?.apiKey || input.videoBackup?.apiKey || input.meta?.accessToken || input.tavilyKey || input.firecrawlKey || input.pexelsKey || input.pixabayKey || input.whatsapp?.token || input.whatsapp?.appSecret || input.whatsapp?.verifyToken || input.linkedin?.token || input.devto?.apiKey || input.blog?.token || input.webhookUrl;
   if (needsEncryption && !getAuthSecret()) throw new ApiError(400, "AUTH_SECRET is missing, so keys cannot be stored safely. Run npm run setup.", "NO_ENCRYPTION");
   const changed: string[] = [];
   if (input.llmBackup) {
@@ -330,6 +333,10 @@ export const PUT = route(async (req) => {
   if (input.pexelsKey !== undefined) {
     await saveSecret("stock.pexelsKey", input.pexelsKey || null);
     changed.push("Pexels key");
+  }
+  if (input.firecrawlKey !== undefined) {
+    await saveSecret("search.firecrawlKey", input.firecrawlKey || null);
+    changed.push("web search");
   }
   if (input.tavilyKey !== undefined) {
     await saveSecret("search.tavilyKey", input.tavilyKey || null);

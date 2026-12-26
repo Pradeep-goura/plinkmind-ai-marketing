@@ -16,6 +16,7 @@ import { requirePicture } from "@/media/pictures";
 import { renderCreative } from "@/media/template-creative";
 import { startRender, waitForRender } from "@/media/video";
 import { createFileResource } from "@/services/resources";
+import { abOutcome } from "@/market/ab";
 import { lessonsKey } from "@/ads/brand";
 import { analystReport, brandOf, brandProject, copywriterDraft, reviewerCheck, reviewerLook, strategistPlan, TEAM, type Draft } from "./agents";
 import { filmAd, missionAds, nextUnfilmed, prepareBrand, writeMissionAds } from "./ember";
@@ -357,7 +358,7 @@ async function produce(m: Mission, post: Post, cfgAutonomy: string, index: numbe
     const review = await reviewerCheck({ post: info, draft, plan: p });
     if (review.verdict === "approve" || revisions >= MAX_REVISIONS) {
       await say(m.id, TEAM.reviewer, review.verdict === "approve" ? `Approved (${review.score}/10).${review.notes.length ? ` Small notes: ${review.notes.join("; ")}` : ""}` : `Still not perfect after ${revisions} rewrites, but good enough to go (${review.score}/10). ${review.notes.join("; ")}`, { to: TEAM.copywriter, kind: "done" });
-      await setPost(post.id, { reviewNotes: review.notes.join("\n") || null, revisions });
+      await setPost(post.id, { reviewNotes: review.notes.join("\n") || null, revisions, virality: review.virality ?? null });
       break;
     }
     revisions++;
@@ -664,7 +665,7 @@ async function report(m: Mission) {
   const out = posts.filter((p) => p.status === "published" || p.status === "sent_manual").length;
   await say(m.id, TEAM.analyst, out === posts.length ? "All posts are out. Reading the results." : `${out} of ${posts.length} posts went out. Reading the results.`, { to: TEAM.cmo });
   const ads = await missionAds(m.id);
-  const r = await analystReport({ goal: m.goal, plan: m.plan, ads: ads.map((a) => ({ hook: a.hook, format: a.format, status: a.status, metrics: a.metrics, verdict: a.verdict })), posts: posts.map((p) => ({ title: p.title, format: p.format, channels: p.channels, status: p.status, metrics: p.metrics, pillar: p.pillar })) });
+  const r = await analystReport({ goal: m.goal, plan: m.plan, test: abOutcome(m.plan, posts)?.text, ads: ads.map((a) => ({ hook: a.hook, format: a.format, status: a.status, metrics: a.metrics, verdict: a.verdict })), posts: posts.map((p) => ({ title: p.title, format: p.format, channels: p.channels, status: p.status, metrics: p.metrics, pillar: p.pillar })) });
   const key = lessonsKey(m.plan?.adProjectId ? await brandProject(m.plan.adProjectId) : null);
   const learnings = await getSetting<string[]>(key, []);
   await setSetting(key, [...learnings, ...r.learnings].slice(-30));

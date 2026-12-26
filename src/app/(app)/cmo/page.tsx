@@ -53,6 +53,7 @@ export default function CmoPage() {
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     if (["ads", "week"].includes(q.get("tab") ?? "")) setTab(q.get("tab")!);
+    if (q.get("mission")) setSelected(q.get("mission")!);
     // A brand's page links here with its id, so the goal is for that brand.
     if (q.get("brand")) setBrandId(q.get("brand")!);
   }, []);
@@ -385,6 +386,7 @@ function PostCard({ post, busy, act }: { post: any; busy: string | null; act: (k
         {post.caption && <p className="whitespace-pre-line text-ink-2 line-clamp-6">{caption}</p>}
         {links.map((l) => <a key={l.href} className="text-ultra underline text-[13px] block" href={l.href} target="_blank" rel="noreferrer">{l.label}</a>)}
         {post.metrics && <p className="text-[12px] text-ink-3">{["reach", "likes", "comments", "saved", "shares", "views"].filter((k) => post.metrics[k] != null).map((k) => `${post.metrics[k]} ${k}`).join(" · ") || "No results yet"}</p>}
+        {post.virality && !post.metrics && <p className="text-[12px] text-ink-3">Viral potential {post.virality.score}/10: {post.virality.why}</p>}
         {post.error && <p className="text-[13px] text-bad whitespace-pre-line">{post.error}</p>}
         <div className="flex flex-wrap gap-1.5 pt-2 mt-auto border-t border-line">
           {post.status === "awaiting_approval" && <Button small busy={busy === `ok-${post.id}`} onClick={() => act(`ok-${post.id}`, `/api/cmo/posts/${post.id}/approve`, {}, "Approved")}><Check size={14} aria-hidden /> Approve</Button>}

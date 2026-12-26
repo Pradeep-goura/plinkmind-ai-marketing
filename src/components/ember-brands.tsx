@@ -45,13 +45,19 @@ export function EmberBrands() {
         <Panel title="Add a brand">
           <form onSubmit={submit} className="space-y-3">
             <Field label="Website"><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="plinkmind.tech" required /></Field>
-            <Field label="Competitors (optional)" hint="Separate names with commas. Leave empty and the research step will suggest some."><Input value={competitors} onChange={(e) => setCompetitors(e.target.value)} placeholder="8th Wall, Zappar" /></Field>
+            <p className="text-[13px] text-ink-3">That is all the team needs. It finds your competitors and Instagram accounts and studies them by itself.</p>
+            <details className="rounded-xl border border-line px-3 py-2">
+              <summary className="cursor-pointer text-sm font-semibold">I already know some competitors or accounts (optional)</summary>
+              <div className="mt-3 space-y-3">
+            <Field label="Competitors (optional)" hint="Separate names with commas. Leave empty and the team finds them."><Input value={competitors} onChange={(e) => setCompetitors(e.target.value)} placeholder="8th Wall, Zappar" /></Field>
             <AccountFields own={insta.own} references={insta.references} onChange={(own, references) => setInsta({ own, references })} />
+              </div>
+            </details>
             <ErrorBanner error={formError} />
             <Button type="submit" busy={busy}>Start with this website</Button>
           </form>
           <ol className="mt-5 grid grid-cols-2 gap-2 text-[13px]">
-            {["Learns your brand", "Studies competitors", "Makes ads and AI creators", "Films and renders video ads", "You confirm every budget", "Learns from results"].map((t, i) => (
+            {["Reads your website", "Finds 5 competitors", "Shows what to fix", "Plans and makes posts and ads", "You confirm every budget", "Reports every week"].map((t, i) => (
               <li key={t} className="flex items-center gap-2 rounded-xl border border-line px-3 py-2"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-ultra-soft text-[11px] font-bold text-white">{i + 1}</span>{t}</li>
             ))}
           </ol>

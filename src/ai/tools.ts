@@ -2,7 +2,7 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import type { ToolDef } from "./llm";
-import { getTavilyKey } from "@/lib/settings";
+import { searchKind, webSearch } from "@/market/search";
 import { readResourceForAgent, searchResources } from "@/services/resources";
 
 export type ToolContext = {
@@ -41,8 +41,8 @@ const DEFS: Record<string, ToolDef> = {
 };
 
 export async function toolsForAgent(toolNames: string[], ctx: ToolContext): Promise<ToolDef[]> {
-  const tavily = toolNames.includes("web_search") ? await getTavilyKey() : null;
-  return toolNames.filter((n) => DEFS[n] && (n !== "request_info" || ctx.requestInfo) && (n !== "web_search" || tavily)).map((n) => DEFS[n]);
+  const canSearch = toolNames.includes("web_search") && (await searchKind()) === "live";
+  return toolNames.filter((n) => DEFS[n] && (n !== "request_info" || ctx.requestInfo) && (n !== "web_search" || canSearch)).map((n) => DEFS[n]);
 }
 
 export const ALL_TOOL_NAMES = Object.keys(DEFS);
@@ -121,17 +121,8 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
         if (!ctx.requestInfo) return "Asking other agents is not available in this context.";
         return await ctx.requestInfo(String(args.agent_id ?? ""), String(args.question ?? ""));
       case "web_search": {
-        const key = await getTavilyKey();
-        if (!key) return "Web search is not set up.";
-        const res = await fetch("https://api.tavily.com/search", {
-          method: "POST",
-          headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-          body: JSON.stringify({ query: String(args.query ?? ""), max_results: 6 }),
-          signal,
-        });
-        if (!res.ok) return `Web search failed: HTTP ${res.status}`;
-        const json = (await res.json()) as { results?: { title: string; url: string; content: string }[] };
-        return (json.results ?? []).map((r) => `${r.title}\n${r.url}\n${r.content}`).join("\n---\n") || "No results.";
+        const hits = await webSearch(String(args.query ?? ""), 6);
+        return hits.map((r) => `${r.title}\n${r.url}\n${r.content}`).join("\n---\n") || "No results.";
       }
       case "fetch_url":
         return await fetchPublicPage(String(args.url ?? ""), signal);

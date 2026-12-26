@@ -8,6 +8,7 @@ import { STOP_AT, stopCheck } from "@/ads/scoring";
 import { api, formatDate, formatNumber, useApi } from "@/lib/client";
 import { Button, Empty, ErrorBanner, Field, Input, Loading, Notice, Panel, Select, Tabs, Textarea, useToast } from "@/components/ui";
 import { AdBadge, AGENT_NAME, BUSY_STATES } from "@/components/ads-ui";
+import { FlowTab } from "@/components/market-flow";
 import { InstagramTab } from "@/components/instagram-style";
 import { AgentAvatar, AgentConsole, StageTracker, stageDone } from "@/components/agent-console";
 
@@ -38,7 +39,7 @@ export default function AdsProjectPage({ params }: { params: Promise<{ id: strin
   const { id } = use(params);
   const router = useRouter();
   const { data, error, loading, reload } = useApi<any>(`/api/ads/${id}`, { poll: (d) => (d && (BUSY_STATES.includes(d.project.status) || d.ads.some((a: any) => a.status === "launching")) ? 2000 : false) });
-  const [tab, setTab] = useState("brand");
+  const [tab, setTab] = useState("flow");
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [preset, setPreset] = useState<{ creatorId?: string } | null>(null);
@@ -63,9 +64,11 @@ export default function AdsProjectPage({ params }: { params: Promise<{ id: strin
   useEffect(() => {
     if (!data || opened) return;
     setOpened(true);
-    if (data.ads.some((a: any) => a.metaAdId)) setTab("launch");
-    else if (data.ads.length || data.project.research) setTab("ads");
-    else if (data.project.brand) setTab("research");
+    const asked = new URLSearchParams(window.location.search).get("tab");
+    if (asked) setTab(asked);
+    else if (data.ads.some((a: any) => a.metaAdId)) setTab("launch");
+    else if (data.ads.length) setTab("ads");
+    else setTab("flow");
   }, [data, opened]);
 
   if (loading && !data) return <Loading />;
@@ -104,6 +107,7 @@ export default function AdsProjectPage({ params }: { params: Promise<{ id: strin
             value={tab}
             onChange={setTab}
             tabs={[
+              { id: "flow", label: "Analysis" },
               { id: "brand", label: "Brand" },
               { id: "research", label: "Research" },
               { id: "instagram", label: "Instagram style" },
@@ -112,6 +116,7 @@ export default function AdsProjectPage({ params }: { params: Promise<{ id: strin
               { id: "launch", label: "Launch and results" },
             ]}
           />
+          {tab === "flow" && <FlowTab data={data} working={working} busy={busy === "analyse"} analyse={() => run("analyse", () => api(`/api/ads/${id}/research`, { body: {} }), "Analysis started")} />}
           {tab === "brand" && <BrandTab {...props} />}
           {tab === "research" && <ResearchTab {...props} setup={setup} goToAds={() => setTab("ads")} />}
           {tab === "instagram" && <InstagramTab {...props} linkProblem={setup.instagramLinks} />}
@@ -183,7 +188,7 @@ function ResearchTab({ p, setup, busy, working, run, id, goToAds }: TabProps & {
   return (
     <div className="space-y-4">
       <Panel title="Research the market">
-        {!setup.webSearch && <div className="mb-3"><Notice tone="warn">Web search is not set up, so research uses the website and the AI's general knowledge. Add a free Tavily key in Settings for live research.</Notice></div>}
+        {!setup.webSearch && <div className="mb-3"><Notice tone="warn">Web search is not set up, so research uses the website and the AI's general knowledge. Add a free Tavily or Firecrawl key in Settings for live research.</Notice></div>}
         {!setup.meta.hasToken && <div className="mb-3"><Notice>Competitor ads come from Meta's Ad Library once a Meta token is saved in Settings. Without one, you can paste a competitor ad below to remix it.</Notice></div>}
         <Field label="Competitors" hint="Separate with commas. Leave empty to let the AI suggest them."><Input value={competitors} onChange={(e) => setCompetitors(e.target.value)} /></Field>
         <div className="mt-3"><Button disabled={working} busy={busy === "research"} onClick={() => run("research", () => api(`/api/ads/${id}/research`, { body: { competitors: competitors.split(",").map((c: string) => c.trim()).filter(Boolean) } }), "Research started")}>{r ? "Research again" : "Run research"}</Button></div>

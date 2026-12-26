@@ -6,7 +6,8 @@ import { rateLimit } from "@/lib/rate-limit";
 import { getSetting, setSetting } from "@/lib/settings";
 import { AD_FORMATS, getProject } from "@/ads/generate";
 import { goLive, launchAds, pauseAds, pauseCampaign, setTargetCost, syncResults } from "@/ads/launch";
-import { startGenerate, startJob, startRemix, startResearch, startScan } from "@/ads/projects";
+import { startGenerate, startJob, startRemix, startScan } from "@/ads/projects";
+import { startAnalysis } from "@/market/analyse";
 import { runCommand } from "@/ads/command";
 import { deleteCreator, generateCreators, makePortrait, updateCreator } from "@/ads/creators";
 
@@ -53,7 +54,7 @@ export const POST = route<{ id: string; action: string }>(async (req, { id, acti
     case "research": {
       rateLimit("ads-research", 6, 60000);
       const { competitors } = await parseBody(req, z.object({ competitors: z.array(z.string().trim().min(1).max(80)).max(6).optional() }));
-      await startResearch(id, competitors);
+      await startAnalysis(id, competitors ?? (await getProject(id)).competitorNames);
       return { ok: true };
     }
     case "generate": {

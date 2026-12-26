@@ -4,21 +4,25 @@ import Link from "next/link";
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { formatDate, useApi } from "@/lib/client";
-import { Button, Empty, ErrorBanner, Loading, PageHeader, Panel, StatusBadge, Tabs } from "@/components/ui";
+import { Button, Empty, ErrorBanner, Loading, PageHeader, Panel, Select, StatusBadge, Tabs } from "@/components/ui";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const typeLabel = (t: string) => t.replace(/_/g, " ").replace(/^./, (x) => x.toUpperCase());
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export default function CalendarPage() {
   const [cursor, setCursor] = useState(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); });
   const [view, setView] = useState("month");
+  const [type, setType] = useState("");
   const month = `${cursor.getFullYear()}-${pad(cursor.getMonth() + 1)}`;
   const { data, error, loading, reload } = useApi<any>(`/api/calendar?month=${month}`);
   const move = (by: number) => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + by, 1));
 
+  const types = [...new Set((data?.dated ?? []).map((i: any) => String(i.contentType)))].sort() as string[];
+  const dated = (data?.dated ?? []).filter((i: any) => !type || i.contentType === type);
   const byDay = new Map<string, any[]>();
-  for (const item of data?.dated ?? []) {
+  for (const item of dated) {
     const when = item.publishedAt ?? item.scheduledFor;
     const key = dayKey(new Date(when));
     byDay.set(key, [...(byDay.get(key) ?? []), item]);
@@ -27,18 +31,19 @@ export default function CalendarPage() {
   start.setDate(1 - ((cursor.getDay() + 6) % 7));
   const cells = Array.from({ length: 42 }, (_, i) => new Date(start.getFullYear(), start.getMonth(), start.getDate() + i));
   const today = dayKey(new Date());
-  const inMonth = (data?.dated ?? [])
+  const inMonth = dated
     .filter((i: any) => dayKey(new Date(i.publishedAt ?? i.scheduledFor)).startsWith(month))
     .sort((a: any, b: any) => +new Date(a.publishedAt ?? a.scheduledFor) - +new Date(b.publishedAt ?? b.scheduledFor));
 
   return (
     <>
-      <PageHeader title="Content Calendar" description="Scheduled items are reminders for you to post. Nothing goes live automatically." />
+      <PageHeader title="Content Calendar" description="Everything planned and posted. The AI CMO posts its own work on its date. Drafts you scheduled yourself are reminders." />
       <div className="flex items-center gap-2 mb-3 flex-wrap">
         <Button variant="secondary" small aria-label="Previous month" onClick={() => move(-1)}><ChevronLeft size={16} /></Button>
         <h2 className="text-xl font-bold min-w-44 text-center">{cursor.toLocaleString("en-IN", { month: "long", year: "numeric" })}</h2>
         <Button variant="secondary" small aria-label="Next month" onClick={() => move(1)}><ChevronRight size={16} /></Button>
         <Button variant="ghost" small onClick={() => { const n = new Date(); setCursor(new Date(n.getFullYear(), n.getMonth(), 1)); }}>Today</Button>
+        {(types.length > 1 || type) && <Select aria-label="Type" className="w-auto" value={type} onChange={(e) => setType(e.target.value)}><option value="">All types</option>{[...new Set([...types, ...(type ? [type] : [])])].map((t) => <option key={t} value={t}>{typeLabel(t)}</option>)}</Select>}
       </div>
       <Tabs value={view} onChange={setView} tabs={[{ id: "month", label: "Calendar" }, { id: "list", label: "List" }]} />
       {loading && !data ? <Loading /> : error && !data ? <ErrorBanner error={error} onRetry={reload} /> : (
@@ -61,7 +66,7 @@ export default function CalendarPage() {
                           <ul className="space-y-1">
                             {items.map((item) => (
                               <li key={item.id}>
-                                <Link href={`/content/${item.id}`} title={item.title} className={`block rounded px-1.5 py-0.5 text-xs font-medium truncate ${item.publicationStatus === "published" ? "bg-good-soft text-good" : "bg-ultra-soft text-ultra-dark"}`}>{item.title}</Link>
+                                <Link href={item.href ?? `/content/${item.id}`} title={`${typeLabel(item.contentType)}: ${item.title}`} className={`block rounded px-1.5 py-0.5 text-xs font-medium truncate ${item.publicationStatus === "published" ? "bg-good-soft text-good" : "bg-ultra-soft text-ultra-dark"}`}>{item.picture && <img src={item.picture} alt="" loading="lazy" className="mb-0.5 h-10 w-full rounded object-cover" />}{item.href ? `${typeLabel(item.contentType)}: ` : ""}{item.title}</Link>
                               </li>
                             ))}
                           </ul>
@@ -77,8 +82,8 @@ export default function CalendarPage() {
                   <ul className="divide-y divide-line">
                     {inMonth.map((c: any) => (
                       <li key={c.id}>
-                        <Link href={`/content/${c.id}`} className="flex justify-between gap-3 px-4 py-3 hover:bg-plane text-sm">
-                          <span className="min-w-0"><span className="block font-medium truncate">{c.title}</span><span className="text-[13px] text-ink-3">{formatDate(c.publishedAt ?? c.scheduledFor)}{c.platform ? `, ${c.platform}` : ""}</span></span>
+                        <Link href={c.href ?? `/content/${c.id}`} className="flex justify-between gap-3 px-4 py-3 hover:bg-plane text-sm">
+                          <span className="flex min-w-0 items-center gap-3">{c.picture && <img src={c.picture} alt="" loading="lazy" className="h-12 w-12 shrink-0 rounded-lg object-cover" />}<span className="min-w-0"><span className="block font-medium truncate">{c.title}</span><span className="text-[13px] text-ink-3">{formatDate(c.publishedAt ?? c.scheduledFor)}{`, ${typeLabel(c.contentType)}`}{c.platform ? `, ${c.platform}` : ""}{c.brand ? `, ${c.brand}` : ""}{c.face ? `, face: ${c.face}` : ""}</span></span></span>
                           <StatusBadge status={c.publicationStatus} />
                         </Link>
                       </li>

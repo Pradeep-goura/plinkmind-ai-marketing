@@ -44,7 +44,7 @@ export function startJob(projectId: string, status: string, work: () => Promise<
   jobs.set(projectId, run);
 }
 
-export async function createProject(url: string, competitors: string[], instagram?: { own: string; references: string[] }) {
+export async function createProject(url: string, competitors: string[], instagram?: { own: string; references: string[] }, then?: (id: string) => Promise<unknown>) {
   const db = await getDb();
   const host = (() => {
     try {
@@ -60,6 +60,10 @@ export async function createProject(url: string, competitors: string[], instagra
     await agentLog(row.id, `Brand profile ready: ${brand.name}. ${brand.oneLiner}`, "done");
     await nameWorkspaceAfterCompany(currentWorkspace().id, brand.name || host).catch(() => {}); // Only a label.
     await logActivity({ action: "Brand scanned", detail: `${brand.name} from ${brand.url}`, actor: "ads" });
+    if (then) {
+      await setProject(row.id, { status: "researching" });
+      await then(row.id);
+    }
   });
   return row;
 }
@@ -72,6 +76,7 @@ export function startScan(projectId: string, url: string) {
   });
 }
 
+/** Only the market research. "startAnalysis" in src/market/analyse.ts does everything. */
 export async function startResearch(projectId: string, competitors?: string[]) {
   const db = await getDb();
   const [p] = await db.select().from(schema.adProjects).where(eq(schema.adProjects.id, projectId));

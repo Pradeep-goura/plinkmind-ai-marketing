@@ -400,8 +400,11 @@ export type Persona = { name: string; summary: string; pains: string[]; desires:
 
 export type CompetitorAd = { competitor: string; text: string; headline?: string; startedAt?: string; daysRunning?: number; platforms?: string[]; link?: string; source: "meta_ad_library" | "web" | "manual" };
 
+/** "checked" is true when the company's own website was opened and read. */
+export type Competitor = { name: string; url?: string; positioning?: string; checked?: boolean; instagram?: string; summary?: string; strengths?: string[]; weaknesses?: string[]; learn?: string };
+
 export type AdResearch = {
-  competitors: { name: string; url?: string; positioning?: string }[];
+  competitors: Competitor[];
   personas: Persona[];
   competitorAds: CompetitorAd[];
   angles: { name: string; why: string }[];
@@ -410,6 +413,25 @@ export type AdResearch = {
   notes: string[];
   /** When this research was done. */
   at?: string;
+  /** True when the market comparison and SWOT were made, false when they failed, missing on older research. */
+  full?: boolean;
+  market?: { summary: string; buyers: string; trends: string[] };
+  swot?: { strengths: string[]; weaknesses: string[]; opportunities: string[]; threats: string[] };
+  marketing?: { doingWell: string[]; lacking: { what: string; who: string; fix: string }[]; fixFirst: string };
+  campaigns?: { who: string; what: string; why: string }[];
+  position?: string;
+  buyerQueries?: string[];
+  leadQueries?: string[];
+};
+
+/** Whether buyers find the brand: each search is one a buyer types without knowing any company. */
+export type Visibility = { at: string; asked: number; seen: number; queries: { query: string; rank: number | null; competitors: string[] }[] };
+export type Lead = { name: string; url: string; why: string; opener: string };
+/** What the team measures and finds again every week for one brand. */
+export type BrandMarket = {
+  visibility: Visibility[];
+  leads: { at: string; items: Lead[]; note?: string } | null;
+  reports: { at: string; text: string; numbers: { label: string; value: string }[] }[];
 };
 
 /** One line in the agent's activity feed. "user" and "agent" lines are the command chat. */
@@ -489,6 +511,7 @@ export const adProjects = pgTable("ad_projects", {
   bufferChannels: jsonb("buffer_channels").$type<Record<string, BufferChannelChoice>>().notNull().default(sql`'{}'::jsonb`),
   /** The Instagram accounts this brand learns from, and the style guide made from them. */
   instagram: jsonb("instagram").$type<InstagramStyle | null>(),
+  market: jsonb("market").$type<BrandMarket | null>(),
   error: text("error"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -560,6 +583,8 @@ export type CmoPlanPost = {
   angle?: string;
   cta?: string;
   landingUrl?: string;
+  /** The two posts of the plan's A/B test. They differ in one thing only. */
+  test?: "A" | "B";
 };
 
 export type CmoPlan = {
@@ -578,6 +603,7 @@ export type CmoPlan = {
   adProjectId?: string | null;
   /** The company this goal is for. Plans made before this existed are for the owner's own. */
   brand?: BrandLook;
+  abTest?: { question: string; difference: string } | null;
   /** Set once Ember has written this plan's ads, so a restart does not write them twice. */
   adsWritten?: boolean;
 };
@@ -654,6 +680,8 @@ export type CreativeSource = { width: number; height: number; heading: string; b
 export type CanvaDesign = { id?: string; jobId?: string; createdAt: string; pulledAt?: string };
 /** A long article for dev.to and the blog: Markdown body, tags and a short description for search results. */
 export type CmoArticle = { title: string; description: string; body: string; tags: string[]; slug: string };
+/** The Reviewer's judgement before posting, not a promise. */
+export type Virality = { score: number; why: string; boost: string };
 export type CmoPostMetrics = { reach?: number; likes?: number; comments?: number; saved?: number; shares?: number; views?: number; updatedAt: string };
 
 export const cmoPosts = pgTable(
@@ -694,6 +722,7 @@ export const cmoPosts = pgTable(
     /** When the owner approved this post. Only approved posts go to Buffer. */
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     metrics: jsonb("metrics").$type<CmoPostMetrics | null>(),
+    virality: jsonb("virality").$type<Virality | null>(),
     error: text("error"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -742,7 +771,10 @@ export type BusinessProfile = {
 export type SeoPage = { url: string; title: string; titleLength: number; descriptionLength: number; h1: number; words: number; imagesWithoutAlt: number; images: number; canonical: boolean; noindex: boolean; structuredData: string[] };
 export type SeoIssue = { level: "high" | "medium" | "low"; problem: string; fix: string; pages: string[] };
 /** Measured from the pages by code, never guessed by the AI. Rankings and speed are not measured here. */
-export type SeoBaseline = { score: number; pages: SeoPage[]; issues: SeoIssue[]; robots: boolean; sitemap: boolean; https: boolean };
+export type AnswerCheck = { area: "AEO" | "GEO" | "AIO"; label: string; ok: boolean; fix: string };
+/** Text the owner can paste into their website. */
+export type SiteFixes = { title: string; description: string; h1: string; answer: string; faq: { q: string; a: string }[] };
+export type SeoBaseline = { /** Missing on checks made before AI search was looked at. */ answers?: AnswerCheck[]; fixes?: SiteFixes; score: number; pages: SeoPage[]; issues: SeoIssue[]; robots: boolean; sitemap: boolean; https: boolean };
 export type FunnelFacts = { prices: boolean; form: boolean; email: boolean; phone: boolean; whatsapp: boolean; booking: boolean; checkout: boolean; newsletter: boolean; testimonials: boolean; analytics: string[] };
 export type FunnelGap = { stage: string; gap: string; fix: string };
 

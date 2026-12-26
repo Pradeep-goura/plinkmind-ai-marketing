@@ -48,6 +48,7 @@ export default function SettingsPage() {
   const [image, setImage] = useState({ provider: "", model: "", baseUrl: "", apiKey: "" });
   const [meta, setMeta] = useState({ apiVersion: "", adAccountId: "", pageId: "", instagramUserId: "", adLibraryCountries: "", accessToken: "" });
   const [tavily, setTavily] = useState("");
+  const [firecrawl, setFirecrawl] = useState("");
   const [pexels, setPexels] = useState("");
   const [pixabay, setPixabay] = useState("");
   const [webhook, setWebhook] = useState("");
@@ -239,6 +240,10 @@ export default function SettingsPage() {
               <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("search", { tavilyKey: tavily }, tavily ? "Search key saved" : "Search key removed"); setTavily(""); }}>
                 <Field label="Tavily API key" hint={data.hasTavilyKey ? "A key is set. Save an empty value to remove it." : "Optional. Tavily has a free monthly allowance."}><Input type="password" autoComplete="off" value={tavily} onChange={(e) => setTavily(e.target.value)} /></Field>
                 <Button type="submit" variant="secondary" busy={busy === "search"}>Save search key</Button>
+              </form>
+              <form className="mt-4 space-y-3 border-t border-line pt-4" onSubmit={(e) => { e.preventDefault(); save("search2", { firecrawlKey: firecrawl }, firecrawl ? "Firecrawl key saved" : "Firecrawl key removed"); setFirecrawl(""); }}>
+                <Field label="Firecrawl API key" hint={data.hasFirecrawlKey ? "A key is set. Save an empty value to remove it." : "Optional. A free plan without a card. Used when Tavily has no key or runs out."}><Input type="password" autoComplete="off" value={firecrawl} onChange={(e) => setFirecrawl(e.target.value)} /></Field>
+                <Button type="submit" variant="secondary" busy={busy === "search2"}>Save Firecrawl key</Button>
               </form>
             </Panel>
             <Panel title="Publishing webhook">

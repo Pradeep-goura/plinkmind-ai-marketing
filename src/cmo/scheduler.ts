@@ -9,12 +9,15 @@ import { closeIdleDatabases, getDb, maxOpenWorkspaces, schema } from "@/db";
 import { lastWorkEnded, runInWorkspace, type Workspace } from "@/workspace/context";
 import { ACTIVE, recoverCmo, tick } from "./engine";
 import { autoBrands, startDueWeeks } from "./weekly/start";
+import { dueReports } from "@/market/weekly";
+import { sendText } from "./whatsapp";
 
 const store = globalThis as unknown as {
   __pmCmoTimer?: ReturnType<typeof setInterval>;
   __pmCmoPass?: boolean;
   __pmCmoRunning?: Set<string>;
   __pmCmoIdle?: Map<string, number>;
+  __pmCmoWake?: Map<string, number>;
   __pmCmoQueue?: { jobs: (() => Promise<void>)[]; active: number };
 };
 
@@ -23,21 +26,24 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 /**
  * One workspace's due work: start the weeks that are due, then step its missions. Returns false when nothing is
  * left that could become due by itself (no active mission and no company with weekly campaigns), so the scheduler
- * can leave the workspace closed until something happens there.
+ * can leave the workspace closed until something happens there. A time means nothing is due before then.
  */
-export async function dueWork(): Promise<boolean> {
+export async function dueWork(): Promise<boolean | number> {
   await startDueWeeks().catch(() => {});
   await tick();
+  const report = await dueReports(new Date(), (p, text) => sendText(`📊 *Weekly report: ${p.brand?.name ?? p.name}*\n\n${text}`)).catch(() => null);
   if ((await autoBrands()).length) return true;
   const db = await getDb();
   const [mission] = await db.select({ id: schema.cmoMissions.id }).from(schema.cmoMissions).where(inArray(schema.cmoMissions.status, ACTIVE)).limit(1);
-  return Boolean(mission);
+  return mission ? true : (report ?? false);
 }
 
 // Workspaces whose scheduled work is waiting or running. A workspace never has two at once.
 const running = (store.__pmCmoRunning ??= new Set<string>());
 // Workspaces whose last visit found nothing due, with the time that visit started.
 const idleSince = (store.__pmCmoIdle ??= new Map<string, number>());
+// Of those, the ones with something due later, and when.
+const wakeAt = (store.__pmCmoWake ??= new Map<string, number>());
 // Visits wait here so that no more than MAX_OPEN_WORKSPACES run (and hold a database open) at once.
 const queue = (store.__pmCmoQueue ??= { jobs: [], active: 0 });
 
@@ -56,7 +62,7 @@ function pump() {
 function mayHaveWork(ws: Workspace): boolean {
   if (ws.owner) return true;
   const idle = idleSince.get(ws.id);
-  return idle === undefined || lastWorkEnded(ws.id) >= idle;
+  return idle === undefined || lastWorkEnded(ws.id) >= idle || Date.now() >= (wakeAt.get(ws.id) ?? Infinity);
 }
 
 /**
@@ -88,7 +94,9 @@ export async function runScheduledWork(work: () => Promise<unknown> = dueWork): 
             try {
               // A scheduler visit does not count as use, so it does not keep the database open.
               const result = await runInWorkspace(ws, work, { scheduler: true });
-              if (result === false && !ws.owner) idleSince.set(ws.id, visited);
+              wakeAt.delete(ws.id);
+              if (typeof result === "number") wakeAt.set(ws.id, result);
+              if ((result === false || typeof result === "number") && !ws.owner) idleSince.set(ws.id, visited);
               else idleSince.delete(ws.id);
             } catch (err) {
               idleSince.delete(ws.id);

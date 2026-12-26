@@ -4,9 +4,10 @@ import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { CmoPlan } from "@/db/schema";
 import { generateAds } from "@/ads/generate";
-import { createProject, startJob, startResearch, startScan, waitForAdJob } from "@/ads/projects";
+import { createProject, startJob, startScan, waitForAdJob } from "@/ads/projects";
 import { defaultSite, hostOf, isOwnBrand } from "@/ads/brand";
 import { finishVideoAd, VIDEO_AD_FORMATS } from "@/ads/video-ads";
+import { startAnalysis } from "@/market/analyse";
 import { brandProject } from "./agents";
 
 type Tell = (text: string, kind?: "done" | "error") => Promise<unknown>;
@@ -89,13 +90,16 @@ export async function prepareBrand(m: Pick<Mission, "goal" | "adProjectId">, tel
     }
     if (!current.brand) return current.id;
     const age = current.research?.at ? (Date.now() - new Date(current.research.at).getTime()) / 86400000 : Infinity;
-    if (age > RESEARCH_DAYS) {
-      await tell("Studying competitors, customers and the gaps we can own.");
-      await startResearch(current.id);
+    // Research from before the market comparison existed counts as old. One whose comparison failed is tried again
+    // after a day, not for every goal, because it uses many AI requests.
+    const full = current.research?.full;
+    if (age > RESEARCH_DAYS || full === undefined || (!full && age > 1)) {
+      await tell("Studying the market, competitors, the website and the gaps we can own.");
+      await startAnalysis(current.id);
       await waitForAdJob(current.id);
       const after = await project(current.id);
       if (after?.research?.at && after.research.at !== current.research?.at) {
-        await tell(`Research done: ${after.research.personas.length} audiences, ${after.research.angles.length} angles, ${after.research.gaps.length} gaps competitors leave open.`, "done");
+        await tell(`Research done: ${after.research.personas.length} audiences, ${after.research.angles.length} angles, ${after.research.gaps.length} gaps competitors leave open.${after.research.marketing?.fixFirst ? ` Fix first: ${after.research.marketing.fixFirst}` : ""}`, "done");
       } else {
         await tell(`The research did not finish (${after?.error ?? "no answer"}). We'll plan with what we know.`, "error");
       }

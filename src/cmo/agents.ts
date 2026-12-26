@@ -18,6 +18,8 @@ import { IMAGE_PROMPT_GUIDE, STOCK_QUERY_GUIDE, VIDEO_PROMPT_GUIDE } from "@/med
 import { currentWorkspace } from "@/workspace/context";
 import { background } from "@/ai/compact";
 import { skillText } from "@/ai/skills";
+import { roboticPhrases } from "@/ai/human";
+import { tidyTest } from "@/market/ab";
 import { styleText } from "@/instagram/guide";
 import { contactSheet } from "@/instagram/read";
 
@@ -76,7 +78,13 @@ export async function companyContext(adProjectId?: string | null) {
       ? background(`${AGENT_NAME}'s market research (use it, it is the team's edge)`, `Competitors: ${r.competitors.map((c) => `${c.name}${c.positioning ? ` (${c.positioning})` : ""}`).join("; ") || "unknown"}
 Audiences: ${JSON.stringify(r.personas.map((p) => ({ name: p.name, pains: p.pains.slice(0, 3), desires: p.desires.slice(0, 3), objections: p.objections.slice(0, 3), underserved: Boolean(p.underserved) })))}
 Angles: ${r.angles.slice(0, 8).map((a) => `${a.name}: ${a.why}`).join("; ")}
-What competitors do not say: ${r.gaps.join("; ")}`)
+What competitors do not say: ${r.gaps.join("; ")}${r.swot ? `
+Our strengths: ${r.swot.strengths.join("; ")}
+Our weaknesses: ${r.swot.weaknesses.join("; ")}
+Opportunities: ${r.swot.opportunities.join("; ")}` : ""}${r.marketing ? `
+What our marketing lacks: ${r.marketing.lacking.map((l) => `${l.what} (${l.fix})`).join("; ")}
+Fix first: ${r.marketing.fixFirst}` : ""}${r.campaigns?.length ? `
+Campaigns that work in this field (learn the method, do not copy): ${r.campaigns.map((c) => `${c.what}: ${c.why}`).join("; ")}` : ""}`)
       : "",
     files.length ? background("Company files", files.map((f) => `- ${f.title}: ${f.description} ${f.text.slice(0, 600)}`).join("\n")) : "",
     learnings.length ? `Lessons from earlier missions (use them):\n${learnings.slice(-12).map((l) => `- ${l}`).join("\n")}` : "",
@@ -119,6 +127,7 @@ const planSchema = z.object({
   pillars: any().transform(asList),
   kpis: any().transform(asList),
   needs: any().transform(asList),
+  abTest: z.object({ question: text, difference: text }).nullish().catch(null),
   posts: z
     .array(
       z.object({
@@ -140,6 +149,7 @@ const planSchema = z.object({
         angle: text,
         cta: text,
         landingUrl: text,
+        test: z.unknown().optional().transform((v) => (/^[ab]$/i.test(asText(v).trim()) ? (asText(v).trim().toUpperCase() as "A" | "B") : undefined)),
       }),
     )
     .max(14)
@@ -166,6 +176,7 @@ Rules:
 ${maxAds ? `- "ads" are made by ${AGENT_NAME}, the ads agent: "static" (a designed picture ad), "meme", or "video" (a 9:16 video ad, rendered to a finished file). At most ${maxAds}, each testing a different audience or angle, carrying the same big idea as the posts. Include at least one video when the goal does not say otherwise. Leave "ads" empty when the goal is only about organic posts.` : '- Leave "ads" empty.'}
 - Each "brief" is a real creative brief: the exact hook line, what the viewer sees, the single point it makes, the support for it, and the call to action. A copywriter must be able to start without asking anything.
 - At most ${opts.maxPosts} posts. Spread them over days (day 0 is the first day), at good local times ("HH:MM", 24-hour).
+- When the plan has two or more posts of the same format, make two of them one A/B test: the same topic, format and channel, differing in one thing only, such as the opening line. Mark them "test": "A" and "B" and fill "abTest". Never add a post only for the test, and leave "abTest" null when the goal names fewer posts.
 - "needs" lists what only a human can give that would clearly improve the work, such as real product photos, a demo video or a client permission. Ask for at most 3 things. The team proceeds without them.
 - The team never spends money. "budgetAdvice" is a suggestion for the owner: whether to boost anything, what to test first with a small amount, and when to stop.
 - No fake engagement, no invented claims, numbers, clients or results. If a KPI has no baseline, say the first week sets it.`,
@@ -177,9 +188,13 @@ ${opts.weekly ? `${opts.weekly.context}\n` : ""}
 ${await companyContext(opts.adProjectId)}
 
 Return JSON: {"strategy": {"diagnosis": the one barrier to remove, "positioning": one sentence, "bigIdea": one line, "keyMessages": [3 to 5], "audiences": [{"name", "pain", "message"}], "competitorGaps": [], "funnel": [{"stage": "Reach"|"Trust"|"Action", "goal", "content": which posts and ads do this job}], "roadmap": [{"when": "Week 1", "focus"}] (4 entries, continuing after this plan), "experiments": [2 or 3], "budgetAdvice"},
-"summary": 2 to 3 sentences for the owner, "objective", "audience", "pillars": [], "kpis": [], "needs": [], "posts": [{"title", "format": "image"|"reel"|"story"|"carousel"|"article", "channels": [], "day", "time", "pillar", "brief": the creative brief${opts.weekly ? ', "hook", "angle", "cta", "landingUrl"' : ""}}], "ads": [{"format": "static"|"meme"|"video", "persona", "angle", "hook", "brief"}]}`,
+"summary": 2 to 3 sentences for the owner, "objective", "audience", "pillars": [], "kpis": [], "needs": [], "abTest": {"question": what the test answers, "difference": the one thing that differs} or null, "posts": [{"title", "test": "A"|"B"|"", "format": "image"|"reel"|"story"|"carousel"|"article", "channels": [], "day", "time", "pillar", "brief": the creative brief${opts.weekly ? ', "hook", "angle", "cta", "landingUrl"' : ""}}], "ads": [{"format": "static"|"meme"|"video", "persona", "angle", "hook", "brief"}]}`,
   });
   const posts = opts.weekly ? fitDays(out.posts.slice(0, opts.maxPosts), opts.weekly.days[0]) : out.posts.slice(0, opts.maxPosts).map(({ hook, angle, cta, landingUrl, ...p }) => p);
+  const ready = posts
+    .map((p, i) => ({ ...p, ref: `P${i + 1}`, channels: fitChannels(p.format, p.channels, opts.channels as CmoChannel[]) }))
+    .map((p) => (p.channels.length ? p : { ...p, format: "image" as CmoFormat, channels: fitChannels("image", [], opts.channels as CmoChannel[]) }))
+    .filter((p) => p.channels.length);
   return {
     ...out,
     strategy: out.strategy ?? null,
@@ -187,10 +202,7 @@ Return JSON: {"strategy": {"diagnosis": the one barrier to remove, "positioning"
     adProjectId: opts.adProjectId ?? null,
     brand,
     needs: out.needs.slice(0, 3),
-    posts: posts
-      .map((p, i) => ({ ...p, ref: `P${i + 1}`, channels: fitChannels(p.format, p.channels, opts.channels as CmoChannel[]) }))
-      .map((p) => (p.channels.length ? p : { ...p, format: "image" as CmoFormat, channels: fitChannels("image", [], opts.channels as CmoChannel[]) }))
-      .filter((p) => p.channels.length),
+    ...tidyTest(ready, out.abTest),
   };
 }
 
@@ -285,10 +297,11 @@ const reviewSchema = z.object({
   verdict: z.unknown().transform((v) => (String(v).toLowerCase().startsWith("approve") ? "approve" : "revise") as "approve" | "revise"),
   score: z.coerce.number().min(0).max(10).catch(6),
   notes: z.unknown().transform(asList),
+  virality: z.object({ score: z.coerce.number().min(0).max(10), why: text, boost: text }).nullish().catch(null),
 });
 
 export async function reviewerCheck(opts: { post: { title: string; format: string; channels: string[]; brief: string }; draft: Draft; plan?: CmoPlan }) {
-  return aiJson({
+  const review = await aiJson({
     purpose: "CMO review",
     temperature: 0.2,
     schema: reviewSchema,
@@ -298,9 +311,14 @@ ${HOOK_PLAYBOOK}
 Send the draft back ("revise") if any of these fail: for an article, every fact is supported by the company information or is common knowledge, and it reads as genuinely useful rather than an advert; the first line hooks; it fits each platform; the call to action is clear; hashtags are relevant; it sounds like ${brandOf(opts.plan).name} and names no other company as the sender; it makes no invented or unprovable claims (clients, numbers, awards, guarantees); and the image and video prompts show the real product in a specific, real situation with camera and lighting direction, instead of generic or abstract technology imagery.
 ${DESIGN_REVIEW_CHECKS}
 ${COPY_REVIEW_CHECKS}
-Approve when it is good enough to post. Score 9 or 10 only for work you would put money behind; 7 or 8 is good enough to post. Give at most 4 short notes, each saying exactly what to change and to what.`,
-    prompt: `Post: ${JSON.stringify(opts.post)}\nDraft: ${JSON.stringify(opts.draft)}${opts.plan?.strategy ? `\nBig idea it should carry: ${opts.plan.strategy.bigIdea}` : ""}\n\n${await companyContext(opts.plan?.adProjectId)}\n\nReturn JSON: {"verdict": "approve"|"revise", "score": 0-10, "notes": []}`,
+Approve when it is good enough to post. Score 9 or 10 only for work you would put money behind; 7 or 8 is good enough to post. Give at most 4 short notes, each saying exactly what to change and to what.
+Also judge its viral potential: would a stranger stop, feel something, and save it or send it to one named kind of person? Most good posts score 4 to 6; 8 or more is rare. This is a judgement, never a promise, and it does not change your verdict.`,
+    prompt: `Post: ${JSON.stringify(opts.post)}\nDraft: ${JSON.stringify(opts.draft)}${opts.plan?.strategy ? `\nBig idea it should carry: ${opts.plan.strategy.bigIdea}` : ""}\n\n${await companyContext(opts.plan?.adProjectId)}\n\nReturn JSON: {"verdict": "approve"|"revise", "score": 0-10, "notes": [], "virality": {"score": 0-10, "why": one sentence, "boost": the one change that would make people share it more}}`,
   });
+  // Checked by code too, because a reviewer that is an AI easily misses its own habits.
+  const d = opts.draft;
+  const robotic = roboticPhrases([d.caption, d.linkedinText, d.onImageText, ...(d.slides ?? []).flatMap((s) => [s.heading, s.body]), d.article?.body ?? ""].join("\n"));
+  return robotic.length ? { ...review, verdict: "revise" as const, notes: [...review.notes, `Sounds machine-written. Say these the way a person would: ${robotic.map((x) => `"${x}"`).join(", ")}`] } : review;
 }
 
 const lookSchema = z.object({
@@ -329,7 +347,7 @@ ${styleText(project)}`,
 
 const reportSchema = z.object({ report: z.unknown().transform((v) => asText(v).slice(0, 1500)), learnings: z.unknown().transform(asList) });
 
-export async function analystReport(opts: { goal: string; posts: { title: string; format: string; channels: string[]; status: string; metrics: unknown; pillar: string }[]; ads?: { hook: string; format: string; status: string; metrics: unknown; verdict: string | null }[]; plan?: CmoPlan | null }) {
+export async function analystReport(opts: { goal: string; posts: { title: string; format: string; channels: string[]; status: string; metrics: unknown; pillar: string }[]; ads?: { hook: string; format: string; status: string; metrics: unknown; verdict: string | null }[]; plan?: CmoPlan | null; test?: string | null }) {
   return aiJson({
     purpose: "CMO report",
     temperature: 0.3,
@@ -337,7 +355,7 @@ export async function analystReport(opts: { goal: string; posts: { title: string
     system: `You are the Analyst on ${brandOf(opts.plan).name}'s AI marketing team. Summarise what happened and what to learn, from the numbers given only. If numbers are missing, say so instead of guessing.
 ${ANALYST_PLAYBOOK}
 "report" is a short WhatsApp message for the owner: what was posted, which ads are ready, the best and weakest piece, and the one next step you recommend. "learnings" are 2 to 4 short marketing lessons the whole team, Ember included, should reuse next time. Never write a lesson about technical failures or missing numbers; return an empty list instead.`,
-    prompt: `Goal: ${opts.goal}\n${opts.plan?.strategy ? `Experiments planned: ${opts.plan.strategy.experiments.join("; ")}\n` : ""}Posts: ${JSON.stringify(opts.posts)}\nAds: ${JSON.stringify(opts.ads ?? [])}\n\nReturn JSON: {"report", "learnings": []}`,
+    prompt: `Goal: ${opts.goal}\n${opts.plan?.strategy ? `Experiments planned: ${opts.plan.strategy.experiments.join("; ")}\n` : ""}${opts.test ? `A/B test: ${opts.test}\n` : ""}Posts: ${JSON.stringify(opts.posts)}\nAds: ${JSON.stringify(opts.ads ?? [])}\n\nReturn JSON: {"report", "learnings": []}`,
   });
 }
 

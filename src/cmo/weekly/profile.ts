@@ -3,11 +3,12 @@
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
-import type { BrandProfile, BusinessProfile, FunnelFacts } from "@/db/schema";
+import type { BrandProfile, BusinessProfile, FunnelFacts, SeoBaseline } from "@/db/schema";
 import { aiJson, asText } from "@/ads/ai";
 import { fetchPublic, readPage } from "@/ads/brand-scan";
 import { htmlToText } from "@/ai/tools";
 import { funnelFacts, priceOnSite, readFonts, seoBaseline, type RawPage } from "./seo";
+import { answerChecks, writeSiteFixes } from "@/market/answers";
 import { list, rows, text } from "./shape";
 
 export type ProfileRow = typeof schema.businessProfiles.$inferSelect;
@@ -71,7 +72,7 @@ export async function crawlSite(start: string) {
   let css = facts.css;
   const sheets = (home.body.match(/<link[^>]+stylesheet[^>]*>/gi) ?? []).map((t) => /href\s*=\s*["']([^"']+)/i.exec(t)?.[1]).filter((h): h is string => Boolean(h)).slice(0, 3);
   for (const href of sheets) css += `\n${(await tryFetch(new URL(href, home.url).toString(), "text/css"))?.body.slice(0, 400000) ?? ""}`;
-  return { pages, css, robots: hasRobots, sitemap: hasSitemap };
+  return { pages, css, robots: hasRobots, robotsText: hasRobots ? robots!.body : "", sitemap: hasSitemap };
 }
 
 const profileSchema = z.object({
@@ -93,7 +94,7 @@ export async function buildProfile(adProjectId: string, brand: BrandProfile, sit
   const db = await getDb();
   await tell(`Reading ${new URL(brand.url).host} in depth: offers, prices, customers and SEO.`);
   const site = await crawlSite(brand.url || siteUrl);
-  const seo = seoBaseline(site.pages, site);
+  const seo: SeoBaseline = { ...seoBaseline(site.pages, site), answers: answerChecks(site.pages, site.robotsText) };
   const funnel = funnelFacts(site.pages);
   const pageText = site.pages.map((p) => ({ url: p.url, text: htmlToText(p.html) }));
   const all = pageText.map((p) => p.text).join("\n");
@@ -134,6 +135,9 @@ Return JSON:
     palette: brand.palette,
     fonts: readFonts(site.css),
   };
+  // Extra help. The profile is saved without it when the AI is busy.
+  const fixes = await writeSiteFixes(brand, site.pages, seo).catch(() => null);
+  if (fixes) seo.fixes = fixes;
   const [last] = await db.select({ version: schema.businessProfiles.version }).from(schema.businessProfiles).where(eq(schema.businessProfiles.adProjectId, adProjectId)).orderBy(desc(schema.businessProfiles.version)).limit(1);
   const [row] = await db.insert(schema.businessProfiles).values({ adProjectId, version: (last?.version ?? 0) + 1, profile, seo, funnel, funnelGaps: ai.funnelGaps.filter((g) => g.gap), notes }).returning();
   await tell(`Business profile ready: ${profile.products.length} products, ${profile.pricing.length} prices, ${profile.icps.length} customer types. SEO basics ${seo.score}/100 over ${seo.pages.length} pages.${notes.length ? ` ${notes.join(" ")}` : ""}`, "done");

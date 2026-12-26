@@ -8,7 +8,8 @@ import { aiJson, asList, asText } from "./ai";
 import { generateCreators } from "./creators";
 import { AD_FORMATS, getProject } from "./generate";
 import { agentLog, AGENT_NAME } from "./log";
-import { startGenerate, startJob, startRemix, startResearch, startScan } from "./projects";
+import { startGenerate, startJob, startRemix, startScan } from "./projects";
+import { startAnalysis } from "@/market/analyse";
 import { syncResults } from "./launch";
 import { currentWorkspace } from "@/workspace/context";
 
@@ -64,7 +65,7 @@ You cannot launch ads, go live, change budgets or spend money. If asked, use "an
         startScan(p.id, d.url && /\./.test(d.url) ? d.url : p.url);
         break;
       case "research":
-        await startResearch(p.id, d.competitors?.length ? d.competitors.slice(0, 6) : undefined);
+        await startAnalysis(p.id, d.competitors?.length ? d.competitors.slice(0, 6) : p.competitorNames);
         break;
       case "generate":
         if (!p.brand) throw new ApiError(400, "Scan the brand's website first.", "NO_BRAND");
