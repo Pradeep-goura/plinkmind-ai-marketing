@@ -118,10 +118,19 @@ export const GET = route(async () => {
 const optionalSecret = z.string().trim().max(2000).optional();
 const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Use a color such as #3A2BE0.").or(z.literal(""));
 
+/**
+ * Freefield works without a passcode, so a key saved for another provider would be sent to it unnoticed.
+ * Switching to or from Freefield therefore removes the old key first.
+ */
+async function dropOtherKey(setting: string, secret: string, next: string) {
+  const before = (await getSetting<{ provider?: string }>(setting, {})).provider ?? "";
+  if (next && before !== next && (next === "freefield" || before === "freefield")) await saveSecret(secret, null);
+}
+
 const inputSchema = z.object({
   llm: z.object({ provider: z.enum(Object.keys(LLM_PRESETS) as [string, ...string[]]), model: z.string().trim().max(200), baseUrl: z.string().trim().max(500), useTools: z.boolean(), apiKey: optionalSecret, clearKey: z.boolean().optional() }).optional(),
   llmBackup: z.object({ provider: z.enum(["", ...Object.keys(LLM_PRESETS)] as [string, ...string[]]), model: z.string().trim().max(200), baseUrl: z.string().trim().max(500), apiKey: optionalSecret, clearKey: z.boolean().optional() }).optional(),
-  image: z.object({ provider: z.enum(["", "openai-compatible", "huggingface", "aihorde"]), model: z.string().trim().max(200), baseUrl: z.string().trim().max(500), apiKey: optionalSecret, clearKey: z.boolean().optional() }).optional(),
+  image: z.object({ provider: z.enum(["", "openai-compatible", "huggingface", "aihorde", "freefield"]), model: z.string().trim().max(200), baseUrl: z.string().trim().max(500), apiKey: optionalSecret, clearKey: z.boolean().optional() }).optional(),
   video: z
     .object({
       provider: z.enum(["", ...Object.keys(VIDEO_PRESETS)] as [string, ...string[]]),
@@ -265,6 +274,7 @@ export const PUT = route(async (req) => {
   }
   if (input.image) {
     const { apiKey, clearKey, ...rest } = input.image;
+    await dropOtherKey("image", "image.apiKey", rest.provider);
     await setSetting("image", rest.provider ? rest : {});
     if (apiKey) await saveSecret("image.apiKey", apiKey);
     if (clearKey) await saveSecret("image.apiKey", null);
@@ -272,6 +282,7 @@ export const PUT = route(async (req) => {
   }
   if (input.video) {
     const { apiKey, clearKey, ...rest } = input.video;
+    await dropOtherKey("video", "video.apiKey", rest.provider);
     await setSetting("video", rest.provider ? rest : {});
     if (apiKey) await saveSecret("video.apiKey", apiKey);
     if (clearKey) await saveSecret("video.apiKey", null);
@@ -279,6 +290,7 @@ export const PUT = route(async (req) => {
   }
   if (input.videoBackup) {
     const { apiKey, clearKey, slot = 1, ...rest } = input.videoBackup;
+    await dropOtherKey(videoSettingKey(slot), videoSecretKey(slot), rest.provider);
     await setSetting(videoSettingKey(slot), rest.provider ? rest : {});
     if (apiKey) await saveSecret(videoSecretKey(slot), apiKey);
     if (clearKey) await saveSecret(videoSecretKey(slot), null);

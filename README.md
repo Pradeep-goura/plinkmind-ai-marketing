@@ -52,7 +52,7 @@ Free AI providers are often busy. In Settings, AI provider, add a **backup** fro
 | `STORAGE_DIR`, `MAX_UPLOAD_MB` | No | Where files go, and the upload limit |
 | `LLM_PROVIDER`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_BASE_URL` | No | Override the AI provider set on the Settings page |
 | `IMAGE_PROVIDER`, `IMAGE_API_KEY`, `IMAGE_MODEL`, `IMAGE_BASE_URL` | No | AI images |
-| `VIDEO_PROVIDER`, `VIDEO_API_KEY`, `VIDEO_MODEL`, `VIDEO_BASE_URL` | No | AI video clips (`agnes`, `zhipu`, `gemini`, `fal` or `replicate`) |
+| `VIDEO_PROVIDER`, `VIDEO_API_KEY`, `VIDEO_MODEL`, `VIDEO_BASE_URL` | No | AI video clips (`agnes`, `zhipu`, `gemini`, `fal`, `replicate` or `freefield`) |
 | `META_ACCESS_TOKEN`, `META_AD_ACCOUNT_ID`, `META_PAGE_ID` | No | Launch ads on Meta and read results |
 | `TAVILY_API_KEY` | No | Web search for the research agent |
 | `PUBLISH_WEBHOOK_URL` | No | Sends approved items to n8n, Make or Zapier |
@@ -224,6 +224,9 @@ Meta's Ad Library API lists ordinary (non-political) ads only when they ran in t
 | Google Gemini | `gemini-omni-1.2-flash` by default | Paid. Uses the Interactions API. Google shut down the Veo 3.1 preview models in the Gemini API on 22 October 2026 |
 | fal.ai | The model's endpoint id | Paid. Many models; add extra inputs as JSON in Settings |
 | Replicate | `owner/model-name`, or `owner/model-name:version` | Paid. `wan-video/wan-2.2-t2v-fast` (Wan 2.2) costs about $0.05 a clip and is the cheapest good backup |
+| Freefield | `video-t2v` by default (LTX-2.5) | Your own or a rented GPU, no charge per clip. See below |
+
+**Freefield.** [Freefield](https://github.com/neuregex/freefield) is an open-source studio that runs open models on a graphics card you own or rent. It works here for both pictures and clips: choose it as the image provider, the video provider or a backup, then enter its address and passcode in Settings. The Integrations page has a **Test connection** that uses no GPU time. A `trycloudflare.com` address changes every time the studio restarts; until the new one is saved, clips move to the next backup. Each model has its own licence: `z-image` (Apache-2.0) is open, `create-image` (FLUX 3 Klein) allows commercial pictures under $5 million yearly revenue, `video-t2v` (LTX-2.5) under $10 million, and `h3-video` (MiniMax H3) does not allow its videos in the US, EU, UK or South Korea. Only apps that work from a written prompt can be used, so face swap and similar apps are left out.
 
 **Open-source models** (Wan 2.2, LTX-Video, HunyuanVideo, CogVideoX through ComfyUI) need a graphics card with 12 to 80 GB of video memory; free servers such as Oracle's have none. Use them through Replicate or fal.ai, which run the same models per clip.
 

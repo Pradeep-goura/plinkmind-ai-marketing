@@ -18,7 +18,8 @@ type ClipRow = typeof schema.videoClips.$inferSelect;
 const ASPECT: Record<string, ClipRequest["aspectRatio"]> = { vertical: "9:16", horizontal: "16:9", square: "1:1" };
 /** Clips longer than this cost more and are rarely needed for one scene. */
 const MAX_CLIP_SECONDS = 10;
-const GIVE_UP_AFTER_MS = 20 * 60 * 1000;
+/** How long a clip may take. A small GPU of your own can need most of an hour for one, and queues them. */
+const giveUpAfterMin = (provider: string | null) => (provider === "freefield" ? 60 : 20);
 
 const pollEvery = () => Number(process.env.CLIP_POLL_MS) || 10000;
 const store = globalThis as unknown as { __pmClips?: Map<string, Promise<void>> };
@@ -63,15 +64,19 @@ async function finish(clip: ClipRow, video: Buffer) {
     createdBy: "video",
   });
   await setClip(clip.id, { status: "done", resourceId: resource.id, error: null });
-  const scene = project?.plan?.scenes[clip.sceneIndex];
-  if (project?.plan && scene && !scene.clipResourceId) {
-    const scenes = project.plan.scenes.map((s, i) => (i === clip.sceneIndex ? { ...s, clipResourceId: resource.id } : s));
-    await db
+  // Clips of one video often finish together. The plan is read again under a lock, so none overwrites another's scene.
+  const placed = await db.transaction(async (tx) => {
+    const [now] = await tx.select().from(schema.videoProjects).where(eq(schema.videoProjects.id, clip.projectId)).for("update");
+    const scene = now?.plan?.scenes[clip.sceneIndex];
+    if (!now?.plan || !scene || scene.clipResourceId) return false;
+    const scenes = now.plan.scenes.map((s, i) => (i === clip.sceneIndex ? { ...s, clipResourceId: resource.id } : s));
+    await tx
       .update(schema.videoProjects)
-      .set({ plan: { ...project.plan, scenes }, ...(project.status === "rendered" ? { status: "planned" } : {}), updatedAt: new Date() })
-      .where(eq(schema.videoProjects.id, project.id));
-    void inBackground(() => renderLateClips(project.id)).catch(() => {});
-  }
+      .set({ plan: { ...now.plan, scenes }, ...(now.status === "rendered" ? { status: "planned" } : {}), updatedAt: new Date() })
+      .where(eq(schema.videoProjects.id, now.id));
+    return true;
+  });
+  if (placed) void inBackground(() => renderLateClips(clip.projectId)).catch(() => {});
   await logActivity({ action: "AI clip generated", detail: `${project?.title ?? "Video"}, scene ${clip.sceneIndex + 1}, ${(video.length / 1048576).toFixed(1)} MB`, actor: "video" });
 }
 
@@ -167,7 +172,7 @@ function follow(clip: ClipRow, cfg: VideoConfig) {
     const started = clip.createdAt.getTime();
     let hiccups = 0;
     for (;;) {
-      if (Date.now() - started > GIVE_UP_AFTER_MS) return void (await failAndFallBack(clip, "The provider took more than 20 minutes. Check its dashboard, then try again."));
+      if (Date.now() - started > giveUpAfterMin(cfg.provider) * 60000) return void (await failAndFallBack(clip, `The provider took more than ${giveUpAfterMin(cfg.provider)} minutes. Check its dashboard, then try again.`));
       await new Promise((r) => setTimeout(r, pollEvery()));
       try {
         const result = await videoProvider(cfg.provider!).check(cfg, job);
@@ -177,7 +182,7 @@ function follow(clip: ClipRow, cfg: VideoConfig) {
       } catch (err) {
         // A wrong key or unknown job will not fix itself. Other errors get a few more tries.
         const message = err instanceof Error ? err.message : "The provider could not be checked.";
-        if (/rejected the API key|does not know/i.test(message) || ++hiccups >= 5) return void (await failAndFallBack(clip, message));
+        if (/rejected the (API key|passcode)|does not know/i.test(message) || ++hiccups >= 5) return void (await failAndFallBack(clip, message));
       }
     }
   }).finally(() => active.delete(clip.id));

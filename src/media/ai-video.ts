@@ -1,6 +1,10 @@
 // AI video providers. Each one starts a generation job, then reports on it until a video file is ready.
 // To add a provider, write an object with submit() and check(), and add it to PROVIDERS below.
 import type { VideoConfig, VideoProviderId } from "@/lib/settings";
+import { freefieldVideo } from "./freefield";
+import { request, VideoProviderError } from "./provider-http";
+
+export { VideoProviderError };
 
 export type ClipRequest = {
   prompt: string;
@@ -19,21 +23,6 @@ type Provider = {
   submit(cfg: VideoConfig, req: ClipRequest): Promise<ClipJob>;
   check(cfg: VideoConfig, job: ClipJob): Promise<ClipCheck>;
 };
-
-/** Errors from before the request was sent. Nothing reached the provider, so asking again cannot pay twice. */
-const NOT_SENT = ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "UND_ERR_CONNECT_TIMEOUT"];
-
-function notSent(err: unknown) {
-  const cause = (err as { cause?: { code?: string; message?: string; errors?: { code?: string }[] } } | null)?.cause;
-  const codes = [cause?.code, ...(cause?.errors ?? []).map((e) => e.code)];
-  return codes.some((c) => c && NOT_SENT.includes(c)) || /before secure TLS connection/i.test(cause?.message ?? "");
-}
-
-export class VideoProviderError extends Error {
-  constructor(message: string, public busy = false) {
-    super(message);
-  }
-}
 
 /** Providers in China answer in Chinese. The common replies are put into English. */
 function translate(detail: string) {
@@ -64,15 +53,6 @@ async function failure(res: Response, label: string): Promise<never> {
   if (res.status === 404) throw new VideoProviderError(`${label} does not know this model. Check the model name in Settings. ${detail}`.trim());
   if (res.status === 429 || res.status === 503) throw new VideoProviderError(`${label} is busy or its limit was reached. ${detail}`.trim(), true);
   throw new VideoProviderError(`${label} returned an error (${res.status}). ${detail}`.trim());
-}
-
-async function request(url: string, init: RequestInit, label: string, timeoutMs = 120000) {
-  try {
-    return await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
-  } catch (err) {
-    const timedOut = err instanceof Error && err.name === "TimeoutError";
-    throw new VideoProviderError(timedOut ? `${label} took too long to respond.` : `Could not reach ${label} at ${new URL(url).host}.`, !timedOut && notSent(err));
-  }
 }
 
 /** Downloads a finished video. Providers return their own file links, so the size is capped. */
@@ -307,11 +287,11 @@ const agnes: Provider = {
   },
 };
 
-const PROVIDERS: Record<VideoProviderId, Provider> = { gemini, zhipu, fal, replicate, agnes };
+const PROVIDERS: Record<VideoProviderId, Provider> = { gemini, zhipu, fal, replicate, agnes, freefield: freefieldVideo };
 
 export function videoProvider(id: VideoProviderId): Provider {
   return PROVIDERS[id];
 }
 
-/** Whether a provider can start from an image. Marketplace models name that input differently, so only Gemini does here. */
-export const supportsStartImage = (id: VideoProviderId | null) => id === "gemini";
+/** Whether a provider can start from an image. Marketplace models name that input differently, so they do not here. */
+export const supportsStartImage = (id: VideoProviderId | null) => id === "gemini" || id === "freefield";

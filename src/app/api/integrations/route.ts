@@ -2,7 +2,8 @@ import { z } from "zod";
 import { LlmError, testLlmConnection } from "@/ai/llm";
 import { ApiError, parseBody, route } from "@/lib/api";
 import { logActivity } from "@/lib/activity";
-import { listIntegrations, saveTestResult } from "@/services/integrations";
+import { testFreefield } from "@/media/freefield";
+import { freefieldInUse, listIntegrations, saveTestResult } from "@/services/integrations";
 import { MetaError, testMeta } from "@/ads/meta";
 import { testWhatsApp } from "@/cmo/whatsapp";
 import { graph as metaGraph } from "@/ads/meta";
@@ -22,6 +23,19 @@ export const POST = route(async (req) => {
     } catch (err) {
       const message = err instanceof MetaError ? err.message : "The Meta connection test failed.";
       await saveTestResult("meta-ads", false, message);
+      return { ok: false, message };
+    }
+  }
+  if (id === "freefield") {
+    try {
+      const uses = await freefieldInUse();
+      if (!uses.length) throw new Error("Freefield is not set up. Add its address in Settings.");
+      const message = `Connected. ${(await Promise.all(uses.map((u) => testFreefield(u.cfg, u.kind)))).join(" ")}`;
+      await saveTestResult(id, true, message);
+      return { ok: true, message };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "The test failed.";
+      await saveTestResult(id, false, message);
       return { ok: false, message };
     }
   }

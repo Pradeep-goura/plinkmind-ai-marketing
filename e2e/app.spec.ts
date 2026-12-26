@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { generate } from "otplib";
+import { STUB_PASSCODE, startStubFreefield } from "../tests/helpers/stub-freefield.mjs";
 
 const SHOTS = process.env.SHOTS_DIR;
 // The owner's login, as playwright.config.ts gives it to the server.
@@ -643,6 +644,39 @@ test("the admin can stop a part of the app at once", async ({ page }) => {
   await expect(row).toContainText("Launch ads on Meta: on");
 });
 
+test("one Freefield address and passcode serve both videos and pictures", async ({ page }) => {
+  const stub = await startStubFreefield({ video: Buffer.alloc(0), image: Buffer.alloc(0) });
+  try {
+    await login(page);
+    await page.goto("/settings?tab=media");
+    const panel = (title: string) => page.locator("form", { has: page.getByRole("button", { name: title }) });
+    const video = panel("Save").filter({ hasText: "Makes short AI clips" });
+    await video.getByLabel("Provider").selectOption("freefield");
+    await video.getByLabel("Passcode").fill(STUB_PASSCODE);
+    await video.getByLabel("Service address (base URL)").fill(stub.url);
+    await video.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Video provider saved")).toBeVisible();
+    await expect(video.getByText("A key is saved and encrypted")).toBeVisible();
+    const image = panel("Save image provider");
+    await image.getByLabel("Provider").selectOption("freefield");
+    await image.getByRole("button", { name: "Save image provider" }).click();
+    await expect(page.getByText("Image provider saved")).toBeVisible();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/freefield-settings.png`, fullPage: true });
+    expect(await (await page.request.get("/api/settings")).text()).not.toContain(STUB_PASSCODE);
+
+    const test = await page.request.post("/api/integrations", { data: { id: "freefield" } });
+    expect(await test.text()).toContain("z-image is ready for pictures. video-t2v is ready for videos.");
+    await page.goto("/integrations");
+    await expect(page.getByText("Freefield studio")).toBeVisible();
+    expect(stub.state.posts).toEqual([]);
+    // Leave the app as the other checks expect it.
+    const off = { provider: "", model: "", baseUrl: "", clearKey: true };
+    await page.request.put("/api/settings", { data: { image: off, video: { ...off, extraInput: "" } } });
+  } finally {
+    await stub.close();
+  }
+});
+
 test("two-step login: turned on with an app, asked at login, and turned off", async ({ page }) => {
   await login(page);
   await page.goto("/settings?tab=security");
@@ -654,6 +688,7 @@ test("two-step login: turned on with an app, asked at login, and turned off", as
   const now = Math.floor(Date.now() / 1000);
   await page.getByLabel("6-digit code from the app").fill(await generate({ secret, epoch: now }));
   await page.getByRole("button", { name: "Turn on", exact: true }).click();
+  await expect(page.getByTestId("recovery-codes").locator("li")).toHaveCount(10);
   const codes = await page.getByTestId("recovery-codes").locator("li").allInnerTexts();
   expect(codes).toHaveLength(10);
   // This browser stays logged in.

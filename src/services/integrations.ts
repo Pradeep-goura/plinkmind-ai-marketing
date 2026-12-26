@@ -2,7 +2,7 @@
 import { searchKind } from "@/market/search";
 import { bufferKey } from "@/buffer/client";
 import { canvaStatus } from "@/canva/client";
-import { getImageConfig, getLlmConfig, getMetaConfig, getWhatsAppConfig, getLinkedInConfig, getDevtoConfig, getBlogConfig, getPublicBaseUrl, getPublishWebhook, getSetting, getVideoConfig, LLM_PRESETS, setSetting, VIDEO_PRESETS } from "@/lib/settings";
+import { getImageConfig, getLlmConfig, getMetaConfig, getWhatsAppConfig, getLinkedInConfig, getDevtoConfig, getBlogConfig, getPublicBaseUrl, getPublishWebhook, getSetting, getVideoConfig, getVideoSlots, LLM_PRESETS, setSetting, VIDEO_PRESETS } from "@/lib/settings";
 import { findFfmpeg } from "@/media/video";
 
 export type IntegrationStatus = "connected" | "ready" | "not_configured" | "not_built";
@@ -21,6 +21,15 @@ export type Integration = {
 export async function saveTestResult(id: string, ok: boolean, message: string) {
   const all = await getSetting<Record<string, unknown>>("integration_tests", {});
   await setSetting("integration_tests", { ...all, [id]: { ok, message: message.slice(0, 300), at: new Date().toISOString() } });
+}
+
+/** Every place Freefield is chosen: for pictures, for clips, or as a backup for clips. */
+export async function freefieldInUse() {
+  const [image, slots] = await Promise.all([getImageConfig(), getVideoSlots()]);
+  return [
+    ...(image.provider === "freefield" && !image.problem ? [{ kind: "image" as const, cfg: image }] : []),
+    ...slots.filter((s) => s.cfg.provider === "freefield" && !s.cfg.problem).map((s) => ({ kind: "video" as const, cfg: s.cfg })),
+  ];
 }
 
 export async function listIntegrations(): Promise<Integration[]> {
@@ -99,6 +108,18 @@ export async function listIntegrations(): Promise<Integration[]> {
       cost: video.provider ? VIDEO_PRESETS[video.provider].cost : "Agnes Video 2.5 Flash (free for now) and Zhipu CogVideoX-Flash are free. Google Gemini, fal.ai and Replicate are paid.",
       testable: false,
     },
+    // Freefield can be tested without using GPU time, so it gets its own line when it is in use.
+    ...((await freefieldInUse()).length
+      ? [{
+          id: "freefield",
+          group: "Video",
+          name: "Freefield studio",
+          status: "ready" as const,
+          detail: "Makes pictures or clips with open models on a GPU you run. The test signs in and checks the chosen apps. It starts nothing.",
+          cost: "Free on your own graphics card. A rented one is billed by the hour.",
+          testable: true,
+        }]
+      : []),
     {
       id: "search",
       group: "Research",

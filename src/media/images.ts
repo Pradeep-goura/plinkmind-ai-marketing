@@ -2,6 +2,7 @@
 import { ApiError } from "@/lib/api";
 import sharp from "sharp";
 import { getImageConfig } from "@/lib/settings";
+import { freefieldImage } from "./freefield";
 
 type GeneratedImage = { data: Buffer; extension: string };
 
@@ -52,6 +53,14 @@ export async function generateAiImage(prompt: string, width: number, height: num
   const cfg = await getImageConfig();
   if (cfg.problem) throw new ApiError(400, cfg.problem, "IMAGE_NOT_CONFIGURED");
   if (cfg.provider === "aihorde") return aiHorde(cfg, prompt, width, height);
+  if (cfg.provider === "freefield") {
+    try {
+      const png = await sharp(await freefieldImage(cfg, prompt, width, height)).resize(width, height, { fit: "cover" }).png().toBuffer();
+      return { data: png, extension: "png" };
+    } catch (err) {
+      throw new ApiError(502, err instanceof Error ? err.message : "Freefield could not make this picture.", "IMAGE_PROVIDER_ERROR");
+    }
+  }
   return cfg.provider === "huggingface" ? huggingFace(cfg, prompt) : openAiCompatible(cfg, prompt, width, height);
 }
 

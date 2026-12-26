@@ -160,14 +160,16 @@ export default function SettingsPage() {
                   <option value="openai-compatible">OpenAI-compatible images API</option>
                   <option value="huggingface">Hugging Face Inference</option>
                   <option value="aihorde">AI Horde (free, no key needed, slower)</option>
+                  <option value="freefield">Freefield (open models on your own or a rented GPU)</option>
                 </Select>
               </Field>
               {image.provider === "aihorde" && <Notice>Free and run by volunteers. It works without a key, but anonymous pictures can take a few minutes. A free key from <a className="underline font-semibold" href="https://aihorde.net/register" target="_blank" rel="noreferrer">aihorde.net/register</a> gives a shorter queue. Leave the model empty to use whatever is fastest.</Notice>}
+              {image.provider === "freefield" && <Notice>Uses the open-source <a className="underline font-semibold" href="https://github.com/neuregex/freefield" target="_blank" rel="noreferrer">Freefield</a> studio. If Freefield is also your video provider, leave the address and passcode empty here. The default app, z-image, may be used in ads.</Notice>}
               {image.provider && (
                 <>
-                  <Field label={image.provider === "aihorde" ? "API key (optional)" : "API key"} hint={<KeyState has={data.image.hasKey} env={data.image.hasKey && !data.image.keySavedHere} />}><Input type="password" autoComplete="off" value={image.apiKey} onChange={(e) => setImage({ ...image, apiKey: e.target.value })} /></Field>
-                  <Field label="Model"><Input value={image.model} onChange={(e) => setImage({ ...image, model: e.target.value })} placeholder={image.provider === "huggingface" ? "black-forest-labs/FLUX.1-schnell" : image.provider === "aihorde" ? "Optional, for example Juggernaut XL" : "Model name from your provider"} /></Field>
-                  {image.provider === "openai-compatible" && <Field label="Service address (base URL)"><Input value={image.baseUrl} onChange={(e) => setImage({ ...image, baseUrl: e.target.value })} placeholder="https://api.openai.com/v1" /></Field>}
+                  <Field label={image.provider === "aihorde" ? "API key (optional)" : image.provider === "freefield" ? "Passcode" : "API key"} hint={image.provider === "freefield" && !data.image.keySavedHere ? "Empty: the video provider's passcode is used." : <KeyState has={data.image.hasKey} env={data.image.hasKey && !data.image.keySavedHere} />}><Input type="password" autoComplete="off" value={image.apiKey} onChange={(e) => setImage({ ...image, apiKey: e.target.value })} /></Field>
+                  <Field label="Model"><Input value={image.model} onChange={(e) => setImage({ ...image, model: e.target.value })} placeholder={image.provider === "huggingface" ? "black-forest-labs/FLUX.1-schnell" : image.provider === "aihorde" ? "Optional, for example Juggernaut XL" : image.provider === "freefield" ? "z-image" : "Model name from your provider"} /></Field>
+                  {(image.provider === "openai-compatible" || image.provider === "freefield") && <Field label="Service address (base URL)"><Input value={image.baseUrl} onChange={(e) => setImage({ ...image, baseUrl: e.target.value })} placeholder={image.provider === "freefield" ? "https://your-studio.trycloudflare.com" : "https://api.openai.com/v1"} /></Field>}
                 </>
               )}
               <Button type="submit" busy={busy === "image"}>Save image provider</Button>
@@ -351,15 +353,15 @@ function VideoProviderPanel({ title, intro, info, presets, busy, onSave }: { tit
         </Field>
         {preset && (
           <>
-            <Notice><strong>Cost:</strong> {preset.cost} <a className="underline font-semibold" href={preset.keyUrl} target="_blank" rel="noreferrer">Get a key</a></Notice>
-            <Field label="API key" hint={<KeyState has={info.hasKey} env={info.hasKey && !info.keySavedHere} />}><Input type="password" autoComplete="off" value={video.apiKey} onChange={(e) => setVideo({ ...video, apiKey: e.target.value })} /></Field>
+            <Notice><strong>Cost:</strong> {preset.cost} <a className="underline font-semibold" href={preset.keyUrl} target="_blank" rel="noreferrer">{preset.linkLabel ?? "Get a key"}</a></Notice>
+            <Field label={preset.keyLabel ?? "API key"} hint={<KeyState has={info.hasKey} env={info.hasKey && !info.keySavedHere} />}><Input type="password" autoComplete="off" value={video.apiKey} onChange={(e) => setVideo({ ...video, apiKey: e.target.value })} /></Field>
             <Field label="Model" hint={preset.modelHint}><Input value={video.model} onChange={(e) => setVideo({ ...video, model: e.target.value })} /></Field>
             {video.provider !== "gemini" && (
               <Field label="Extra model inputs (optional)" hint={'Each model names its options differently. Copy them from the model\'s page as JSON, for example {"duration": "5"}. The prompt is always sent.'}>
                 <Input value={video.extraInput} onChange={(e) => setVideo({ ...video, extraInput: e.target.value })} placeholder="{}" />
               </Field>
             )}
-            <Field label="Service address (base URL)"><Input value={video.baseUrl} onChange={(e) => setVideo({ ...video, baseUrl: e.target.value })} /></Field>
+            <Field label="Service address (base URL)" hint={video.provider === "freefield" ? "The address you open Freefield at. A trycloudflare.com address changes each time it restarts, so update it here then." : undefined}><Input value={video.baseUrl} onChange={(e) => setVideo({ ...video, baseUrl: e.target.value })} /></Field>
           </>
         )}
         <div className="flex gap-2 flex-wrap">

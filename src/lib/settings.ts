@@ -132,7 +132,10 @@ export async function getLlmConfig(slot: "main" | "backup" = "main"): Promise<Ll
   return { provider, model, baseUrl, apiKey, useTools, fromEnv, problem };
 }
 
-export type ImageProviderId = "openai-compatible" | "huggingface" | "aihorde";
+export type ImageProviderId = "openai-compatible" | "huggingface" | "aihorde" | "freefield";
+
+/** The Freefield app that makes pictures by default. Its model, Z-Image Turbo, is Apache-2.0, so ads may use it. */
+export const FREEFIELD_IMAGE_APP = "z-image";
 
 /** AI Horde works without an account. This public key is the anonymous one, with the lowest queue priority. */
 export const AI_HORDE_ANON_KEY = "0000000000";
@@ -145,6 +148,13 @@ export async function getImageConfig() {
   const apiKey = ownerEnv("IMAGE_API_KEY")?.trim() || (await getSecret("image.apiKey"));
   // AI Horde needs no key or model. Without them it runs anonymously on its default models.
   if (provider === "aihorde") return { provider, model, baseUrl: baseUrl || "https://aihorde.net/api/v2", apiKey: apiKey || AI_HORDE_ANON_KEY, problem: null as string | null };
+  if (provider === "freefield") {
+    // The studio set up for videos serves pictures too. Its address and passcode are taken together or not at all,
+    // so a passcode is never sent to another address.
+    const shared = baseUrl ? null : (await getVideoSlots()).find((x) => x.cfg.provider === "freefield" && !x.cfg.problem)?.cfg;
+    const at = shared ? { baseUrl: shared.baseUrl, apiKey: shared.apiKey } : { baseUrl, apiKey };
+    return { provider, model: model || FREEFIELD_IMAGE_APP, ...at, problem: at.baseUrl ? null : "Enter your Freefield address in Settings." };
+  }
   let problem: string | null = null;
   if (!provider) problem = "No AI image provider is set up. Add one in Settings, or use a branded template, which needs no API.";
   else if (!apiKey) problem = "Add the API key for your image provider in Settings.";
@@ -153,9 +163,9 @@ export async function getImageConfig() {
   return { provider, model, baseUrl, apiKey, problem };
 }
 
-export type VideoProviderId = "gemini" | "zhipu" | "fal" | "replicate" | "agnes";
+export type VideoProviderId = "gemini" | "zhipu" | "fal" | "replicate" | "agnes" | "freefield";
 
-export const VIDEO_PRESETS: Record<VideoProviderId, { name: string; label: string; baseUrl: string; model: string; cost: string; keyUrl: string; modelHint: string }> = {
+export const VIDEO_PRESETS: Record<VideoProviderId, { name: string; label: string; baseUrl: string; model: string; cost: string; keyUrl: string; modelHint: string; /** For a provider whose key is called something else, or is optional. */ keyLabel?: string; linkLabel?: string }> = {
   agnes: {
     name: "Agnes AI",
     label: "Agnes AI (Video 2.5 Flash, free for now)",
@@ -201,6 +211,17 @@ export const VIDEO_PRESETS: Record<VideoProviderId, { name: string; label: strin
     keyUrl: "https://replicate.com/account/api-tokens",
     modelHint: "owner/model-name from the model's Replicate page, such as wan-video/wan-2.2-t2v-fast (about $0.05 a clip, the cheapest good one). Add :version to pin one version.",
   },
+  freefield: {
+    name: "Freefield",
+    label: "Freefield (open models on your own or a rented GPU)",
+    baseUrl: "",
+    model: "video-t2v",
+    cost: "No charge per clip on your own graphics card. On a rented one (RunPod, Vast.ai, Modal) you pay its owner by the hour while it runs. A small card, such as 8 GB, is slow and needs a lot of system memory too.",
+    keyUrl: "https://github.com/neuregex/freefield",
+    linkLabel: "How to run it",
+    keyLabel: "Passcode",
+    modelHint: "The app's name. video-t2v (LTX-2.5) may be used in ads by companies earning under $10 million a year. h3-video's licence does not allow its videos in the US, EU, UK or South Korea. Add :lite for the smaller version, for example video-t2v:lite.",
+  },
 };
 
 export type VideoConfig = {
@@ -244,7 +265,8 @@ export async function getVideoConfig(slot: VideoSlot = "main"): Promise<VideoCon
   const apiKey = env("VIDEO_API_KEY") || (await getSecret(videoSecretKey(n)));
   const extraInput = sameAsSaved && saved.extraInput && typeof saved.extraInput === "object" ? saved.extraInput : {};
   let problem: string | null = null;
-  if (!apiKey) problem = `Add your ${preset.name} API key in Settings to generate AI clips.`;
+  if (provider === "freefield") problem = baseUrl ? null : "Enter your Freefield address in Settings.";
+  else if (!apiKey) problem = `Add your ${preset.name} API key in Settings to generate AI clips.`;
   else if (!model) problem = `Choose a video model for ${preset.name} in Settings.`;
   return { provider, model, baseUrl, apiKey, extraInput, problem };
 }
