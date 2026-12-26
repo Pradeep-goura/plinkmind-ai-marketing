@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useMemo, useState } from "react";
 import { Check, Copy, Download, ExternalLink, Package, Pause, Play, RefreshCw, Shuffle, Sparkles, Trash2, UserRound, X } from "lucide-react";
+import { STOP_AT, stopCheck } from "@/ads/scoring";
 import { api, formatDate, formatNumber, useApi } from "@/lib/client";
 import { Button, Empty, ErrorBanner, Field, Input, Loading, Notice, Panel, Select, Tabs, Textarea, useToast } from "@/components/ui";
 import { AdBadge, AGENT_NAME, BUSY_STATES } from "@/components/ads-ui";
@@ -441,7 +442,10 @@ function LaunchTab({ p, ads, setup, busy, working, run, id }: TabProps & { ads: 
   const [confirmBudget, setConfirmBudget] = useState("");
   const measure = useMemo(() => (inMeta.some((a) => a.metrics?.roas) ? "ROAS" : inMeta.some((a) => a.metrics?.conversions) ? "cost per result" : "click-through rate"), [inMeta]);
   const winners = inMeta.filter((a) => a.verdict === "winner");
-  const losers = inMeta.filter((a) => a.verdict === "loser" && a.status !== "paused");
+  const target: number | null = p.meta?.targetCpa ?? null;
+  const [targetInput, setTargetInput] = useState(target ? String(target) : "");
+  const stops = new Map(inMeta.map((a) => [a.id, a.status === "paused" ? null : stopCheck(a.metrics, target)]));
+  const losers = inMeta.filter((a) => a.status !== "paused" && (a.verdict === "loser" || stops.get(a.id)?.level === "stop"));
 
   if (!setup.meta.ready) {
     return (
@@ -498,13 +502,26 @@ function LaunchTab({ p, ads, setup, busy, working, run, id }: TabProps & { ads: 
       {inMeta.length > 0 && (
         <Panel title="Results" action={<Button small variant="secondary" busy={busy === "results"} onClick={() => run("results", () => api(`/api/ads/${id}/results`, { body: {} }), "Results updated")}><RefreshCw size={14} aria-hidden /> Refresh results</Button>}>
           <p className="text-[13px] text-ink-3 mb-3">{p.meta?.syncedAt ? `Updated ${formatDate(p.meta.syncedAt)}.` : "Not read yet."} Ads are compared by {measure} once each has 1,000 impressions. Meta's numbers can take a few hours to settle.</p>
+          <form
+            className="mb-3 flex flex-wrap items-end gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const cost = Number(targetInput);
+              void run("target", () => api(`/api/ads/${id}/target`, { body: { targetCpa: cost > 0 ? cost : null } }), cost > 0 ? "Target saved" : "Target removed");
+            }}
+          >
+            <Field label="Most you want to pay for one sale or lead" hint={`An ad that spends ${STOP_AT} times this with no result is marked to pause. You press the button. Needs the Meta pixel or lead forms, so results are counted.`}>
+              <Input type="number" min={0} step="any" value={targetInput} onChange={(e) => setTargetInput(e.target.value)} placeholder="500" className="sm:max-w-[200px]" />
+            </Field>
+            <Button type="submit" small variant="secondary" busy={busy === "target"}>Save</Button>
+          </form>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="text-left text-ink-3 border-b border-line">{["Ad", "Status", "Verdict", "Impressions", "Spend", "CTR", "Cost per click", "Cost per result", "ROAS", "Thumbstop", "Hold rate"].map((h) => <th key={h} className="py-2 pr-3 font-semibold whitespace-nowrap">{h}</th>)}</tr></thead>
               <tbody>
                 {inMeta.map((a) => (
                   <tr key={a.id} className="border-b border-line">
-                    <td className="py-2 pr-3 max-w-[240px]"><div className="truncate font-semibold">{a.hook}</div><div className="text-[12px] text-ink-3">{a.format === "static" ? a.template : a.format}</div></td>
+                    <td className="py-2 pr-3 max-w-[240px]"><div className="truncate font-semibold">{a.hook}</div><div className="text-[12px] text-ink-3">{a.format === "static" ? a.template : a.format}</div>{stops.get(a.id) && <div className={`text-[12px] font-semibold ${stops.get(a.id)!.level === "stop" ? "text-bad" : "text-warn"}`}>{stops.get(a.id)!.level === "stop" ? "Pause it: " : "Watch: "}{stops.get(a.id)!.reason}</div>}</td>
                     <td className="py-2 pr-3"><AdBadge state={a.status} /></td>
                     <td className="py-2 pr-3">{a.verdict ? <AdBadge state={a.verdict} /> : "–"}</td>
                     <td className="py-2 pr-3">{a.metrics ? formatNumber(a.metrics.impressions) : "–"}</td>

@@ -89,6 +89,19 @@ export async function signUp(input: { name: string; email: string; password: str
   }
 }
 
+/**
+ * Sign-up does not ask for a company, so a new workspace carries the person's name. When its first company is known,
+ * the workspace takes that name. A name someone chose is left alone.
+ */
+export async function nameWorkspaceAfterCompany(workspaceId: string, company: string): Promise<void> {
+  if (workspaceId === OWNER.id || !company.trim()) return;
+  const db = await getMainDb();
+  await db
+    .update(workspaces)
+    .set({ name: company.trim().slice(0, 200) })
+    .where(and(eq(workspaces.id, workspaceId), sql`${workspaces.name} = (select ${users.name} from ${users} where ${users.id} = ${workspaces.ownerUserId})`));
+}
+
 // Unknown emails still spend the time of one password check, so timing does not reveal who has an account.
 let decoyHash: Promise<string> | undefined;
 

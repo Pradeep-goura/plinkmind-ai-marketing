@@ -6,6 +6,9 @@ export type SetupData = { items: SetupItem[]; requiredDone: boolean; owner: bool
 /** Set for the rest of this browser session when the user chooses to skip the checklist. */
 export const SKIP_SETUP_KEY = "pm.skipSetup";
 
+/** Tells the menu that something it shows (the steps left, the company name) has changed. */
+export const SETUP_CHANGED = "pm:setup-changed";
+
 /** A new workspace opens the checklist until its required items are done. The owner never does. */
 export function shouldOpenSetup(data: SetupData | null | undefined): boolean {
   if (!data || data.owner || data.requiredDone) return false;

@@ -484,7 +484,7 @@ export const adProjects = pgTable("ad_projects", {
   log: jsonb("log").$type<AgentLogEntry[]>().notNull().default(sql`'[]'::jsonb`),
   creators: jsonb("creators").$type<AiCreator[]>().notNull().default(sql`'[]'::jsonb`),
   /** The Meta campaign that holds this project's launched ads. */
-  meta: jsonb("meta").$type<{ campaignId?: string; adsetId?: string; dailyBudget?: number; countries?: string[]; live?: boolean; syncedAt?: string } | null>(),
+  meta: jsonb("meta").$type<{ campaignId?: string; adsetId?: string; dailyBudget?: number; countries?: string[]; live?: boolean; syncedAt?: string; targetCpa?: number | null } | null>(),
   /** The Buffer channel this company posts on, for each network. Two companies never share one. */
   bufferChannels: jsonb("buffer_channels").$type<Record<string, BufferChannelChoice>>().notNull().default(sql`'{}'::jsonb`),
   /** The Instagram accounts this brand learns from, and the style guide made from them. */

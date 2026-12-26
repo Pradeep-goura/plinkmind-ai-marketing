@@ -443,31 +443,64 @@ test("the Plinkmind logo appears on login, in the menu and in the library", asyn
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/images2.png` });
 });
 
-test("a new user signs up and sees the setup checklist", async ({ page }) => {
+test("a new user signs up and only has two things to set up", async ({ page }) => {
   // Sign-up is opened in the main database before the server starts (scripts/e2e-server.mjs).
   await page.goto("/signup");
   await page.getByLabel("Your name", { exact: true }).fill("Gia");
   await page.getByLabel("Email", { exact: true }).fill(`gia-${Date.now()}@e2e.test`);
   await page.getByRole("textbox", { name: /^Password/ }).fill("a long password");
-  await page.getByRole("textbox", { name: /^Company \(optional\)/ }).fill("Gia Bakes");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/setup$/);
-  await expect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible({ timeout: 30000 });
-  for (const id of ["company", "ai"]) {
-    await expect(page.getByTestId(`setup-${id}`)).toHaveAttribute("data-done", "false");
-    await expect(page.getByTestId(`setup-${id}`)).toContainText("Needed to start");
+  await expect(page.getByRole("heading", { name: "Two things and you can start" })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByLabel(/^Your website/)).toBeVisible();
+  await expect(page.getByLabel(/^Google Gemini key/)).toBeVisible();
+  await page.getByRole("radio", { name: /Groq/ }).check();
+  await expect(page.getByLabel(/^Groq key/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Get a free key" })).toHaveAttribute("href", "https://console.groq.com/keys");
+  await expect(page.getByTestId("setup-count").first()).toHaveText("0/2");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/setup-new.png`, fullPage: true });
+  if (SHOTS) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: `${SHOTS}/setup-phone.png`, fullPage: true });
+    await page.setViewportSize({ width: 1280, height: 720 });
   }
-  await expect(page.getByTestId("setup-count").first()).toHaveText("0/8");
   // The new workspace has its own name in the menu, and no Plinkmind logo.
-  await expect(page.locator("aside")).toContainText("Gia Bakes");
+  await expect(page.locator("aside")).toContainText("Gia");
   await expect(page.locator('aside img[src="/brand/logo-white.svg"]')).toHaveCount(0);
   // Until the company and AI provider are added, the dashboard sends a new workspace here, unless skipped.
   await page.goto("/");
   await expect(page).toHaveURL(/\/setup$/);
-  await page.getByRole("button", { name: "Skip for now and open the dashboard" }).click();
+  await page.getByRole("button", { name: "Skip for now" }).click();
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
-  // A checklist link opens the right Settings tab.
+  // Less-used pages wait under More tools.
+  await expect(page.locator("aside").getByRole("link", { name: "Task Manager" })).toHaveCount(0);
+  await page.locator("aside").getByRole("button", { name: "More tools" }).click();
+  await expect(page.locator("aside").getByRole("link", { name: "Task Manager" })).toBeVisible();
+  // Another AI is chosen in Settings. After that only the website is left to add.
   await page.goto("/setup");
-  await page.getByTestId("setup-ai").getByRole("link", { name: "Set up" }).click();
+  await page.getByRole("link", { name: "Use another AI" }).click();
   await expect(page.getByRole("heading", { name: "AI text provider" })).toBeVisible();
+  await page.request.put("/api/settings", { data: { llm: { provider: "custom", model: "stub-model", baseUrl: "http://127.0.0.1:4010/v1", useTools: true, apiKey: "stub-key" } } });
+  await page.goto("/setup");
+  await expect(page.getByRole("heading", { name: "One thing and you can start" })).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await page.getByLabel(/^Your website/).fill("nothing-here.invalid");
+  await page.getByRole("button", { name: "Start" }).click();
+  // A website that cannot be read is said plainly, and corrected on the spot.
+  await expect(page.getByRole("heading", { name: "Check your website address" })).toBeVisible({ timeout: 30000 });
+  await expect(page.getByLabel(/^Your website/)).toHaveValue("nothing-here.invalid");
+  await expect(page.getByTestId("setup-count")).toHaveCount(0);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "Check your website address" })).toBeVisible({ timeout: 30000 });
+  await page.getByText("Add later").click();
+  await expect(page.getByTestId("setup-images")).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/setup-website.png`, fullPage: true });
+  // Once the website has been read, only the first goal is left. The answer is a stand-in: these tests stay offline.
+  await page.route("**/api/ads", (r) => r.fulfill({ json: [{ id: "00000000-0000-4000-8000-000000000001", name: "Gia Bakes", url: "gia.example", status: "ready", brand: { oneLiner: "Fresh bread every morning." } }] }));
+  await page.goto("/setup");
+  await expect(page.getByRole("heading", { name: "You are ready" })).toBeVisible();
+  await expect(page.getByText("Fresh bread every morning.")).toBeVisible();
+  await page.getByRole("button", { name: "Plan our posts for the next 7 days" }).click();
+  await expect(page.getByLabel(/^What should the team do first/)).toHaveValue("Plan our posts for the next 7 days");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/setup-ready.png`, fullPage: true });
 });

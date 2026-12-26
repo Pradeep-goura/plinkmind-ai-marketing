@@ -3,39 +3,42 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, Bot, CalendarDays, CircleCheckBig, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Network, PenLine, Plug, Search, Settings, ShieldCheck, Target, X, Crown } from "lucide-react";
+import { BarChart3, Bot, CalendarDays, ChevronDown, CircleCheckBig, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Network, PenLine, Plug, Search, Settings, ShieldCheck, Target, X, Crown } from "lucide-react";
 import { api, useApi } from "@/lib/client";
-import type { SetupData } from "@/lib/setup-client";
+import { SETUP_CHANGED, type SetupData } from "@/lib/setup-client";
 
-const GROUPS = [
-  { label: "Command", items: [
-    { href: "/cmo", label: "AI CMO and Ads", icon: Crown },
-    { href: "/", label: "Dashboard", icon: LayoutDashboard },
-    { href: "/commander", label: "Marketing Commander", icon: Megaphone },
-    { href: "/agents", label: "AI Agents", icon: Bot },
-    { href: "/collaboration", label: "Agent Collaboration", icon: Network },
-    { href: "/tasks", label: "Task Manager", icon: ListChecks },
-  ]},
+type Item = { href: string; label: string; icon: typeof Crown };
+
+/** What most people need every day. Everything else is one click away, under More tools. */
+const MAIN: Item[] = [
+  { href: "/cmo", label: "AI CMO and Ads", icon: Crown },
+  { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/calendar", label: "Content Calendar", icon: CalendarDays },
+  { href: "/analytics", label: "Marketing Analytics", icon: BarChart3 },
+  { href: "/resources", label: "Shared Resource Library", icon: FolderOpen },
+  { href: "/setup", label: "Setup", icon: CircleCheckBig },
+  { href: "/settings", label: "Settings", icon: Settings },
+];
+
+const MORE: { label: string; items: Item[] }[] = [
   { label: "Create", items: [
     { href: "/content", label: "Content Studio", icon: PenLine },
     { href: "/seo", label: "SEO and Blog Studio", icon: Search },
     { href: "/images", label: "Image and Creative Studio", icon: ImageIcon },
     { href: "/video", label: "Video and Reels Studio", icon: Clapperboard },
   ]},
-  { label: "Plan", items: [
+  { label: "Work with agents", items: [
+    { href: "/commander", label: "Marketing Commander", icon: Megaphone },
+    { href: "/agents", label: "AI Agents", icon: Bot },
+    { href: "/collaboration", label: "Agent Collaboration", icon: Network },
+    { href: "/tasks", label: "Task Manager", icon: ListChecks },
     { href: "/campaigns", label: "Campaign Manager", icon: Target },
-    { href: "/calendar", label: "Content Calendar", icon: CalendarDays },
-  ]},
-  { label: "Know", items: [
-    { href: "/resources", label: "Shared Resource Library", icon: FolderOpen },
-    { href: "/analytics", label: "Marketing Analytics", icon: BarChart3 },
-  ]},
-  { label: "System", items: [
-    { href: "/setup", label: "Setup", icon: CircleCheckBig },
     { href: "/integrations", label: "Integrations", icon: Plug },
-    { href: "/settings", label: "Settings", icon: Settings },
   ]},
 ];
+const MORE_KEY = "pm.moreTools";
+
+const isActive = (href: string, path: string) => (href === "/" ? path === "/" : path.startsWith(href) || (href === "/cmo" && path.startsWith("/ads")));
 
 /** Shown only to the admin. The server refuses the admin API to everyone else whatever the menu shows. */
 const ADMIN_ITEM = { href: "/admin", label: "Admin", icon: ShieldCheck };
@@ -67,32 +70,61 @@ function Brand({ me }: { me: Me | null }) {
 
 function Nav({ onNavigate, setup, isAdmin }: { onNavigate?: () => void; setup: SetupData | null; isAdmin: boolean }) {
   const path = usePathname();
-  const groups = isAdmin ? GROUPS.map((g) => (g.label === "System" ? { ...g, items: [...g.items, ADMIN_ITEM] } : g)) : GROUPS;
-  const doneCount = setup ? `${setup.items.filter((i) => i.done).length}/${setup.items.length}` : null;
+  const main = isAdmin ? [...MAIN, ADMIN_ITEM] : MAIN;
+  const [open, setOpen] = useState(false);
+  // Remembered in this browser. A page inside the group opens it, so the current page is always shown in the menu.
+  const inside = MORE.some((g) => g.items.some((i) => isActive(i.href, path)));
+  useEffect(() => {
+    try {
+      setOpen(inside || localStorage.getItem(MORE_KEY) === "1");
+    } catch {
+      setOpen(inside);
+    }
+  }, [inside]);
+  // Only the steps needed to start are counted, and the count goes away once they are done.
+  const needed = setup?.items.filter((i) => i.required) ?? [];
+  const doneCount = setup && !setup.requiredDone ? `${needed.filter((i) => i.done).length}/${needed.length}` : null;
+
+  const link = (item: Item) => {
+    const active = isActive(item.href, path);
+    const Icon = item.icon;
+    return (
+      <li key={item.href}>
+        <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className={`flex items-center gap-2.5 rounded-lg px-3 py-[7px] text-[14px] leading-tight transition-colors ${active ? "bg-ultra-soft text-white font-semibold shadow-[inset_3px_0_0_var(--ultra)]" : "text-rail-text hover:bg-white/5 hover:text-white"}`}>
+          <Icon size={16} className="shrink-0" aria-hidden />
+          {item.label}
+          {item.href === "/setup" && doneCount && (
+            <span className="ml-auto text-[12px] font-semibold rounded-full px-1.5 bg-warn-soft text-warn" data-testid="setup-count" aria-label={`${doneCount} done`}>{doneCount}</span>
+          )}
+        </Link>
+      </li>
+    );
+  };
+
   return (
     <nav aria-label="Main" className="space-y-4 mt-5">
-      {groups.map((group) => (
-        <div key={group.label}>
-          <p className="px-3 text-xs font-semibold text-ink-3 uppercase tracking-[0.12em] text-[11px] mb-1">{group.label}</p>
-          <ul>
-            {group.items.map((item) => {
-              const active = item.href === "/" ? path === "/" : path.startsWith(item.href) || (item.href === "/cmo" && path.startsWith("/ads"));
-              const Icon = item.icon;
-              return (
-                <li key={item.href}>
-                  <Link href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className={`flex items-center gap-2.5 rounded-lg px-3 py-[7px] text-[14px] leading-tight transition-colors ${active ? "bg-ultra-soft text-white font-semibold shadow-[inset_3px_0_0_var(--ultra)]" : "text-rail-text hover:bg-white/5 hover:text-white"}`}>
-                    <Icon size={16} className="shrink-0" aria-hidden />
-                    {item.label}
-                    {item.href === "/setup" && doneCount && (
-                      <span className={`ml-auto text-[12px] font-semibold rounded-full px-1.5 ${setup?.requiredDone ? "text-rail-text" : "bg-warn-soft text-warn"}`} data-testid="setup-count" aria-label={`${doneCount} done`}>{doneCount}</span>
-                    )}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+      <ul>{main.map(link)}</ul>
+      <div>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => {
+            setOpen(!open);
+            try {
+              localStorage.setItem(MORE_KEY, open ? "0" : "1");
+            } catch { /* Only the memory of it is lost. */ }
+          }}
+          className="flex w-full items-center gap-2.5 rounded-lg px-3 py-[7px] text-[14px] text-rail-text hover:bg-white/5 hover:text-white"
+        >
+          <ChevronDown size={16} className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden /> More tools
+        </button>
+        {open && MORE.map((group) => (
+          <div key={group.label} className="mt-3">
+            <p className="px-3 text-xs font-semibold text-ink-3 uppercase tracking-[0.12em] text-[11px] mb-1">{group.label}</p>
+            <ul>{group.items.map(link)}</ul>
+          </div>
+        ))}
+      </div>
     </nav>
   );
 }
@@ -104,7 +136,7 @@ function AccountMenu({ me }: { me: Me | null }) {
       {me && (
         <div className="px-3 py-1 leading-tight" data-testid="account">
           <p className="text-[14px] font-semibold text-white truncate" title={me.email}>{me.name}</p>
-          <p className="text-[13px] text-rail-text truncate">{me.workspace.name}</p>
+          {me.workspace.name !== me.name && <p className="text-[13px] text-rail-text truncate">{me.workspace.name}</p>}
         </div>
       )}
       <LogoutButton />
@@ -128,7 +160,9 @@ function LogoutButton() {
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
-  const me = useApi<Me>("/api/auth/me").data;
+  const meApi = useApi<Me>("/api/auth/me");
+  const me = meApi.data;
+  const reloadMe = meApi.reload;
   const setupApi = useApi<SetupData>("/api/setup");
   const path = usePathname();
   const reloadSetup = setupApi.reload;
@@ -136,6 +170,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void reloadSetup();
   }, [path, reloadSetup]);
+  useEffect(() => {
+    const changed = () => {
+      void reloadSetup();
+      void reloadMe();
+    };
+    window.addEventListener(SETUP_CHANGED, changed);
+    return () => window.removeEventListener(SETUP_CHANGED, changed);
+  }, [reloadSetup, reloadMe]);
   const setup = setupApi.data;
   return (
     <div className="min-h-dvh lg:pl-[248px]">

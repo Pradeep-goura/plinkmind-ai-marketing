@@ -9,6 +9,7 @@ import { generateAds, makeVariations, remixAd } from "./generate";
 import { runResearch } from "./research";
 import { finishVideoAds } from "./video-ads";
 import { agentLog, sayFor } from "./log";
+import { nameWorkspaceAfterCompany } from "@/accounts/accounts";
 import { currentWorkspace, inBackground } from "@/workspace/context";
 import { EMPTY } from "@/instagram/accounts";
 
@@ -57,6 +58,7 @@ export async function createProject(url: string, competitors: string[], instagra
     const brand = await scanBrand(url, sayFor(row.id));
     await setProject(row.id, { brand, name: brand.name || host });
     await agentLog(row.id, `Brand profile ready: ${brand.name}. ${brand.oneLiner}`, "done");
+    await nameWorkspaceAfterCompany(currentWorkspace().id, brand.name || host).catch(() => {}); // Only a label.
     await logActivity({ action: "Brand scanned", detail: `${brand.name} from ${brand.url}`, actor: "ads" });
   });
   return row;

@@ -1,9 +1,10 @@
 // The setup checklist tells a new workspace what is left to set up. It reports only done or not, never a key.
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeDb } from "@/db";
 import { setSignupOpen, signUp } from "@/accounts/accounts";
 import { createSessionToken } from "@/lib/crypto";
-import { GET as getSetup } from "@/app/api/setup/route";
+import { accountSummary, nameWorkspaceAfterCompany } from "@/accounts/accounts";
+import { GET as getSetup, POST as postSetup } from "@/app/api/setup/route";
 import { PUT as putSettings } from "@/app/api/settings/route";
 import { ownerRequest, requestWithSession, signInOwner } from "./helpers/session";
 
@@ -87,6 +88,56 @@ describe("setup checklist", () => {
     expect(byId(items, "company").done).toBe(true);
     expect(text).not.toContain(ENV_LLM_KEY);
     expect(text).not.toContain("env-pexels-must-not-leak");
+  });
+
+  describe("the one-step setup", () => {
+    const start = async (token: string, body: unknown) => {
+      const res = await postSetup(requestWithSession("http://localhost/api/setup", token, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), noParams);
+      return { status: res.status, json: (await res.json()) as { error?: string; code?: string; note?: string | null } };
+    };
+    /** Google's answer to the key check. Every other address is refused, so nothing leaves this computer. */
+    const google = (status: number, body: unknown) =>
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+        if (String(url).includes("generativelanguage.googleapis.com")) return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+        throw new TypeError("no network in tests");
+      });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("checks the key, saves it, adds the company and needs nothing else", async () => {
+      google(200, { model: "gemini", choices: [{ message: { content: "OK" }, finish_reason: "stop" }] });
+      const token = await newUserToken();
+      const res = await start(token, { provider: "gemini", apiKey: "a-good-key", website: "gia.invalid" });
+      expect(res).toMatchObject({ status: 200, json: { ok: true, note: null } });
+      const { items, text } = await checklist(requestWithSession("http://localhost/api/setup", token));
+      expect(items.filter((i) => i.required).every((i) => i.done)).toBe(true);
+      expect(text).not.toContain("a-good-key");
+    });
+
+    it("a wrong key saves nothing, and says so in plain words", async () => {
+      google(400, { error: { message: "API key not valid." } });
+      const token = await newUserToken();
+      const res = await start(token, { provider: "gemini", apiKey: "wrong", website: "gia.invalid" });
+      expect(res).toMatchObject({ status: 400, json: { code: "BAD_KEY" } });
+      expect(res.json.error).toMatch(/Google Gemini did not accept this key/);
+      const { items } = await checklist(requestWithSession("http://localhost/api/setup", token));
+      expect(items.some((i) => i.done)).toBe(false);
+    });
+
+    it("says what is missing", async () => {
+      const token = await newUserToken();
+      expect((await start(token, { website: "gia.invalid" })).json.error).toBe("Paste your AI key.");
+      expect((await start(token, { provider: "gemini", apiKey: "k" })).json.error).toBe("Enter your website address.");
+    });
+
+    it("a workspace named after the person takes the company's name, a chosen name stays", async () => {
+      const make = async (company: string | null) => signUp({ name: "Gia", company, email: `gia-${Date.now()}-${Math.random()}@example.test`, password: "a long password" });
+      const nameOf = async (a: Awaited<ReturnType<typeof make>>) => {
+        await nameWorkspaceAfterCompany(a.workspace.id, "Gia Bakes");
+        return (await accountSummary(a.user.id, a.workspace.id))?.workspace.name;
+      };
+      expect(await nameOf(await make(null))).toBe("Gia Bakes");
+      expect(await nameOf(await make("Gia and Sons"))).toBe("Gia and Sons");
+    });
   });
 
   it("needs a login", async () => {

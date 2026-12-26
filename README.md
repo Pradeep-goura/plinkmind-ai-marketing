@@ -2,25 +2,26 @@
 
 One workspace for Plinkmind's AI marketing team. The Marketing Commander takes an objective, plans the work, assigns specialist agents, passes their real outputs between them, reviews the results and returns one package. Marketing only: sales negotiation, deal closing and pipeline management are out of scope.
 
-## Start in 5 steps
+## Start in 2 commands
 
 You need [Node.js 22](https://nodejs.org). Nothing else has to be installed.
 
 ```bash
 npm install
-npm run setup      # creates .env.local and prints your login password
-npm run build
-npm start          # open http://localhost:3000
+npm run first-run  # asks for your email, prints your login password, builds and starts
 ```
 
-For development with live reload, use `npm run dev` instead of the last two commands. Never run both at once: they share one database, so the second one refuses to open it.
+Open http://localhost:3000. The next time, `npm start` is enough.
+
+For development with live reload, use `npm run dev` instead of `npm start`. Never run both at once: they share one database, so the second one refuses to open it.
 
 Then:
 
-1. Log in with the password that `npm run setup` printed.
-2. Open **Settings**, then **AI provider**. Choose a provider and paste its key.
-3. Open **Integrations** and select **Test connection**.
-4. Open **Marketing Commander** and describe what you need.
+1. Log in with the password that was printed.
+2. Open **Setup**, paste a free AI key and select **Start**. The key is checked before it is saved.
+3. Type your first goal. The team plans and makes the work by itself, and never spends money without your yes. To approve plans and posts first, change the AI CMO settings.
+
+New users sign up with a name, email and password (turn sign-up on in **Admin**), then see the same page with one more question: their website. Everything else, such as image and video providers or publishing accounts, is optional and can be added later.
 
 ## Choosing an AI provider
 

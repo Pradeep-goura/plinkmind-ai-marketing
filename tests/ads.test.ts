@@ -17,7 +17,7 @@ import { getProject } from "@/ads/generate";
 import { goLive, launchAds, pauseAds, pauseCampaign, prepareLaunch, syncResults } from "@/ads/launch";
 import { testMeta } from "@/ads/meta";
 import { createProject, listProjects, startGenerate, startRemix, startResearch, startVariations, waitForAdJob } from "@/ads/projects";
-import { judge, toMetrics } from "@/ads/scoring";
+import { judge, stopCheck, toMetrics } from "@/ads/scoring";
 import { renderStaticAd } from "@/ads/templates";
 import { setupStub } from "./helpers/setup";
 import { startStubMeta, STUB_META_TOKEN } from "./helpers/stub-meta.mjs";
@@ -126,6 +126,24 @@ describe("results math", () => {
     expect(byRoas).toEqual({ measure: "ROAS", verdicts: { a: "winner", b: "loser", c: "learning" } });
     const byCtr = judge([{ id: "a", metrics: ad("2000", "80") }, { id: "b", metrics: ad("2000", "20") }, { id: "c", metrics: ad("2000", "40") }]);
     expect(byCtr).toEqual({ measure: "click-through rate", verdicts: { a: "winner", b: "loser", c: "learning" } });
+  });
+});
+
+describe("stop rule", () => {
+  const spent = (spend: string, results = 0) => toMetrics({ ad_id: "x", impressions: "300", spend, actions: results ? [{ action_type: "lead", value: String(results) }] : undefined });
+  it("waits, then warns at twice the target cost, then says stop at three times with no result", () => {
+    expect(stopCheck(spent("900"), 500)).toBeNull();
+    expect(stopCheck(spent("1000"), 500)?.level).toBe("watch");
+    expect(stopCheck(spent("1500"), 500)).toEqual({ level: "stop", reason: "Spent 3x the target cost with no result" });
+    expect(stopCheck(spent("9000"), null)).toBeNull();
+  });
+  it("stops an ad whose results cost far too much, and keeps one near the target", () => {
+    expect(stopCheck(spent("2000", 2), 500)?.level).toBe("stop");
+    expect(stopCheck(spent("2000", 3), 500)).toBeNull();
+  });
+  it("marks such an ad as a loser, even alone and with few impressions", () => {
+    expect(judge([{ id: "a", metrics: spent("1500") }], 1000, 500).verdicts).toEqual({ a: "loser" });
+    expect(judge([{ id: "a", metrics: spent("1500") }]).verdicts).toEqual({ a: "learning" });
   });
 });
 

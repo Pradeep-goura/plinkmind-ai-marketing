@@ -9,7 +9,7 @@ const MIN_PASSWORD = 10;
 
 export default function SignupPage() {
   const status = useApi<{ open: boolean }>("/api/auth/signup");
-  const [form, setForm] = useState({ name: "", email: "", password: "", company: "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "" });
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [key]: e.target.value });
@@ -19,7 +19,7 @@ export default function SignupPage() {
     setBusy(true);
     setError(null);
     try {
-      await api("/api/auth/signup", { method: "POST", body: { ...form, company: form.company.trim() || null } });
+      await api("/api/auth/signup", { method: "POST", body: form });
       window.location.href = "/setup";
     } catch (err) {
       setError(err);
@@ -46,9 +46,6 @@ export default function SignupPage() {
             </Field>
             <Field label="Password" hint={`At least ${MIN_PASSWORD} characters.`}>
               <Input type="password" autoComplete="new-password" required minLength={MIN_PASSWORD} maxLength={200} value={form.password} onChange={set("password")} />
-            </Field>
-            <Field label="Company (optional)" hint="Your workspace is named after it. Leave it empty to use your name.">
-              <Input autoComplete="organization" maxLength={200} value={form.company} onChange={set("company")} />
             </Field>
             <ErrorBanner error={error} />
             <Button type="submit" busy={busy} className="w-full">Create account</Button>

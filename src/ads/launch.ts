@@ -18,7 +18,7 @@ import { getProject } from "./generate";
 import { adInsights, budgetOffset, createAd, createAdSet, createCampaign, createCreative, getAdAccount, graph, metaConfigOrThrow, MetaError, setStatus, uploadImage, uploadVideo, waitForVideo } from "./meta";
 import { startJob } from "./projects";
 import { agentLog } from "./log";
-import { judge, toMetrics } from "./scoring";
+import { judge, stopCheck, toMetrics } from "./scoring";
 import { currentWorkspace } from "@/workspace/context";
 
 const run = promisify(execFile);
@@ -141,6 +141,13 @@ export async function pauseCampaign(projectId: string) {
   await logActivity({ action: "Ads paused", detail: `${p.name}: campaign ${p.meta.campaignId}`, actor: "user" });
 }
 
+/** The most the owner wants to pay for one result (a sale or lead), for the stop rule. Null turns the rule off. */
+export async function setTargetCost(projectId: string, targetCpa: number | null) {
+  const p = await getProject(projectId);
+  const db = await getDb();
+  await db.update(schema.adProjects).set({ meta: { ...(p.meta ?? {}), targetCpa }, updatedAt: new Date() }).where(eq(schema.adProjects.id, p.id));
+}
+
 /** Pauses single ads, for example the ones results marked as losers. Pausing never adds spend. */
 export async function pauseAds(projectId: string, adIds: string[]) {
   const db = await getDb();
@@ -156,7 +163,7 @@ export async function pauseAds(projectId: string, adIds: string[]) {
 
 function lessonFor(ad: typeof schema.ads.$inferSelect, kind: "winner" | "loser", measure: string) {
   const m = ad.metrics!;
-  const stat = measure === "ROAS" ? `ROAS ${m.roas}` : measure === "cost per result" ? `cost per result ${m.cpa}` : `CTR ${(m.ctr * 100).toFixed(2)}%`;
+  const stat = measure === "ROAS" ? `ROAS ${m.roas}` : measure === "cost per result" ? (m.cpa ? `cost per result ${m.cpa}` : `spent ${m.spend} with no result`) : `CTR ${(m.ctr * 100).toFixed(2)}%`;
   return `${ad.format}/${ad.template} for "${ad.persona}", angle "${ad.angle}", hook "${ad.hook}" (${stat}${m.thumbstop ? `, thumbstop ${(m.thumbstop * 100).toFixed(0)}%` : ""})`;
 }
 
@@ -173,19 +180,20 @@ export async function syncResults(projectId: string) {
     const hit = insights.find((i) => i.ad_id === r.metaAdId);
     return { ...r, metrics: hit ? toMetrics(hit, now) : r.metrics };
   });
-  const { verdicts, measure } = judge(withMetrics.map((r) => ({ id: r.id, metrics: r.metrics })));
+  const { verdicts, measure } = judge(withMetrics.map((r) => ({ id: r.id, metrics: r.metrics })), 1000, p.meta?.targetCpa);
   const learnings: AdLearning[] = [...p.learnings];
   for (const r of withMetrics) {
     const verdict = verdicts[r.id];
     await db.update(schema.ads).set({ metrics: r.metrics, verdict, updatedAt: now }).where(eq(schema.ads.id, r.id));
-    if (measure && (verdict === "winner" || verdict === "loser") && !learnings.some((l) => l.adId === r.id && l.kind === verdict)) {
-      learnings.push({ at: now.toISOString(), kind: verdict, adId: r.id, summary: lessonFor(r, verdict, measure) });
+    const stopped = stopCheck(r.metrics, p.meta?.targetCpa)?.level === "stop";
+    if ((measure || stopped) && (verdict === "winner" || verdict === "loser") && !learnings.some((l) => l.adId === r.id && l.kind === verdict)) {
+      learnings.push({ at: now.toISOString(), kind: verdict, adId: r.id, summary: lessonFor(r, verdict, stopped ? "cost per result" : measure!) });
     }
   }
   await db.update(schema.adProjects).set({ learnings: learnings.slice(-40), meta: { ...(p.meta ?? {}), syncedAt: now.toISOString() }, updatedAt: now }).where(eq(schema.adProjects.id, p.id));
   const w = withMetrics.filter((r) => verdicts[r.id] === "winner").map((r) => `"${r.hook}"`);
   const l = withMetrics.filter((r) => verdicts[r.id] === "loser").length;
-  await agentLog(p.id, measure ? `Read results for ${insights.length} ad(s), judged by ${measure}. ${w.length ? `Winner: ${w.join(", ")}.` : "No clear winner yet."}${l ? ` ${l} loser(s) to pause.` : ""}` : `Read results for ${insights.length} ad(s). Not enough impressions to judge yet.`, "done");
+  await agentLog(p.id, measure ? `Read results for ${insights.length} ad(s), judged by ${measure}. ${w.length ? `Winner: ${w.join(", ")}.` : "No clear winner yet."}${l ? ` ${l} loser(s) to pause.` : ""}` : `Read results for ${insights.length} ad(s). Not enough impressions to compare them yet.${l ? ` ${l} to pause by your target cost.` : ""}`, "done");
   await logActivity({ action: "Ad results synced", detail: `${p.name}: ${insights.length} ads with results${measure ? `, judged by ${measure}` : ""}`, actor: "ads" });
   return { updated: insights.length, measure };
 }

@@ -40,16 +40,44 @@ export function toMetrics(row: InsightRow, now = new Date()): AdMetrics {
   };
 }
 
+/** An ad may spend this many times the target cost of one result before no result at all means stop. */
+export const STOP_AT = 3;
+const WATCH_AT = 2;
+/** With results, an ad this much dearer than the target is stopped too, once it has had a fair chance. */
+const TOO_DEAR = 1.5;
+
+/**
+ * The stop rule: compares one ad with the target cost per result the owner set. "stop" is advice; a person pauses the
+ * ad. Null when there is no target or nothing to say yet.
+ */
+export function stopCheck(m: AdMetrics | null | undefined, target: number | null | undefined): { level: "stop" | "watch"; reason: string } | null {
+  if (!m || !target || !(target > 0)) return null;
+  const times = Math.floor((m.spend / target) * 10) / 10;
+  if (!m.conversions) {
+    if (times >= STOP_AT) return { level: "stop", reason: `Spent ${times}x the target cost with no result` };
+    if (times >= WATCH_AT) return { level: "watch", reason: `Spent ${times}x the target cost with no result yet` };
+    return null;
+  }
+  const cost = m.spend / m.conversions;
+  if (times >= STOP_AT && cost > target * TOO_DEAR) return { level: "stop", reason: `Each result costs ${Math.round((cost / target) * 10) / 10}x the target` };
+  return null;
+}
+
 export type Verdict = "winner" | "loser" | "learning";
 
 /**
  * Compares ads that have enough impressions to judge. The measure is ROAS when sales are tracked,
  * then cost per result, then click-through rate. A winner beats the middle ad clearly; a loser trails it clearly.
+ * With a target cost per result, an ad the stop rule ends is a loser too, even when it is the only one.
  */
-export function judge(ads: { id: string; metrics: AdMetrics | null }[], minImpressions = 1000): { verdicts: Record<string, Verdict>; measure: string | null } {
+export function judge(ads: { id: string; metrics: AdMetrics | null }[], minImpressions = 1000, targetCpa: number | null = null): { verdicts: Record<string, Verdict>; measure: string | null } {
   const ready = ads.filter((a) => a.metrics && a.metrics.impressions >= minImpressions);
   const verdicts: Record<string, Verdict> = Object.fromEntries(ads.map((a) => [a.id, "learning" as Verdict]));
-  if (ready.length < 2) return { verdicts, measure: null };
+  const stop = () => {
+    for (const a of ads) if (stopCheck(a.metrics, targetCpa)?.level === "stop") verdicts[a.id] = "loser";
+    return verdicts;
+  };
+  if (ready.length < 2) return { verdicts: stop(), measure: null };
   const byRoas = ready.some((a) => (a.metrics!.roas ?? 0) > 0);
   const byCpa = !byRoas && ready.some((a) => a.metrics!.conversions > 0);
   const measure = byRoas ? "ROAS" : byCpa ? "cost per result" : "click-through rate";
@@ -62,5 +90,5 @@ export function judge(ads: { id: string; metrics: AdMetrics | null }[], minImpre
     if (mid > 0 ? s >= mid * 1.25 && s === best : s > 0 && s === best) verdicts[a.id] = "winner";
     else if (mid > 0 && s <= mid * 0.6) verdicts[a.id] = "loser";
   }
-  return { verdicts, measure };
+  return { verdicts: stop(), measure };
 }

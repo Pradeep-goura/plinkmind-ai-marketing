@@ -274,9 +274,9 @@ export async function chat(req: ChatRequest, cfg?: LlmConfig): Promise<ChatRespo
 }
 
 /** Sends a tiny real request. Used by the "Test connection" button. */
-export async function testLlmConnection(slot: "main" | "backup" = "main") {
+export async function testLlmConnection(which: "main" | "backup" | LlmConfig = "main") {
   const started = Date.now();
   // Each provider is tested on its own, so a working backup never hides a broken main one.
-  const res = await chatWith(await getLlmConfig(slot), { system: "Reply with the single word OK.", messages: [{ role: "user", content: "Connection test" }], maxTokens: 20, signal: AbortSignal.timeout(30000) });
+  const res = await chatWith(typeof which === "string" ? await getLlmConfig(which) : which, { system: "Reply with the single word OK.", messages: [{ role: "user", content: "Connection test" }], maxTokens: 20, signal: AbortSignal.timeout(30000) });
   return { ok: true, model: res.model, reply: res.text.slice(0, 40), ms: Date.now() - started };
 }

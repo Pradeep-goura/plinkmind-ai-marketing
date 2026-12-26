@@ -5,7 +5,7 @@ import { logActivity } from "@/lib/activity";
 import { rateLimit } from "@/lib/rate-limit";
 import { getSetting, setSetting } from "@/lib/settings";
 import { AD_FORMATS, getProject } from "@/ads/generate";
-import { goLive, launchAds, pauseAds, pauseCampaign, syncResults } from "@/ads/launch";
+import { goLive, launchAds, pauseAds, pauseCampaign, setTargetCost, syncResults } from "@/ads/launch";
 import { startGenerate, startJob, startRemix, startResearch, startScan } from "@/ads/projects";
 import { runCommand } from "@/ads/command";
 import { deleteCreator, generateCreators, makePortrait, updateCreator } from "@/ads/creators";
@@ -119,6 +119,11 @@ export const POST = route<{ id: string; action: string }>(async (req, { id, acti
     case "creator-delete": {
       const { creatorId } = await parseBody(req, z.object({ creatorId: z.string().uuid() }));
       await deleteCreator(id, creatorId);
+      return { ok: true };
+    }
+    case "target": {
+      const { targetCpa } = await parseBody(req, z.object({ targetCpa: z.number().positive("Enter a cost above 0.").max(1e9).nullable() }));
+      await setTargetCost(id, targetCpa);
       return { ok: true };
     }
     case "results": {

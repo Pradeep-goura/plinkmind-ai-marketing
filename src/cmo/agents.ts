@@ -17,6 +17,7 @@ import { fitDays } from "./weekly/week";
 import { IMAGE_PROMPT_GUIDE, STOCK_QUERY_GUIDE, VIDEO_PROMPT_GUIDE } from "@/media/visual-prompts";
 import { currentWorkspace } from "@/workspace/context";
 import { background } from "@/ai/compact";
+import { skillText } from "@/ai/skills";
 import { styleText } from "@/instagram/guide";
 import { contactSheet } from "@/instagram/read";
 
@@ -156,6 +157,7 @@ export async function strategistPlan(opts: { goal: string; feedback?: string | n
 ${STRATEGY_PLAYBOOK}
 ${BRAND_PLAYBOOK}
 ${HOOK_PLAYBOOK}
+${skillText(opts.goal)}
 Rules:
 - The goal comes first. If it names what to make or how many ("one reel", "5 memes"), plan exactly that and nothing else. Otherwise choose the smallest set that reaches the goal.
 - Only these channels exist: ${opts.channels.join(", ")}. Instagram suits reels, stories, carousels and visual posts; LinkedIn suits B2B proof, carousels, explainers and thought leadership; "devto" (dev.to) and "blog" (the company blog) take SEO articles only.

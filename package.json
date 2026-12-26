@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "setup": "node scripts/setup-env.mjs",
+    "first-run": "npm run setup && npm run build && npm start",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
