@@ -8,7 +8,7 @@ export default defineConfig({
     testTimeout: 30000,
     hookTimeout: 60000,
     pool: "forks",
-    setupFiles: ["./tests/helpers/stub-openverse.ts"],
+    setupFiles: ["./tests/helpers/own-folder.ts", "./tests/helpers/stub-openverse.ts"],
     env: {
       DATABASE_URL: process.env.TEST_DATABASE_URL || "memory://",
       AUTH_SECRET: "test-secret-for-automated-tests-only",

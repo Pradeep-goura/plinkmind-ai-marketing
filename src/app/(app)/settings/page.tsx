@@ -1,11 +1,17 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useEffect, useState } from "react";
 import { api, formatDate, useApi } from "@/lib/client";
-import { Button, ErrorBanner, Field, Input, Loading, Notice, PageHeader, Panel, Select, Tabs, Textarea, useToast } from "@/components/ui";
-import { BufferSettings } from "@/components/buffer-settings";
-import { CanvaSettings } from "@/components/canva-settings";
-import { VoiceSettings } from "@/components/voice-settings";
+import { Button, ErrorBanner, Field, FormErrors, Input, Loading, Notice, PageHeader, Panel, Select, Tabs, Textarea, useToast } from "@/components/ui";
+
+// Each of these loads with the tab that shows it.
+const loading = () => <Loading />;
+const BufferSettings = dynamic(() => import("@/components/buffer-settings").then((m) => m.BufferSettings), { loading });
+const CanvaSettings = dynamic(() => import("@/components/canva-settings").then((m) => m.CanvaSettings), { loading });
+const VoiceSettings = dynamic(() => import("@/components/voice-settings").then((m) => m.VoiceSettings), { loading });
+const SecuritySettings = dynamic(() => import("@/components/security-settings").then((m) => m.SecuritySettings), { loading });
+const TrashList = dynamic(() => import("@/components/trash-list").then((m) => m.TrashList), { loading });
 
 /** A second AI provider that takes over when the main one is busy, down or out of its free allowance. */
 function BackupLlm({ data, busy, save }: { data: any; busy: string | null; save: (key: string, body: object, done?: string) => Promise<void> }) {
@@ -41,6 +47,9 @@ function KeyState({ has, env }: { has: boolean; env?: boolean }) {
   return <>{has ? (env ? "A key is set in the server's environment." : "A key is saved and encrypted. Leave blank to keep it.") : "No key saved yet."}</>;
 }
 
+/** Fields that show their own error. Any other error is explained at the top of the page. */
+const NAMED = ["meta.accessToken", "meta.adAccountId", "meta.pageId", "meta.instagramUserId", "meta.apiVersion", "meta.adLibraryCountries", "whatsapp.token", "whatsapp.phoneNumberId", "whatsapp.ownerPhone", "whatsapp.appSecret", "whatsapp.verifyToken", "whatsapp.templateName", "whatsapp.templateLang", ...["maxTasksPerWorkflow", "tokenBudgetPerWorkflow", "dailyTokenLimit", "taskTimeoutSec", "maxToolIterations", "maxRevisions", "maxConcurrentTasks", "maxInfoRequests", "maxOutputTokens", "maxAiClipsPerDay", "maxDailyAdBudget"].map((k) => `limits.${k}`)];
+
 export default function SettingsPage() {
   const { data, error, loading, reload } = useApi<any>("/api/settings");
   const [tab, setTab] = useState("ai");
@@ -56,13 +65,13 @@ export default function SettingsPage() {
   const [brand, setBrand] = useState({ primary: "", ink: "" });
   const [busy, setBusy] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<unknown>(null);
-  const { toast, toastNode } = useToast();
+  const { toast } = useToast();
 
   // Links open a tab with ?tab=, such as the setup checklist. Canva sends the owner back with ?tab=cmo&canva=connected.
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const wanted = q.get("tab") ?? "";
-    if (!["ai", "cmo", "media", "limits", "brand", "audit"].includes(wanted)) return;
+    if (!["ai", "cmo", "media", "limits", "brand", "security", "deleted", "audit"].includes(wanted)) return;
     setTab(wanted);
     if (wanted === "cmo" && q.get("canva") === "connected") toast("Canva connected");
     window.history.replaceState(null, "", "/settings");
@@ -100,14 +109,13 @@ export default function SettingsPage() {
     }
   }
   const limitField = (key: string, label: string, hint?: string) => (
-    <Field label={label} hint={hint}><Input type="number" value={limits[key]} onChange={(e) => setLimits({ ...limits, [key]: e.target.value })} /></Field>
+    <Field label={label} hint={hint} name={`limits.${key}`}><Input type="number" value={limits[key]} onChange={(e) => setLimits({ ...limits, [key]: e.target.value })} /></Field>
   );
 
   return (
-    <>
-      {toastNode}
+    <FormErrors error={saveError} names={NAMED}>
       <PageHeader title="Settings" description="API keys stay on the server. They are encrypted when saved, and never sent back to your browser." />
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: "ai", label: "AI provider" }, { id: "cmo", label: "AI CMO and WhatsApp" }, { id: "media", label: "Images, video, search and publishing" }, { id: "limits", label: "Usage and approval" }, { id: "brand", label: "Brand" }, { id: "audit", label: "Audit log" }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ id: "ai", label: "AI provider" }, { id: "cmo", label: "AI CMO and WhatsApp" }, { id: "media", label: "Images, video, search and publishing" }, { id: "limits", label: "Usage and approval" }, { id: "brand", label: "Brand" }, { id: "security", label: "Login security" }, { id: "deleted", label: "Recently deleted" }, { id: "audit", label: "Audit log" }]} />
       <div className="mb-3"><ErrorBanner error={saveError} /></div>
 
       {tab === "ai" && (
@@ -206,14 +214,14 @@ export default function SettingsPage() {
                     <li>For competitor ads, your Facebook account must also confirm its identity at facebook.com/ID.</li>
                   </ol>
                 </details>
-                <Field label="Access token" hint={<KeyState has={data.meta.hasToken} env={data.meta.hasToken && !data.meta.tokenSavedHere} />}><Input type="password" autoComplete="off" value={meta.accessToken} onChange={(e) => setMeta({ ...meta, accessToken: e.target.value })} /></Field>
+                <Field name="meta.accessToken" label="Access token" hint={<KeyState has={data.meta.hasToken} env={data.meta.hasToken && !data.meta.tokenSavedHere} />}><Input type="password" autoComplete="off" value={meta.accessToken} onChange={(e) => setMeta({ ...meta, accessToken: e.target.value })} /></Field>
                 <div className="grid sm:grid-cols-2 gap-3">
-                  <Field label="Ad account ID"><Input value={meta.adAccountId} onChange={(e) => setMeta({ ...meta, adAccountId: e.target.value })} placeholder="act_1234567890" /></Field>
-                  <Field label="Facebook Page ID"><Input value={meta.pageId} onChange={(e) => setMeta({ ...meta, pageId: e.target.value })} /></Field>
-                  <Field label="Instagram account ID (optional)" hint="Shows ads from your Instagram account, and lets the agents study other accounts. Without it, Meta uses the Page for ads."><Input value={meta.instagramUserId} onChange={(e) => setMeta({ ...meta, instagramUserId: e.target.value })} /></Field>
-                  <Field label="Graph API version" hint="Change only if Meta says this version is no longer supported."><Input value={meta.apiVersion} onChange={(e) => setMeta({ ...meta, apiVersion: e.target.value })} placeholder="v26.0" /></Field>
+                  <Field name="meta.adAccountId" label="Ad account ID"><Input value={meta.adAccountId} onChange={(e) => setMeta({ ...meta, adAccountId: e.target.value })} placeholder="act_1234567890" /></Field>
+                  <Field name="meta.pageId" label="Facebook Page ID"><Input value={meta.pageId} onChange={(e) => setMeta({ ...meta, pageId: e.target.value })} /></Field>
+                  <Field name="meta.instagramUserId" label="Instagram account ID (optional)" hint="Shows ads from your Instagram account, and lets the agents study other accounts. Without it, Meta uses the Page for ads."><Input value={meta.instagramUserId} onChange={(e) => setMeta({ ...meta, instagramUserId: e.target.value })} /></Field>
+                  <Field name="meta.apiVersion" label="Graph API version" hint="Change only if Meta says this version is no longer supported."><Input value={meta.apiVersion} onChange={(e) => setMeta({ ...meta, apiVersion: e.target.value })} placeholder="v26.0" /></Field>
                 </div>
-                <Field label="Countries for competitor ad search" hint="Meta's Ad Library API only lists ordinary ads that ran in the EU, so use EU countries."><Input value={meta.adLibraryCountries} onChange={(e) => setMeta({ ...meta, adLibraryCountries: e.target.value })} /></Field>
+                <Field name="meta.adLibraryCountries" label="Countries for competitor ad search" hint="Meta's Ad Library API only lists ordinary ads that ran in the EU, so use EU countries."><Input value={meta.adLibraryCountries} onChange={(e) => setMeta({ ...meta, adLibraryCountries: e.target.value })} /></Field>
                 {data.meta.problem && <Notice tone="warn">{data.meta.problem}</Notice>}
                 <div className="flex gap-2 flex-wrap">
                   <Button type="submit" busy={busy === "meta"}>Save Meta Ads</Button>
@@ -310,6 +318,8 @@ export default function SettingsPage() {
         </Panel>
       )}
 
+      {tab === "security" && <SecuritySettings />}
+      {tab === "deleted" && <TrashList />}
       {tab === "audit" && (
         <Panel title="Your recent actions" flush>
           {data.audit.length === 0 ? <p className="px-5 pb-4 text-sm text-ink-2">Nothing logged yet.</p> : (
@@ -319,7 +329,7 @@ export default function SettingsPage() {
           )}
         </Panel>
       )}
-    </>
+    </FormErrors>
   );
 }
 
@@ -470,15 +480,15 @@ function CmoSettings({ data, busy, save, toast }: { toast: (text: string) => voi
               <li>Send any message to the bot&apos;s number, then test it on the Integrations page.</li>
             </ol>
           </details>
-          <Field label="Access token" hint={data.whatsapp.hasToken ? "A token is saved." : "Not set."}><Input type="password" autoComplete="off" value={wa.token} onChange={(e) => setWa({ ...wa, token: e.target.value })} /></Field>
-          <Field label="Phone number ID"><Input value={wa.phoneNumberId} onChange={(e) => setWa({ ...wa, phoneNumberId: e.target.value })} /></Field>
-          <Field label="Your WhatsApp number" hint="With the country code, such as 919876543210."><Input value={wa.ownerPhone} onChange={(e) => setWa({ ...wa, ownerPhone: e.target.value })} /></Field>
-          <Field label="App secret" hint={data.whatsapp.hasAppSecret ? "Saved. Used to check that messages really come from Meta." : "Needed to receive messages."}><Input type="password" autoComplete="off" value={wa.appSecret} onChange={(e) => setWa({ ...wa, appSecret: e.target.value })} /></Field>
-          <Field label="Verify token" hint={data.whatsapp.hasVerifyToken ? "Saved." : "Any long random word. Enter the same one in Meta's webhook settings."}><Input type="password" autoComplete="off" value={wa.verifyToken} onChange={(e) => setWa({ ...wa, verifyToken: e.target.value })} /></Field>
+          <Field name="whatsapp.token" label="Access token" hint={data.whatsapp.hasToken ? "A token is saved." : "Not set."}><Input type="password" autoComplete="off" value={wa.token} onChange={(e) => setWa({ ...wa, token: e.target.value })} /></Field>
+          <Field name="whatsapp.phoneNumberId" label="Phone number ID"><Input value={wa.phoneNumberId} onChange={(e) => setWa({ ...wa, phoneNumberId: e.target.value })} /></Field>
+          <Field name="whatsapp.ownerPhone" label="Your WhatsApp number" hint="With the country code, such as 919876543210."><Input value={wa.ownerPhone} onChange={(e) => setWa({ ...wa, ownerPhone: e.target.value })} /></Field>
+          <Field name="whatsapp.appSecret" label="App secret" hint={data.whatsapp.hasAppSecret ? "Saved. Used to check that messages really come from Meta." : "Needed to receive messages."}><Input type="password" autoComplete="off" value={wa.appSecret} onChange={(e) => setWa({ ...wa, appSecret: e.target.value })} /></Field>
+          <Field name="whatsapp.verifyToken" label="Verify token" hint={data.whatsapp.hasVerifyToken ? "Saved." : "Any long random word. Enter the same one in Meta's webhook settings."}><Input type="password" autoComplete="off" value={wa.verifyToken} onChange={(e) => setWa({ ...wa, verifyToken: e.target.value })} /></Field>
           <Field label="Webhook address for Meta" hint="Copy this into WhatsApp, then Configuration."><Input readOnly value={webhook || "Save the public address first"} /></Field>
           <div className="grid sm:grid-cols-2 gap-3">
-            <Field label="Reminder template (optional)" hint="An approved template that asks you to reply, used after 24 hours of silence."><Input value={wa.templateName} onChange={(e) => setWa({ ...wa, templateName: e.target.value })} placeholder="hello_world" /></Field>
-            <Field label="Template language"><Input value={wa.templateLang} onChange={(e) => setWa({ ...wa, templateLang: e.target.value })} /></Field>
+            <Field name="whatsapp.templateName" label="Reminder template (optional)" hint="An approved template that asks you to reply, used after 24 hours of silence."><Input value={wa.templateName} onChange={(e) => setWa({ ...wa, templateName: e.target.value })} placeholder="hello_world" /></Field>
+            <Field name="whatsapp.templateLang" label="Template language"><Input value={wa.templateLang} onChange={(e) => setWa({ ...wa, templateLang: e.target.value })} /></Field>
           </div>
           {data.whatsapp.problem && <Notice tone="warn">{data.whatsapp.problem}</Notice>}
           <Button type="submit" busy={busy === "whatsapp"}>Save WhatsApp</Button>

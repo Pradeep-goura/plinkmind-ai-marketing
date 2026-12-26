@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { ApiError, route } from "@/lib/api";
+import { requireFlag } from "@/lib/flags";
 import { rateLimit } from "@/lib/rate-limit";
 import { decidePost, publish, say, takeBack } from "@/cmo/engine";
 import { inBuffer, removeFromBuffer, withPost } from "@/buffer/queue";
@@ -25,6 +26,7 @@ export const POST = route<{ postId: string; action: string }>(async (_req, { pos
   }
   if (action === "publish-now") {
     rateLimit("cmo-publish", 10, 60000);
+    await requireFlag("publishing");
     if (!post.resourceId) throw new ApiError(400, "This post is not finished yet.", "NOT_READY");
     if (["published", "sent_manual"].includes(post.status)) throw new ApiError(400, "This post has already gone out.", "LOCKED");
     if (inBuffer(post)) throw new ApiError(400, "This post is in Buffer. Take it back first, so that it does not go out twice.", "LOCKED");

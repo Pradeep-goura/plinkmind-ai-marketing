@@ -1,7 +1,7 @@
 // Simple in-memory limiter, suitable for one server. Inside a workspace each workspace has its own counts,
 // so one busy workspace never blocks another; outside one (login, sign-up) the key alone counts.
 import { tryCurrentWorkspace } from "@/workspace/context";
-import { ApiError } from "./api";
+import { ApiError } from "./api-error";
 
 const hits = new Map<string, number[]>();
 

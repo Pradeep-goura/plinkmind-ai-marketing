@@ -3,6 +3,7 @@
 // call must be signed with that workspace's Meta app secret. Messages for a number no workspace saved are ignored.
 import { NextResponse, type NextRequest } from "next/server";
 import { safeEqual } from "@/lib/crypto";
+import { captureError } from "@/lib/errors";
 import { getWhatsAppConfig } from "@/lib/settings";
 import { handleInbound } from "@/cmo/concierge";
 import { inboundByNumber, validSignature, type Inbound } from "@/cmo/whatsapp";
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest) {
   for (const { ws, messages } of targets.values()) {
     if (!messages.length) continue;
     void runInWorkspace(ws, async () => {
-      for (const m of messages) await handleInbound(m).catch((err) => console.error("[whatsapp]", err instanceof Error ? err.message : err));
+      for (const m of messages) await handleInbound(m).catch((err) => captureError(err, "whatsapp", ws.id));
     });
   }
   return NextResponse.json({ ok: true });

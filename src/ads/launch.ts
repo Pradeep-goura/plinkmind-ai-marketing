@@ -11,6 +11,7 @@ import { getDb, schema } from "@/db";
 import type { AdLearning } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
 import { ApiError } from "@/lib/api";
+import { requireFlag } from "@/lib/flags";
 import { getLimits } from "@/lib/settings";
 import { getStorage } from "@/lib/storage";
 import { findFfmpeg } from "@/media/video";
@@ -46,6 +47,7 @@ export type LaunchInput = { adIds: string[]; dailyBudget: number; countries: str
 
 /** Checks everything that can be checked before any request goes to Meta. */
 export async function prepareLaunch(projectId: string, input: LaunchInput) {
+  await requireFlag("adLaunch");
   const p = await getProject(projectId);
   const limits = await getLimits();
   if (!(input.dailyBudget > 0)) throw new ApiError(400, "Enter a daily budget above 0.", "VALIDATION");
@@ -118,6 +120,7 @@ export async function launchAds(projectId: string, input: LaunchInput) {
 
 /** Turns spending on. The person must confirm the exact daily budget shown to them. */
 export async function goLive(projectId: string, confirmBudget: number) {
+  await requireFlag("adLaunch");
   const p = await getProject(projectId);
   if (!p.meta?.campaignId) throw new ApiError(400, "Launch some ads first.", "VALIDATION");
   if (Number(confirmBudget) !== p.meta.dailyBudget) throw new ApiError(400, `Confirm the daily budget of ${p.meta.dailyBudget} to go live.`, "CONFIRM_BUDGET");

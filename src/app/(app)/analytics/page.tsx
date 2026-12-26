@@ -99,7 +99,7 @@ export default function AnalyticsPage() {
   const { data, error, loading, reload } = useApi<any>(`/api/analytics${query ? `?${query}` : ""}`);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
-  const { toast, toastNode } = useToast();
+  const { toast } = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
 
   async function run(key: string, fn: () => Promise<any>, done?: (r: any) => string) {
@@ -126,7 +126,6 @@ export default function AnalyticsPage() {
 
   return (
     <>
-      {toastNode}
       <PageHeader title="Marketing Analytics" description="Your real numbers, from reports you import. Nothing here is estimated." />
       <div className="mb-3"><ErrorBanner error={actionError} /></div>
       {loading && !data ? <Loading /> : error && !data ? <ErrorBanner error={error} onRetry={reload} /> : (
@@ -175,7 +174,7 @@ export default function AnalyticsPage() {
                   {data.imports.map((i: any) => (
                     <li key={i.id} className="flex justify-between gap-2 items-start">
                       <span className="min-w-0 break-words">{i.filename}{i.isSample && <span className="ml-1 text-xs font-semibold bg-warn-soft text-warn rounded px-1">Sample</span>}<span className="block text-[13px] text-ink-3">{i.rowCount} values, {formatDate(i.createdAt)}</span></span>
-                      <Button small variant="ghost" busy={busy === i.id} onClick={() => run(i.id, () => api(`/api/analytics?importId=${i.id}`, { method: "DELETE" }), () => "Import removed")}>Remove</Button>
+                      <Button small variant="ghost" busy={busy === i.id} onClick={() => run(i.id, async () => { const { undo } = await api<{ undo: string }>(`/api/analytics?importId=${i.id}`, { method: "DELETE" }); toast({ text: "Import removed", undo, onUndone: reload }); })}>Remove</Button>
                     </li>
                   ))}
                 </ul>

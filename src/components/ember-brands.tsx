@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, formatDate, useApi } from "@/lib/client";
-import { Button, Empty, ErrorBanner, Field, Input, Loading, Panel } from "@/components/ui";
+import { Button, Empty, ErrorBanner, Field, FormErrors, Input, Loading, Panel } from "@/components/ui";
 import { AdBadge, AGENT_NAME, BUSY_STATES } from "@/components/ads-ui";
 import { AgentAvatar } from "@/components/agent-console";
 import { AccountFields } from "@/components/instagram-style";
@@ -44,7 +44,8 @@ export function EmberBrands() {
       <div className="grid lg:grid-cols-[1fr_1.1fr] gap-4 items-start">
         <Panel title="Add a brand">
           <form onSubmit={submit} className="space-y-3">
-            <Field label="Website"><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="plinkmind.tech" required /></Field>
+            <FormErrors error={formError} names={["url"]}>
+            <Field label="Website" name="url"><Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="plinkmind.tech" required /></Field>
             <p className="text-[13px] text-ink-3">That is all the team needs. It finds your competitors and Instagram accounts and studies them by itself.</p>
             <details className="rounded-xl border border-line px-3 py-2">
               <summary className="cursor-pointer text-sm font-semibold">I already know some competitors or accounts (optional)</summary>
@@ -55,10 +56,11 @@ export function EmberBrands() {
             </details>
             <ErrorBanner error={formError} />
             <Button type="submit" busy={busy}>Start with this website</Button>
+            </FormErrors>
           </form>
           <ol className="mt-5 grid grid-cols-2 gap-2 text-[13px]">
             {["Reads your website", "Finds 5 competitors", "Shows what to fix", "Plans and makes posts and ads", "You confirm every budget", "Reports every week"].map((t, i) => (
-              <li key={t} className="flex items-center gap-2 rounded-xl border border-line px-3 py-2"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-ultra-soft text-[11px] font-bold text-white">{i + 1}</span>{t}</li>
+              <li key={t} className="flex items-center gap-2 rounded-xl border border-line px-3 py-2"><span className="flex h-5 w-5 items-center justify-center rounded-full bg-ultra-soft text-[11px] font-bold text-ink">{i + 1}</span>{t}</li>
             ))}
           </ol>
         </Panel>

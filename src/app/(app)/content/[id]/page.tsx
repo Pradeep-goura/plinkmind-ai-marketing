@@ -25,7 +25,7 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
   const [regenId, setRegenId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
-  const { toast, toastNode } = useToast();
+  const { toast } = useToast();
   const item = data?.item;
   const version = item?.version;
 
@@ -62,7 +62,6 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
 
   return (
     <>
-      {toastNode}
       <Link href="/content" className="text-sm font-semibold text-ultra hover:underline">Content Studio</Link>
       <div className="grid lg:grid-cols-[1fr_320px] gap-4 mt-2 items-start">
         <div className="space-y-3 min-w-0">
@@ -161,7 +160,7 @@ export default function ContentItemPage({ params }: { params: Promise<{ id: stri
                   <li key={m} className="relative group">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={`/api/resources/${m}/file`} alt="" className="rounded-md aspect-square object-cover w-full" />
-                    <button aria-label="Remove image" onClick={() => run("m", () => patch({ mediaResourceIds: media.filter((x) => x !== m) }))} className="absolute top-0.5 right-0.5 bg-ink text-white rounded px-1 text-xs">×</button>
+                    <button aria-label="Remove image" onClick={() => run("m", () => patch({ mediaResourceIds: media.filter((x) => x !== m) }))} className="absolute top-0.5 right-0.5 bg-rail text-white rounded px-1 text-xs">×</button>
                   </li>
                 ))}
               </ul>

@@ -66,7 +66,7 @@ export default function CalendarPage() {
                           <ul className="space-y-1">
                             {items.map((item) => (
                               <li key={item.id}>
-                                <Link href={item.href ?? `/content/${item.id}`} title={`${typeLabel(item.contentType)}: ${item.title}`} className={`block rounded px-1.5 py-0.5 text-xs font-medium truncate ${item.publicationStatus === "published" ? "bg-good-soft text-good" : "bg-ultra-soft text-ultra-dark"}`}>{item.picture && <img src={item.picture} alt="" loading="lazy" className="mb-0.5 h-10 w-full rounded object-cover" />}{item.href ? `${typeLabel(item.contentType)}: ` : ""}{item.title}</Link>
+                                <Link href={item.href ?? `/content/${item.id}`} title={`${typeLabel(item.contentType)}: ${item.title}`} className={`block rounded px-1.5 py-0.5 text-xs font-medium truncate ${item.publicationStatus === "published" ? "bg-good-soft text-good" : "bg-ultra-soft text-ultra-text"}`}>{item.picture && <img src={item.picture} alt="" loading="lazy" className="mb-0.5 h-10 w-full rounded object-cover" />}{item.href ? `${typeLabel(item.contentType)}: ` : ""}{item.title}</Link>
                               </li>
                             ))}
                           </ul>

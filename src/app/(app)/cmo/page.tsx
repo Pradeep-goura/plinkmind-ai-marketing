@@ -28,7 +28,7 @@ const MISSION_LABEL: Record<string, string> = { planning: "Planning", replanning
 const POST_LABEL: Record<string, string> = { planned: "Planned", drafting: "Being made", awaiting_approval: "Needs your approval", scheduled: "Scheduled", in_buffer: "In Buffer", published: "Posted", sent_manual: "Sent to you", skipped: "Skipped", failed: "Failed" };
 
 function Pill({ text, tone = "idle" }: { text: string; tone?: "idle" | "good" | "warn" | "bad" | "live" }) {
-  const cls = { idle: "bg-idle-soft text-idle", good: "bg-good-soft text-good", warn: "bg-warn-soft text-warn", bad: "bg-bad-soft text-bad", live: "bg-ultra-soft text-white" }[tone];
+  const cls = { idle: "bg-idle-soft text-idle", good: "bg-good-soft text-good", warn: "bg-warn-soft text-warn", bad: "bg-bad-soft text-bad", live: "bg-ultra-soft text-ink" }[tone];
   return <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-semibold ${cls}`}>{tone === "live" && <span className="h-1.5 w-1.5 rounded-full bg-ultra agent-live" />}{text}</span>;
 }
 
@@ -43,7 +43,7 @@ export default function CmoPage() {
   const [brandId, setBrandId] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
-  const { toast, toastNode } = useToast();
+  const { toast } = useToast();
 
   useEffect(() => {
     if (!selected && data?.missions?.length) setSelected(data.missions[0].id);
@@ -86,7 +86,6 @@ export default function CmoPage() {
 
   return (
     <>
-      {toastNode}
       <header className="mb-6 max-w-3xl">
         <p className="text-[12px] uppercase tracking-[0.14em] text-ink-3">AI CMO · a team of {AGENTS.length} agents</p>
         <h1 className="mt-2 text-[44px] sm:text-[60px] font-light tracking-tight leading-[1.02]">Give a goal.<br /><span className="text-ultra">The team does the rest.</span></h1>
@@ -279,7 +278,7 @@ function Mission({ id, onChanged, toast }: { id: string; onChanged: () => void; 
               const human = e.kind === "human";
               return (
                 <li key={i} className="feed-in flex gap-2.5">
-                  <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${e.kind === "error" ? "bg-bad-soft text-bad" : human ? "bg-plane-2 text-ink" : "bg-ultra-soft text-white"}`}><Icon size={14} aria-hidden /></span>
+                  <span className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${e.kind === "error" ? "bg-bad-soft text-bad" : human ? "bg-plane-2 text-ink" : "bg-ultra-soft text-ink"}`}><Icon size={14} aria-hidden /></span>
                   <div className="min-w-0">
                     <p className="text-[12px] text-ink-3"><strong className="text-ink">{e.agent}</strong>{e.to ? ` → ${e.to}` : ""} · {time(e.at)}</p>
                     <p className={`text-[14px] whitespace-pre-line ${e.kind === "error" ? "text-bad" : e.kind === "done" ? "text-ink" : "text-ink-2"}`}>{e.text}</p>

@@ -4,12 +4,13 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, lt, ne, sql } from "drizzle-orm";
 import { getMainDb } from "@/db/main";
 import { adminSettings, users, workspaces, type User, type WorkspaceRow } from "@/db/main-schema";
-import { ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api-error";
 import { OWNER, isWorkspaceId, type Workspace } from "@/workspace/context";
 import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH, checkPassword, hashPassword } from "./passwords";
+import { checkSecondStep, removeTwoFactor } from "./two-factor";
 
-/** A user as the rest of the app sees it: everything but the password hash. */
-export type AccountUser = Omit<User, "passwordHash">;
+/** A user as the rest of the app sees it: everything but the password hash and the two-step login secrets. */
+export type AccountUser = Omit<User, "passwordHash" | "totpSecret" | "totpLastStep" | "recoveryHashes">;
 
 const SIGNUP_OPEN_KEY = "signupOpen";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -22,7 +23,7 @@ export function normalizeEmail(email: string): string {
 }
 
 function publicUser(user: User): AccountUser {
-  const { passwordHash: _hidden, ...rest } = user;
+  const { passwordHash: _hash, totpSecret: _secret, totpLastStep: _step, recoveryHashes: _codes, ...rest } = user;
   return rest;
 }
 
@@ -35,7 +36,7 @@ function isUniqueViolation(err: unknown): boolean {
 
 function checkNewPassword(password: string) {
   if (password.length < MIN_PASSWORD_LENGTH) {
-    throw new ApiError(400, `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`, "PASSWORD_TOO_SHORT");
+    throw new ApiError(400, `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`, "PASSWORD_TOO_SHORT", { password: `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.` });
   }
   if (password.length > MAX_PASSWORD_LENGTH) {
     throw new ApiError(400, `Use a password of at most ${MAX_PASSWORD_LENGTH} characters.`, "PASSWORD_TOO_LONG");
@@ -63,14 +64,14 @@ export async function signUp(input: { name: string; email: string; password: str
   if (!(await getSignupOpen())) throw new ApiError(403, "Sign-up is closed right now.", "SIGNUP_CLOSED");
   const name = input.name.trim();
   const email = normalizeEmail(input.email);
-  if (!name || name.length > 100) throw new ApiError(400, "Enter your name (up to 100 characters).", "BAD_NAME");
-  if (email.length > 254 || !EMAIL.test(email)) throw new ApiError(400, "Enter a valid email address.", "BAD_EMAIL");
+  if (!name || name.length > 100) throw new ApiError(400, "Enter your name (up to 100 characters).", "BAD_NAME", { name: "Enter your name (up to 100 characters)." });
+  if (email.length > 254 || !EMAIL.test(email)) throw new ApiError(400, "Enter a valid email address.", "BAD_EMAIL", { email: "Enter a valid email address." });
   checkNewPassword(input.password);
   const workspaceName = (input.company?.trim() || name).slice(0, 200);
 
   const db = await getMainDb();
   const [taken] = await db.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${email}`);
-  if (taken) throw new ApiError(409, "An account with this email already exists.", "EMAIL_TAKEN");
+  if (taken) throw new ApiError(409, "An account with this email already exists.", "EMAIL_TAKEN", { email: "An account with this email already exists." });
 
   const passwordHash = await hashPassword(input.password);
   try {
@@ -84,7 +85,7 @@ export async function signUp(input: { name: string; email: string; password: str
     });
   } catch (err) {
     // Two sign-ups with the same email at the same moment: the database lets only one through.
-    if (isUniqueViolation(err)) throw new ApiError(409, "An account with this email already exists.", "EMAIL_TAKEN");
+    if (isUniqueViolation(err)) throw new ApiError(409, "An account with this email already exists.", "EMAIL_TAKEN", { email: "An account with this email already exists." });
     throw err;
   }
 }
@@ -105,7 +106,7 @@ export async function nameWorkspaceAfterCompany(workspaceId: string, company: st
 // Unknown emails still spend the time of one password check, so timing does not reveal who has an account.
 let decoyHash: Promise<string> | undefined;
 
-export async function logIn(email: string, password: string): Promise<{ user: AccountUser; workspace: WorkspaceRow }> {
+export async function logIn(email: string, password: string, code?: string): Promise<{ user: AccountUser; workspace: WorkspaceRow }> {
   const bad = () => new ApiError(401, "That email or password is incorrect.", "BAD_LOGIN");
   const db = await getMainDb();
   const [user] = await db
@@ -128,6 +129,7 @@ export async function logIn(email: string, password: string): Promise<{ user: Ac
   if (workspace.status !== "active") {
     throw new ApiError(403, "This workspace has been turned off. Ask the admin for help.", "WORKSPACE_DISABLED");
   }
+  await checkSecondStep(user, code);
   const [touched] = await db.update(workspaces).set({ lastActiveAt: new Date() }).where(eq(workspaces.id, workspace.id)).returning();
   return { user: publicUser(user), workspace: touched ?? workspace };
 }
@@ -136,9 +138,9 @@ export async function logIn(email: string, password: string): Promise<{ user: Ac
  * Logs in like `logIn`, after bringing the owner's account in line with ADMIN_EMAIL and ADMIN_PASSWORD in
  * `.env.local`: changing either there never locks the owner out, and the old password stops working at once.
  */
-export async function logInAccount(email: string, password: string): Promise<{ user: AccountUser; workspace: WorkspaceRow }> {
+export async function logInAccount(email: string, password: string, code?: string): Promise<{ user: AccountUser; workspace: WorkspaceRow }> {
   await ensureOwnerAccount();
-  return logIn(email, password);
+  return logIn(email, password, code);
 }
 
 /** Who is logged in and where, for the menu: never the password hash. */
@@ -230,6 +232,10 @@ async function syncOwner(): Promise<void> {
   const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.isAdmin, true)).limit(1);
   if (admin) {
     if (complete) await updateOwner(email, password);
+    // The owner lost the phone and the recovery codes: whoever can edit this server's settings can turn it off.
+    if (process.env.ADMIN_RESET_2FA?.trim() === "yes" && (await removeTwoFactor(admin.id))) {
+      console.warn("Two-step login was turned off for the owner because ADMIN_RESET_2FA=yes. Remove that line now.");
+    }
     return;
   }
   if (!complete) {

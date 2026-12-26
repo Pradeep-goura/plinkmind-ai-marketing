@@ -14,6 +14,13 @@ export const users = pgTable(
     isAdmin: boolean("is_admin").notNull().default(false),
     // Raised when the password is reset, so older sessions stop working.
     tokenVersion: integer("token_version").notNull().default(0),
+    // Two-step login. The secret is encrypted; it counts only once `totpEnabledAt` is set.
+    totpSecret: text("totp_secret"),
+    totpEnabledAt: timestamp("totp_enabled_at", { withTimezone: true }),
+    // The time step of the last code used, so the same code never works twice.
+    totpLastStep: integer("totp_last_step"),
+    // Hashes of the one-time recovery codes that are left.
+    recoveryHashes: jsonb("recovery_hashes").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("users_email_lower_idx").on(sql`lower(${t.email})`)],
@@ -42,7 +49,7 @@ export const whatsappNumbers = pgTable("whatsapp_numbers", {
   workspaceId: text("workspace_id")
     .notNull()
     .references(() => workspaces.id, { onDelete: "cascade" }),
-});
+}, (t) => [index("whatsapp_numbers_workspace_idx").on(t.workspaceId)]);
 
 /** Server-wide settings the admin changes, such as whether sign-up is open. */
 export const adminSettings = pgTable("admin_settings", {

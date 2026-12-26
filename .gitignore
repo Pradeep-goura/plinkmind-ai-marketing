@@ -1,9 +1,15 @@
 node_modules
 .next
+.next-*
 .env
-.env.local
+.env.*
+!.env.example
+!.env.*.example
+*.pem
+*.key
 data
 data-backup*
+data-staging
 *.log
 test-results
 playwright-report

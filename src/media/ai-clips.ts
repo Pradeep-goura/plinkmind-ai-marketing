@@ -5,6 +5,7 @@ import { getDb, schema } from "@/db";
 import { inBackground } from "@/workspace/context";
 import { logActivity } from "@/lib/activity";
 import { ApiError } from "@/lib/api";
+import { requireFlag } from "@/lib/flags";
 import { getLimits, getVideoConfig, getVideoSlots, slotNumber, videoSlotLabel, VIDEO_PRESETS, type VideoConfig, type VideoSlot } from "@/lib/settings";
 import { getStorage } from "@/lib/storage";
 import { createFileResource } from "@/services/resources";
@@ -184,6 +185,7 @@ function follow(clip: ClipRow, cfg: VideoConfig) {
 }
 
 export async function startClip(input: { projectId: string; sceneIndex: number; prompt?: string; useSceneImage?: boolean; auto?: boolean }, which: VideoSlot = "main"): Promise<ClipRow> {
+  await requireFlag("aiVideo");
   const db = await getDb();
   let slot = slotNumber(which);
   let cfg = await getVideoConfig(slot);

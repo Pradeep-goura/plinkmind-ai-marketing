@@ -3,7 +3,7 @@
 import { and, eq, ne } from "drizzle-orm";
 import { getMainDb } from "@/db/main";
 import { whatsappNumbers, workspaces } from "@/db/main-schema";
-import { ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api-error";
 import { getWhatsAppConfig } from "@/lib/settings";
 import { OWNER, currentWorkspace, isWorkspaceId, runInWorkspace, type Workspace } from "@/workspace/context";
 

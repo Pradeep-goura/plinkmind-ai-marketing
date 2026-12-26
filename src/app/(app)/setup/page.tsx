@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowUp, Check, CheckCircle2, ChevronDown, Circle, ExternalLink } from "lucide-react";
 import { api, useApi } from "@/lib/client";
-import { Button, ErrorBanner, Field, Input, Loading, Notice, Panel, Textarea } from "@/components/ui";
+import { Button, ErrorBanner, Field, FormErrors, Input, Loading, Notice, Panel, Textarea } from "@/components/ui";
 import { SETUP_CHANGED, SKIP_SETUP_KEY, type SetupData, type SetupItem } from "@/lib/setup-client";
 
 /** The free choices offered here. The server fills in the model and address. Others are in Settings. */
@@ -54,8 +54,9 @@ function StartForm({ needs, onDone }: { needs: { company: boolean; ai: boolean }
   return (
     <Panel>
       <form onSubmit={submit} className="space-y-6">
+        <FormErrors error={error} names={["website", "apiKey"]}>
         {needs.company && (
-          <Field label="Your website" hint="The team reads it to learn what you sell, who buys it and your colours.">
+          <Field label="Your website" name="website" hint="The team reads it to learn what you sell, who buys it and your colours.">
             <Input value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="yourcompany.com" autoComplete="url" inputMode="url" required maxLength={300} />
           </Field>
         )}
@@ -72,7 +73,7 @@ function StartForm({ needs, onDone }: { needs: { company: boolean; ai: boolean }
                 ))}
               </div>
             </fieldset>
-            <Field label={`${provider.label} key`} hint={provider.privacy || undefined}>
+            <Field label={`${provider.label} key`} name="apiKey" hint={provider.privacy || undefined}>
               <Input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Paste the key here" autoComplete="off" required maxLength={500} />
             </Field>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -83,6 +84,7 @@ function StartForm({ needs, onDone }: { needs: { company: boolean; ai: boolean }
         )}
         <ErrorBanner error={error} />
         <Button type="submit" busy={busy}>{busy && needs.ai ? "Checking the key" : "Start"}</Button>
+        </FormErrors>
       </form>
     </Panel>
   );

@@ -21,7 +21,7 @@ export default function WeekPage({ params }: { params: Promise<{ id: string }> }
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const [feedback, setFeedback] = useState("");
-  const { toast, toastNode } = useToast();
+  const { toast } = useToast();
 
   async function act(key: string, body: object, done: string | ((r: any) => string), path = `/api/cmo/weekly/${id}/${key}`) {
     setBusy(key);
@@ -52,7 +52,6 @@ export default function WeekPage({ params }: { params: Promise<{ id: string }> }
 
   return (
     <>
-      {toastNode}
       <Link href="/cmo?tab=week" className="inline-flex items-center gap-1.5 text-[13px] text-ink-2 mb-3"><ArrowLeft size={14} aria-hidden /> This week</Link>
       <header className="mb-5 max-w-3xl">
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-3"><span>{company.name}, {campaign.weekId}</span><WeekBadge status={campaign.status} missionStatus={mission.status} /></div>

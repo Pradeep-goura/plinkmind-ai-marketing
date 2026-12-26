@@ -131,7 +131,7 @@ function AgentSettings({ agent, tools, categories, onSaved }: { agent: any; tool
   const [form, setForm] = useState({ name: agent.name, role: agent.role, systemPrompt: agent.systemPrompt, tools: agent.tools as string[], resourceCategories: agent.resourceCategories as string[], enabled: agent.enabled as boolean });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const { toast, toastNode } = useToast();
+  const { toast } = useToast();
   const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -149,7 +149,6 @@ function AgentSettings({ agent, tools, categories, onSaved }: { agent: any; tool
   }
   return (
     <Panel>
-      {toastNode}
       <form onSubmit={save} className="space-y-4">
         <div className="grid sm:grid-cols-2 gap-3">
           <Field label="Name"><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>

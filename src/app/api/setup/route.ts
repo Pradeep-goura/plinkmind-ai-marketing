@@ -29,8 +29,8 @@ export const POST = route(async (req) => {
   rateLimit("setup", 20, 60000);
   const { provider, apiKey, website } = await parseBody(req, input);
   const done = Object.fromEntries((await setupChecklist()).map((i) => [i.id, i.done]));
-  if (!done.ai && !(provider && apiKey)) throw new ApiError(400, "Paste your AI key.", "VALIDATION");
-  if (!done.company && !website) throw new ApiError(400, "Enter your website address.", "VALIDATION");
+  if (!done.ai && !(provider && apiKey)) throw new ApiError(400, "Paste your AI key.", "VALIDATION", { apiKey: "Paste your AI key." });
+  if (!done.company && !website) throw new ApiError(400, "Enter your website address.", "VALIDATION", { website: "Enter your website address." });
 
   let note: string | null = null;
   if (!done.ai && provider && apiKey) {
@@ -40,7 +40,10 @@ export const POST = route(async (req) => {
     } catch (err) {
       if (!(err instanceof LlmError)) throw err;
       // Google answers a wrong key with "bad request", others with "not allowed".
-      if (["AUTH", "BAD_REQUEST"].includes(err.code)) throw new ApiError(400, `${label} did not accept this key. Copy the whole key again and paste it here.`, "BAD_KEY");
+      if (["AUTH", "BAD_REQUEST"].includes(err.code)) {
+        const message = `${label} did not accept this key. Copy the whole key again and paste it here.`;
+        throw new ApiError(400, message, "BAD_KEY", { apiKey: message });
+      }
       if (err.code === "NETWORK") throw err;
       // Busy or out of its allowance says nothing against the key, so nobody is stopped here for it.
       note = `${label} is busy right now, so the key could not be checked. It is saved, and the team tries again by itself.`;

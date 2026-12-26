@@ -5,7 +5,7 @@ import { logActivity } from "@/lib/activity";
 import { getImageConfig, getLimits, getMetaConfig, firstReadyVideo } from "@/lib/settings";
 import { getProject, syncVideoAds } from "@/ads/generate";
 import { recoverAdProjects } from "@/ads/projects";
-import { removeAllShots } from "@/instagram/accounts";
+import { moveToTrash } from "@/services/trash";
 import { latestProfile } from "@/cmo/weekly/profile";
 import { abOutcome } from "@/market/ab";
 import { flowOf } from "@/market/flow";
@@ -49,9 +49,7 @@ export const GET = route<{ id: string }>(async (_req, { id }) => {
 
 export const DELETE = route<{ id: string }>(async (_req, { id }) => {
   const p = await getProject(id);
-  const db = await getDb();
-  await db.delete(schema.adProjects).where(eq(schema.adProjects.id, id));
-  await removeAllShots(p.instagram);
+  const undo = await moveToTrash({ table: "ad_projects", id, kind: "Brand", label: p.brand?.name ?? p.name, files: (p.instagram?.shots ?? []).map((s) => s.key) });
   await logActivity({ action: "Ads project deleted", detail: `${p.name}. Ads already in Meta are not changed.`, actor: "user" });
-  return { ok: true };
+  return { ok: true, undo };
 });

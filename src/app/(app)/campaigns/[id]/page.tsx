@@ -14,7 +14,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
   const [form, setForm] = useState<any>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
-  const { toast, toastNode } = useToast();
+  const { toast } = useToast();
 
   useEffect(() => {
     if (data?.campaign && !form) setForm({ ...data.campaign, channels: data.campaign.channels.join(", ") });
@@ -59,7 +59,6 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
 
   return (
     <>
-      {toastNode}
       <Link href="/campaigns" className="text-sm font-semibold text-ultra hover:underline">Campaign Manager</Link>
       <div className="mt-2">
         <PageHeader

@@ -41,7 +41,7 @@ export const conversations = pgTable("conversations", {
   title: text("title").notNull(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-});
+}, (t) => [index("conversations_agent_idx").on(t.agentId, t.updatedAt)]);
 
 export const chatMessages = pgTable("chat_messages", {
   id: id(),
@@ -50,7 +50,7 @@ export const chatMessages = pgTable("chat_messages", {
   content: text("content").notNull(),
   workflowId: uuid("workflow_id"),
   createdAt: createdAt(),
-});
+}, (t) => [index("chat_messages_conversation_idx").on(t.conversationId, t.createdAt)]);
 
 export const campaigns = pgTable("campaigns", {
   id: id(),
@@ -102,7 +102,7 @@ export const workflows = pgTable("workflows", {
   createdAt: createdAt(),
   startedAt: timestamp("started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
-});
+}, (t) => [index("workflows_campaign_idx").on(t.campaignId), index("workflows_conversation_idx").on(t.conversationId), index("workflows_created_idx").on(t.createdAt)]);
 
 export const tasks = pgTable(
   "tasks",
@@ -128,7 +128,7 @@ export const tasks = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
   },
-  (t) => [index("tasks_workflow_idx").on(t.workflowId), index("tasks_status_idx").on(t.status)],
+  (t) => [index("tasks_workflow_idx").on(t.workflowId), index("tasks_status_idx").on(t.status), index("tasks_agent_idx").on(t.agentId)],
 );
 
 export const taskDependencies = pgTable(
@@ -137,7 +137,7 @@ export const taskDependencies = pgTable(
     taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
     dependsOnTaskId: uuid("depends_on_task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
   },
-  (t) => [primaryKey({ columns: [t.taskId, t.dependsOnTaskId] })],
+  (t) => [primaryKey({ columns: [t.taskId, t.dependsOnTaskId] }), index("task_dependencies_depends_idx").on(t.dependsOnTaskId)],
 );
 
 /** Every real message passed between agents through the orchestrator. */
@@ -215,7 +215,8 @@ export const resources = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [
-    index("resources_category_idx").on(t.category),
+    index("resources_category_idx").on(t.category, t.updatedAt),
+    index("resources_campaign_idx").on(t.campaignId),
     index("resources_fts_idx").using("gin", sql`to_tsvector('english', ${t.title} || ' ' || ${t.description} || ' ' || ${t.textContent})`),
   ],
 );
@@ -234,7 +235,7 @@ export const resourceVersions = pgTable("resource_versions", {
   note: text("note").notNull().default(""),
   createdBy: text("created_by").notNull().default("user"),
   createdAt: createdAt(),
-});
+}, (t) => [index("resource_versions_resource_idx").on(t.resourceId, t.version)]);
 
 export const contentItems = pgTable(
   "content_items",
@@ -274,7 +275,7 @@ export const contentVersions = pgTable("content_versions", {
   body: text("body").notNull(),
   note: text("note").notNull().default(""),
   createdAt: createdAt(),
-});
+}, (t) => [index("content_versions_content_idx").on(t.contentId, t.version)]);
 
 export type VideoScene = {
   durationSec: number;
@@ -329,7 +330,7 @@ export const videoProjects = pgTable("video_projects", {
   error: text("error"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-});
+}, (t) => [index("video_projects_campaign_idx").on(t.campaignId), index("video_projects_updated_idx").on(t.updatedAt)]);
 
 /** One AI clip request. The provider's job id is saved, so a clip that is still generating survives a restart. */
 export const videoClips = pgTable(
@@ -377,7 +378,7 @@ export const metrics = pgTable(
     importId: uuid("import_id").references(() => metricImports.id, { onDelete: "cascade" }),
     createdAt: createdAt(),
   },
-  (t) => [index("metrics_date_idx").on(t.date), index("metrics_metric_idx").on(t.metric)],
+  (t) => [index("metrics_date_idx").on(t.date), index("metrics_metric_idx").on(t.metric), index("metrics_campaign_idx").on(t.campaignId), index("metrics_import_idx").on(t.importId)],
 );
 
 /** What a brand scan learns from a website. */
@@ -643,7 +644,7 @@ export const cmoMissions = pgTable("cmo_missions", {
   error: text("error"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-});
+}, (t) => [index("cmo_missions_project_idx").on(t.adProjectId), index("cmo_missions_status_idx").on(t.status, t.createdAt)]);
 
 export type CmoPostResult = {
   instagram?: { mediaId: string; permalink?: string; error?: string };
@@ -727,7 +728,7 @@ export const cmoPosts = pgTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("cmo_posts_mission_idx").on(t.missionId), index("cmo_posts_status_idx").on(t.status)],
+  (t) => [index("cmo_posts_mission_idx").on(t.missionId), index("cmo_posts_status_idx").on(t.status, t.scheduledAt)],
 );
 
 /** Something the CMO asked the human for: an approval, a file or an answer. */
@@ -741,7 +742,7 @@ export const cmoRequests = pgTable("cmo_requests", {
   resourceIds: jsonb("resource_ids").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-});
+}, (t) => [index("cmo_requests_mission_idx").on(t.missionId)]);
 
 /** The WhatsApp conversation with the owner, both directions. */
 export const waMessages = pgTable("wa_messages", {
@@ -753,7 +754,7 @@ export const waMessages = pgTable("wa_messages", {
   status: text("status").notNull().default("sent"),
   error: text("error"),
   createdAt: createdAt(),
-});
+}, (t) => [index("wa_messages_wa_id_idx").on(t.waId), index("wa_messages_status_idx").on(t.status)]);
 
 /** What a company sells, to whom and how, worked out from its website. Written to business_profile.json too. */
 export type BusinessProfile = {
@@ -841,6 +842,7 @@ export const weeklyCampaigns = pgTable(
   (t) => [
     uniqueIndex("one_campaign_per_week").on(t.adProjectId, t.weekStart).where(sql`status NOT IN ('rejected', 'stopped', 'pivoted')`),
     index("weekly_campaigns_mission_idx").on(t.missionId),
+    index("weekly_campaigns_opportunity_idx").on(t.opportunityId),
   ],
 );
 
@@ -856,3 +858,20 @@ export const cmoDecisions = pgTable(
   },
   (t) => [index("cmo_decisions_campaign_idx").on(t.campaignId)],
 );
+
+/** One row that was deleted, with the table it came from. */
+export type TrashRow = { table: string; row: Record<string, unknown> };
+/** A row that only pointed at something deleted: which column to point back when it is restored. */
+export type TrashLink = { table: string; id: string; column: string; value: string };
+
+/** Things the user deleted. They can be put back for 30 days (src/services/trash.ts). */
+export const trash = pgTable("trash", {
+  id: id(),
+  kind: text("kind").notNull(),
+  label: text("label").notNull(),
+  rows: jsonb("rows").$type<TrashRow[]>().notNull(),
+  links: jsonb("links").$type<TrashLink[]>().notNull().default(sql`'[]'::jsonb`),
+  /** Stored files to remove once it is gone for good. */
+  files: jsonb("files").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  createdAt: createdAt(),
+}, (t) => [index("trash_created_idx").on(t.createdAt)]);

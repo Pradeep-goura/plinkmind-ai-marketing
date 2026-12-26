@@ -48,7 +48,8 @@ services:
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
-      - app
+      app:
+        condition: service_healthy
 
 volumes:
   # Every database (owner, pm_main, one per workspace). Back this up with scripts/backup.sh.

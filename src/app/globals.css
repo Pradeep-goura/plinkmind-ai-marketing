@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
-:root {
+/* The dark look is the standard one. The side menu and the black boxes around pictures and videos stay dark in both. */
+:root, .rail, .bg-black, .bg-black\/70 {
   /* Jet Black, Smoke Grey and Cherry Red, from the Blackridge palette. */
   --ink: #f2f2f3;
   --ink-2: #b8bbc1;
@@ -12,6 +13,10 @@
   --ultra: #c8102e;
   --ultra-dark: #a30c25;
   --ultra-soft: #2a1016;
+  --ultra-text: #ff8b9b;
+  --line-strong: #3a3a41;
+  --field: #0e0e10;
+  --glow: rgba(200, 16, 46, 0.13);
   --rail: #070708;
   --rail-text: #a9acb2;
   --good: #46c08f;
@@ -22,6 +27,29 @@
   --bad-soft: #2e1117;
   --idle: #8a8d93;
   --idle-soft: #1d1d21;
+}
+
+:root[data-theme="light"] {
+  --ink: #17171a;
+  --ink-2: #4b4d54;
+  --ink-3: #666971;
+  --plane: #f6f6f7;
+  --plane-2: #ebebee;
+  --surface: #ffffff;
+  --line: #dedee3;
+  --line-strong: #b9b9c2;
+  --field: #ffffff;
+  --glow: rgba(200, 16, 46, 0.06);
+  --ultra-soft: #fbe6e9;
+  --ultra-text: #a30c25;
+  --good: #0f7a52;
+  --good-soft: #e0f4ec;
+  --warn: #855600;
+  --warn-soft: #fbf0d9;
+  --bad: #b8142f;
+  --bad-soft: #fde8eb;
+  --idle: #5d6068;
+  --idle-soft: #ebebee;
 }
 
 @theme inline {
@@ -35,6 +63,9 @@
   --color-ultra: var(--ultra);
   --color-ultra-dark: var(--ultra-dark);
   --color-ultra-soft: var(--ultra-soft);
+  --color-ultra-text: var(--ultra-text);
+  --color-line-strong: var(--line-strong);
+  --color-field: var(--field);
   --color-rail: var(--rail);
   --color-rail-text: var(--rail-text);
   --color-good: var(--good);
@@ -49,10 +80,12 @@
   --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
 }
 
+@layer base { .bg-black, .bg-black\/70 { color: var(--ink); } }
 html { color-scheme: dark; }
+html[data-theme="light"] { color-scheme: light; }
 body {
   /* A faint red glow at the top, like light catching the edge of a roof. */
-  background: radial-gradient(1100px 420px at 72% -140px, rgba(200, 16, 46, 0.13), transparent 70%), var(--plane);
+  background: radial-gradient(1100px 420px at 72% -140px, var(--glow), transparent 70%), var(--plane);
   background-attachment: fixed;
   color: var(--ink);
   font-family: var(--font-sans);
@@ -64,7 +97,7 @@ h1, h2, h3 { font-family: var(--font-display); line-height: 1.1; text-wrap: bala
 h1 { font-weight: 300; }
 ::selection { background: rgba(200, 16, 46, 0.45); color: #fff; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
-::-webkit-scrollbar-thumb { background: #2a2a30; border-radius: 10px; border: 2px solid var(--plane); }
+::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 10px; border: 2px solid var(--plane); }
 ::-webkit-scrollbar-track { background: transparent; }
 :focus-visible { outline: 2px solid var(--ultra); outline-offset: 2px; }
 .rail :focus-visible { outline-color: #fff; }

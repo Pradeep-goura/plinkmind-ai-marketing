@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { ApiError, parseBody, route } from "@/lib/api";
 import { CTA_TYPES } from "@/ads/meta";
+import { moveToTrash } from "@/services/trash";
 
 const input = z.object({
   status: z.enum(["draft", "approved", "rejected"]).optional(),
@@ -33,6 +34,5 @@ export const DELETE = route<{ adId: string }>(async (_req, { adId }) => {
   const [ad] = await db.select().from(schema.ads).where(eq(schema.ads.id, adId));
   if (!ad) throw new ApiError(404, "Ad not found.", "NOT_FOUND");
   if (ad.metaAdId) throw new ApiError(400, "This ad is in Meta. Pause it instead, so its results stay.", "LOCKED");
-  await db.delete(schema.ads).where(eq(schema.ads.id, adId));
-  return { ok: true };
+  return { ok: true, undo: await moveToTrash({ table: "ads", id: adId, kind: "Ad", label: ad.hook }) };
 });

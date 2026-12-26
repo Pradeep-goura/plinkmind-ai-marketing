@@ -9,6 +9,7 @@ import type { CmoLogEntry, CmoPlan, CreativeSource } from "@/db/schema";
 import { logActivity } from "@/lib/activity";
 import { LlmError } from "@/ai/llm";
 import { ApiError } from "@/lib/api";
+import { isOn } from "@/lib/flags";
 import { getCmoConfig, getSetting, getWhatsAppConfig, setSetting } from "@/lib/settings";
 import { getStorage } from "@/lib/storage";
 import { makeFootage } from "@/media/auto-footage";
@@ -485,7 +486,7 @@ async function bufferStep(m: Mission, posts: Post[], now: Date): Promise<boolean
     await settle(m, await checkPost(check, now, tell));
     return true;
   }
-  if (!posts.some((p) => p.status === "scheduled" && p.approvedAt)) return false;
+  if (!posts.some((p) => p.status === "scheduled" && p.approvedAt) || !(await isOn("publishing"))) return false;
   const choices = await choicesFor(m.plan?.adProjectId ?? m.adProjectId);
   const queue = posts.find((p) => needsQueue(p, choices, now));
   if (!queue) return false;
@@ -700,7 +701,7 @@ const DAILY_TRIES = 30;
 
 /** One step for one mission. Returns true if something was done. Two steps never run at once for the same mission. */
 export async function stepMission(missionId: string, now = new Date()): Promise<boolean> {
-  if (busyMissions.has(missionId)) return false;
+  if (busyMissions.has(missionId) || !(await isOn("autopilot"))) return false;
   const wait = waiting.get(missionId);
   if (wait && now.getTime() < wait.until) return false;
   busyMissions.add(missionId);
@@ -772,6 +773,7 @@ async function step(missionId: string, now: Date): Promise<boolean> {
     if (m.status === "running") {
       const due = posts.find((p) => p.status === "scheduled" && p.scheduledAt && p.scheduledAt <= now);
       if (due) {
+        if (!(await isOn("publishing"))) return false; // Turned off on the Admin page: it goes out once that is on again.
         if (postBusy(due.id)) return false; // Its picture is being changed, or the owner is posting it right now.
         await withPost(due.id, () => publish(m, due));
         return true;

@@ -11,6 +11,9 @@ import { ACTIVE, recoverCmo, tick } from "./engine";
 import { autoBrands, startDueWeeks } from "./weekly/start";
 import { dueReports } from "@/market/weekly";
 import { sendText } from "./whatsapp";
+import { captureError } from "@/lib/errors";
+import { isOn } from "@/lib/flags";
+import { emptyOldTrash } from "@/services/trash";
 
 const store = globalThis as unknown as {
   __pmCmoTimer?: ReturnType<typeof setInterval>;
@@ -21,17 +24,17 @@ const store = globalThis as unknown as {
   __pmCmoQueue?: { jobs: (() => Promise<void>)[]; active: number };
 };
 
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
 /**
  * One workspace's due work: start the weeks that are due, then step its missions. Returns false when nothing is
  * left that could become due by itself (no active mission and no company with weekly campaigns), so the scheduler
  * can leave the workspace closed until something happens there. A time means nothing is due before then.
  */
 export async function dueWork(): Promise<boolean | number> {
+  if (!(await isOn("autopilot"))) return true;
   await startDueWeeks().catch(() => {});
   await tick();
   const report = await dueReports(new Date(), (p, text) => sendText(`📊 *Weekly report: ${p.brand?.name ?? p.name}*\n\n${text}`)).catch(() => null);
+  await emptyOldTrash().catch(() => {});
   if ((await autoBrands()).length) return true;
   const db = await getDb();
   const [mission] = await db.select({ id: schema.cmoMissions.id }).from(schema.cmoMissions).where(inArray(schema.cmoMissions.status, ACTIVE)).limit(1);
@@ -80,7 +83,7 @@ export async function runScheduledWork(work: () => Promise<unknown> = dueWork): 
     try {
       list = await activeWorkspaces();
     } catch (err) {
-      console.error("[cmo] Could not list the workspaces:", message(err));
+      captureError(err, "cmo:workspaces");
       return [];
     }
     const started: Promise<void>[] = [];
@@ -100,7 +103,7 @@ export async function runScheduledWork(work: () => Promise<unknown> = dueWork): 
               else idleSince.delete(ws.id);
             } catch (err) {
               idleSince.delete(ws.id);
-              console.error(`[cmo] Workspace ${ws.id}:`, message(err));
+              captureError(err, "cmo", ws.id);
             } finally {
               running.delete(ws.id);
               closeIdleDatabases();

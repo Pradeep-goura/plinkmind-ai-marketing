@@ -28,7 +28,7 @@ export default function VideoProjectPage({ params }: { params: Promise<{ id: str
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
-  const { toast, toastNode } = useToast();
+  const { toast } = useToast();
   const [puterModel, setPuterModel] = useState("");
 
   useEffect(() => {
@@ -136,7 +136,6 @@ export default function VideoProjectPage({ params }: { params: Promise<{ id: str
 
   return (
     <>
-      {toastNode}
       <Link href="/video" className="text-sm font-semibold text-ultra hover:underline">Video and Reels Studio</Link>
       <header className="flex flex-wrap items-center gap-3 mt-2 mb-4">
         <h1 className="text-[26px] font-bold tracking-tight min-w-0 break-words">{project.title}</h1>
@@ -181,7 +180,7 @@ export default function VideoProjectPage({ params }: { params: Promise<{ id: str
                     </div>
                     {s.clipResourceId && <video src={`/api/resources/${s.clipResourceId}/file`} muted loop playsInline controls className="mt-2 w-full max-w-[260px] rounded-lg bg-ink" />}
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#3a3a41] px-3 py-1 text-[13px] font-semibold hover:border-ink-3">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line-strong px-3 py-1 text-[13px] font-semibold hover:border-ink-3">
                         <ImageIcon size={14} aria-hidden /> {busy === `photo-${i}` ? "Uploading…" : "Upload photo"}
                         <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" disabled={busy === `photo-${i}`} onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadPhoto(i, f); e.target.value = ""; }} />
                       </label>

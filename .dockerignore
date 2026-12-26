@@ -1,8 +1,10 @@
 node_modules
-.next
-data
-.env
-.env.local
 test-results
 playwright-report
 .git
+.next*
+data
+data-*
+.env*
+*.pem
+output

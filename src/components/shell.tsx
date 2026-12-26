@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, Bot, CalendarDays, ChevronDown, CircleCheckBig, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Network, PenLine, Plug, Search, Settings, ShieldCheck, Target, X, Crown } from "lucide-react";
+import { BarChart3, Bot, CalendarDays, ChevronDown, CircleCheckBig, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Moon, Network, PenLine, Plug, Search, Settings, ShieldCheck, Sun, Target, X, Crown } from "lucide-react";
 import { api, useApi } from "@/lib/client";
+import { Toaster } from "@/components/ui";
 import { SETUP_CHANGED, type SetupData } from "@/lib/setup-client";
 
 type Item = { href: string; label: string; icon: typeof Crown };
@@ -139,8 +140,35 @@ function AccountMenu({ me }: { me: Me | null }) {
           {me.workspace.name !== me.name && <p className="text-[13px] text-rail-text truncate">{me.workspace.name}</p>}
         </div>
       )}
+      <ThemeButton />
       <LogoutButton />
     </div>
+  );
+}
+
+const THEME_KEY = "pm.theme";
+
+/** Switches between the dark and the light look. This browser remembers it; layout.tsx reads it before drawing. */
+function ThemeButton() {
+  const [light, setLight] = useState(false);
+  useEffect(() => setLight(document.documentElement.dataset.theme === "light"), []);
+  const Icon = light ? Moon : Sun;
+  return (
+    <button
+      type="button"
+      className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[14px] text-rail-text hover:bg-white/10 hover:text-white w-full"
+      onClick={() => {
+        const next = !light;
+        if (next) document.documentElement.dataset.theme = "light";
+        else delete document.documentElement.dataset.theme;
+        setLight(next);
+        try {
+          localStorage.setItem(THEME_KEY, next ? "light" : "dark");
+        } catch { /* Only the memory of it is lost. */ }
+      }}
+    >
+      <Icon size={16} aria-hidden /> {light ? "Dark look" : "Light look"}
+    </button>
   );
 }
 
@@ -197,6 +225,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </div>
       )}
       <main className="px-4 sm:px-7 py-5 sm:py-7 max-w-[1320px]">{children}</main>
+      <Toaster />
     </div>
   );
 }

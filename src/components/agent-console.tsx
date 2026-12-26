@@ -44,7 +44,7 @@ export function StageTracker({ done, current, onPick }: { done: Record<string, b
             <button
               onClick={() => onPick(s.id === "learn" ? "launch" : s.id)}
               aria-current={active ? "step" : undefined}
-              className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] transition-colors ${active ? "border-ultra bg-ultra-soft text-white" : done[s.id] ? "border-line text-ink" : "border-line text-ink-3"} hover:border-ink-3`}
+              className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-[13px] transition-colors ${active ? "border-ultra bg-ultra-soft text-ink" : done[s.id] ? "border-line text-ink" : "border-line text-ink-3"} hover:border-ink-3`}
             >
               <span className={`inline-flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold ${done[s.id] ? "bg-ultra text-white" : "bg-plane-2 text-ink-3"}`}>{done[s.id] ? <Check size={12} /> : i + 1}</span>
               {s.label}
@@ -130,7 +130,7 @@ export function AgentConsole({ projectId, log, working, suggestions, onSent }: {
       <div className="border-t border-line p-3 space-y-2">
         {suggestions.length > 0 && (
           <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-            {suggestions.map((s) => <button key={s} onClick={() => send(s)} disabled={busy || working} className="shrink-0 rounded-full border border-line px-2.5 py-1 text-[12px] text-ink-2 hover:border-ultra hover:text-white disabled:opacity-50">{s}</button>)}
+            {suggestions.map((s) => <button key={s} onClick={() => send(s)} disabled={busy || working} className="shrink-0 rounded-full border border-line px-2.5 py-1 text-[12px] text-ink-2 hover:border-ultra hover:text-ink disabled:opacity-50">{s}</button>)}
           </div>
         )}
         {error && <p role="alert" className="text-[13px] text-bad">{error}</p>}
@@ -144,7 +144,7 @@ export function AgentConsole({ projectId, log, working, suggestions, onSent }: {
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(message); } }}
             placeholder={working ? `${AGENT_NAME} is working…` : `Tell ${AGENT_NAME} what to make`}
             disabled={working}
-            className="flex-1 resize-none rounded-2xl border border-line bg-[#0e0e10] px-3.5 py-2.5 text-[14px] placeholder:text-ink-3 focus:border-ultra focus:outline-none max-h-32"
+            className="flex-1 resize-none rounded-2xl border border-line bg-field px-3.5 py-2.5 text-[14px] placeholder:text-ink-3 focus:border-ultra focus:outline-none max-h-32"
           />
           <button type="submit" aria-label="Send" disabled={busy || working || !message.trim()} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ultra text-white disabled:opacity-40"><ArrowUp size={18} /></button>
         </form>

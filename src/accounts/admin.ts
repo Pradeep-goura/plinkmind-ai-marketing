@@ -6,9 +6,10 @@ import path from "node:path";
 import { asc, desc, eq, sql } from "drizzle-orm";
 import { getMainDb } from "@/db/main";
 import { users, workspaces } from "@/db/main-schema";
-import { ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api-error";
 import { OWNER, isWorkspaceId, workspaceDir } from "@/workspace/context";
 import { hashPassword } from "./passwords";
+import { removeTwoFactor } from "./two-factor";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -22,6 +23,7 @@ export type AdminWorkspace = {
   createdAt: string;
   lastActiveAt: string;
   status: "active" | "disabled";
+  twoFactor: boolean;
   storageBytes: number;
 };
 
@@ -76,6 +78,7 @@ export async function listWorkspacesForAdmin(): Promise<AdminWorkspace[]> {
       createdAt: workspaces.createdAt,
       lastActiveAt: workspaces.lastActiveAt,
       status: workspaces.status,
+      twoFactor: sql<boolean>`${users.totpEnabledAt} is not null`,
     })
     .from(workspaces)
     .innerJoin(users, eq(users.id, workspaces.ownerUserId))
@@ -129,6 +132,12 @@ export async function resetUserPassword(userId: string): Promise<{ temporaryPass
     .set({ passwordHash, tokenVersion: sql`${users.tokenVersion} + 1` })
     .where(eq(users.id, userId));
   return { temporaryPassword };
+}
+
+/** Turns two-step login off for a user who lost their phone and recovery codes, and signs them out everywhere. */
+export async function resetUserTwoFactor(userId: string): Promise<void> {
+  await targetUser(userId);
+  await removeTwoFactor(userId);
 }
 
 /**

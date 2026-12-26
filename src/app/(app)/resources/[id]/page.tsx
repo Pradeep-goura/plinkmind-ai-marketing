@@ -15,7 +15,7 @@ export default function ResourcePage({ params }: { params: Promise<{ id: string 
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
-  const { toast, toastNode } = useToast();
+  const { toast } = useToast();
 
   useEffect(() => {
     if (r) setForm({ title: r.title, description: r.description, category: r.category, trustLevel: r.trustLevel, pinned: r.pinned, text: r.textContent });
@@ -47,7 +47,6 @@ export default function ResourcePage({ params }: { params: Promise<{ id: string 
 
   return (
     <>
-      {toastNode}
       <Link href="/resources" className="text-sm font-semibold text-ultra hover:underline">Shared Resource Library</Link>
       <header className="mt-2 mb-4 flex flex-wrap gap-3 items-center">
         <h1 className="text-[26px] font-bold tracking-tight min-w-0 break-words">{r.title}</h1>

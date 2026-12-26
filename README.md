@@ -56,6 +56,10 @@ Free AI providers are often busy. In Settings, AI provider, add a **backup** fro
 | `META_ACCESS_TOKEN`, `META_AD_ACCOUNT_ID`, `META_PAGE_ID` | No | Launch ads on Meta and read results |
 | `TAVILY_API_KEY` | No | Web search for the research agent |
 | `PUBLISH_WEBHOOK_URL` | No | Sends approved items to n8n, Make or Zapier |
+| `APP_ENV`, `APP_RELEASE` | No | `production` or `staging`, and a version name. Shown with errors |
+| `SENTRY_DSN`, `LOG_DIR` | No | Also sends errors to Sentry; where the error log is kept |
+| `FLAG_AUTOPILOT`, `FLAG_PUBLISHING`, `FLAG_AD_LAUNCH`, `FLAG_AI_VIDEO` | No | `on` or `off`. Wins over the emergency switches on the Admin page |
+| `ADMIN_RESET_2FA` | No | `yes` turns off the owner's two-step login at the next start, if the phone and the recovery codes are lost |
 | `FFMPEG_PATH` | No | Uses your own ffmpeg instead of the bundled copy |
 
 ## Database
@@ -241,6 +245,18 @@ npm run build && npm run test:e2e # browser tests
 
 Tests use `tests/helpers/stub-llm.mjs`, a local server that speaks the OpenAI format, so they need no key and cost nothing. It is never part of the running app. Set `TEST_DATABASE_URL` to run the tests against a real Postgres server.
 
+## Staging copy
+
+A second copy of the app to try changes on, with its own data, build and login. It runs on http://localhost:3001 beside the real one, never gets the keys in `.env.local`, and does not post or launch ads.
+
+```bash
+cp .env.staging.example .env.staging   # then fill in the first three values
+npm run staging:build
+npm run staging
+```
+
+[PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) lists security, reliability and speed measures, what is still open, and how to release a change.
+
 ## Running on Windows
 
 Everything above works in PowerShell. Docker is optional and only needed for the Docker deployment below.
@@ -254,7 +270,7 @@ This app needs a **long-running Node server**, because workflows, rendering and 
 **Set up (any host)**
 
 1. Get a machine with Docker and at least 2 GB of memory (see Sizing). Point your domain's A record at its public address.
-2. Copy the project there. In the project folder create `.env` from `.env.example` and fill in `DOMAIN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `AUTH_SECRET` and `POSTGRES_PASSWORD` (make the secrets with `openssl rand -hex 32`; use only letters and digits in `POSTGRES_PASSWORD`). Set `PUBLIC_BASE_URL=https://` plus your domain. Run `chmod 600 .env`. Leave `DATABASE_URL` empty, because compose sets it.
+2. Copy the project there. In the project folder create `.env` from `.env.production.example` and fill in `DOMAIN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `AUTH_SECRET` and `POSTGRES_PASSWORD` (make the secrets with `openssl rand -hex 32`; use only letters and digits in `POSTGRES_PASSWORD`). Set `PUBLIC_BASE_URL=https://` plus your domain. Run `chmod 600 .env`. Leave `DATABASE_URL` empty, because compose sets it.
 3. Run `docker compose up -d --build`, then open `https://` and your domain. Log in with `ADMIN_EMAIL` and `ADMIN_PASSWORD` to reach the owner workspace.
 
 Anyone can then sign up and gets a private workspace with its own database, keys and files. As owner you can turn sign-up on or off and manage workspaces in Admin.

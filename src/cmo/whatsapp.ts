@@ -124,6 +124,17 @@ export function validSignature(rawBody: string, header: string | null, appSecret
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
+/** Meta keeps retrying a message for up to 7 days. Anything older, or from the future, is somebody replaying an old call. */
+const MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+const CLOCK_MS = 10 * 60 * 1000;
+
+/** The signature covers Meta's own timestamp, so it cannot be changed. A repeat within the 7 days is caught by its id. */
+export function isFresh(timestamp: unknown, now = Date.now()) {
+  if (timestamp === undefined || timestamp === null) return true;
+  const at = Number(timestamp) * 1000;
+  return Number.isFinite(at) && now - at <= MAX_AGE_MS && at - now <= CLOCK_MS;
+}
+
 export type Inbound =
   | { from: string; id: string; type: "text"; text: string }
   | { from: string; id: string; type: "button"; buttonId: string; title: string }
@@ -136,7 +147,7 @@ export function parseInbound(body: unknown): Inbound[] {
   for (const e of entries) {
     for (const c of e.changes ?? []) {
       for (const m of c.value?.messages ?? []) {
-        if (!m?.from || !m?.id) continue;
+        if (!m?.from || !m?.id || !isFresh(m.timestamp)) continue;
         if (m.type === "text") out.push({ from: m.from, id: m.id, type: "text", text: String(m.text?.body ?? "") });
         else if (m.type === "interactive" && m.interactive?.button_reply) out.push({ from: m.from, id: m.id, type: "button", buttonId: m.interactive.button_reply.id, title: m.interactive.button_reply.title ?? "" });
         else if (m.type === "button") out.push({ from: m.from, id: m.id, type: "text", text: String(m.button?.text ?? "") });

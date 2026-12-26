@@ -5,13 +5,11 @@ import { LlmError } from "@/ai/llm";
 import { DatabaseBusyError } from "@/db/lock";
 import { isAdminUser } from "@/accounts/accounts";
 import { currentSession, runWithSession, sessionFromRequest } from "@/accounts/session";
-import { runInWorkspace } from "@/workspace/context";
+import { runInWorkspace, tryCurrentWorkspace } from "@/workspace/context";
+import { ApiError } from "./api-error";
+import { captureError } from "./errors";
 
-export class ApiError extends Error {
-  constructor(public status: number, message: string, public code = "ERROR") {
-    super(message);
-  }
-}
+export { ApiError };
 
 export const notFound = (what = "Item") => new ApiError(404, `${what} not found.`, "NOT_FOUND");
 
@@ -51,7 +49,8 @@ async function handle<P>(fn: (req: NextRequest, params: P) => Promise<unknown>, 
   const params = ctx?.params ? await ctx.params : ({} as P);
   const result = await fn(req, params);
   if (result instanceof Response) return result;
-  return NextResponse.json(result ?? { ok: true });
+  // Answers belong to one person, so no CDN or browser may keep them.
+  return NextResponse.json(result ?? { ok: true }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 /** Throws 403 unless the logged-in user is the server's admin. Use inside `route()`. */
@@ -62,19 +61,39 @@ export async function requireAdmin(): Promise<void> {
   }
 }
 
+/** Zod's own wording is for programmers. A message written in the schema is kept as it is. */
+function plain(i: ZodError["issues"][number]): string {
+  if (!/^(Too big|Too small|Invalid input)\b/.test(i.message)) return i.message;
+  const limit = (n: number | bigint) => n.toLocaleString("en-IN");
+  if (i.code === "too_big") return i.origin === "string" ? `Use at most ${limit(i.maximum)} characters.` : i.origin === "array" ? `Use at most ${limit(i.maximum)}.` : `Enter ${limit(i.maximum)} or less.`;
+  if (i.code === "too_small") return i.origin === "string" ? (Number(i.minimum) <= 1 ? "Fill this in." : `Use at least ${limit(i.minimum)} characters.`) : i.origin === "array" ? `Add at least ${limit(i.minimum)}.` : `Enter ${limit(i.minimum)} or more.`;
+  if (i.code === "invalid_type" && (i.expected === "number" || i.expected === "int")) return "Enter a whole number.";
+  return i.message;
+}
+
+/** The first problem of each field, so a form can show it next to that field. */
+function fieldErrors(err: ZodError): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const i of err.issues) {
+    const key = i.path.join(".");
+    if (key && !out[key]) out[key] = plain(i);
+  }
+  return out;
+}
+
 export function errorResponse(err: unknown) {
-  if (err instanceof ApiError) return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+  if (err instanceof ApiError) return NextResponse.json({ error: err.message, code: err.code, ...(err.fields ? { fields: err.fields } : {}) }, { status: err.status });
   if (err instanceof ZodError) {
     const first = err.issues[0];
     const where = first?.path?.length ? `${first.path.join(".")}: ` : "";
-    return NextResponse.json({ error: `${where}${first?.message ?? "Invalid input."}`, code: "VALIDATION" }, { status: 400 });
+    return NextResponse.json({ error: `${where}${first ? plain(first) : "Invalid input."}`, code: "VALIDATION", fields: fieldErrors(err) }, { status: 400 });
   }
   if (err instanceof LlmError) {
     const status = err.code === "NOT_CONFIGURED" ? 400 : 502;
     return NextResponse.json({ error: err.message, code: `LLM_${err.code}` }, { status });
   }
   if (err instanceof DatabaseBusyError) return NextResponse.json({ error: err.message, code: "DATABASE_BUSY" }, { status: 503 });
-  console.error("[api]", err instanceof Error ? err.message : "Unknown error", err instanceof Error && err.cause instanceof Error ? `(${err.cause.message})` : "");
+  captureError(err, "api", tryCurrentWorkspace()?.id);
   return NextResponse.json({ error: "The server could not complete this request. Check the server log.", code: "SERVER_ERROR" }, { status: 500 });
 }
 

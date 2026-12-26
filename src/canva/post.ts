@@ -1,4 +1,5 @@
 // Sends a post's pictures to Canva and brings the edited ones back. An edited post always needs a new approval.
+import { captureError } from "@/lib/errors";
 import { eq, inArray } from "drizzle-orm";
 import sharp from "sharp";
 import { inBuffer, withPost, type Post } from "@/buffer/queue";
@@ -195,7 +196,7 @@ export async function redrawMarkedPosts() {
     try {
       if (await redrawPictures(id)) n++;
     } catch (err) {
-      console.error("[redraw]", err instanceof Error ? err.message : err);
+      captureError(err, "redraw");
     }
   }
   return n;

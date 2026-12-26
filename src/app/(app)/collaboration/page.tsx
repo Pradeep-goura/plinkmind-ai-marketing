@@ -105,7 +105,7 @@ function TaskDetail({ task, agents }: { task: any; agents: AgentLite[] }) {
               <ul className="space-y-1">
                 {out.evidence.map((e: any, i: number) => (
                   <li key={i} className="flex gap-2 items-baseline flex-wrap">
-                    <span className={`text-xs font-semibold rounded px-1.5 py-0.5 ${e.status === "assumption" ? "bg-warn-soft text-warn" : e.status === "verified" ? "bg-good-soft text-good" : "bg-ultra-soft text-ultra-dark"}`}>{e.status === "assumption" ? "Assumption" : e.status === "verified" ? "Verified" : "External source"}</span>
+                    <span className={`text-xs font-semibold rounded px-1.5 py-0.5 ${e.status === "assumption" ? "bg-warn-soft text-warn" : e.status === "verified" ? "bg-good-soft text-good" : "bg-ultra-soft text-ultra-text"}`}>{e.status === "assumption" ? "Assumption" : e.status === "verified" ? "Verified" : "External source"}</span>
                     <span className="min-w-0 break-words">{e.claim}{e.source ? <span className="text-ink-3"> ({e.source})</span> : null}</span>
                   </li>
                 ))}

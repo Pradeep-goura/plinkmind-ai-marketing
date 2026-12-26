@@ -24,7 +24,7 @@ export default function ImageStudioPage() {
   const [prompts, setPrompts] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<unknown>(null);
-  const { toast, toastNode } = useToast();
+  const { toast } = useToast();
 
   async function create(body: object) {
     setBusy(true);
@@ -58,7 +58,6 @@ export default function ImageStudioPage() {
 
   return (
     <>
-      {toastNode}
       <PageHeader title="Image and Creative Studio" description="Make branded graphics right here, or use an AI image provider if you connect one." />
       <div className="grid lg:grid-cols-[1fr_1.1fr] gap-4 items-start">
         <Panel>

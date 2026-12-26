@@ -3,9 +3,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export class ClientError extends Error {
-  constructor(message: string, public code?: string, public status?: number) {
+  constructor(message: string, public code?: string, public status?: number, public fields?: Record<string, string>) {
     super(message);
   }
+}
+
+/** Tells the server that a page broke, so it is seen with the other errors. Never fails itself. */
+export function reportError(error: Error) {
+  const body = JSON.stringify({ message: String(error.message).slice(0, 1000), stack: error.stack?.slice(0, 4000), page: window.location.pathname.slice(0, 200) });
+  void fetch("/api/errors", { method: "POST", headers: { "content-type": "application/json" }, body, keepalive: true }).catch(() => {});
+}
+
+/** Shows a short message at the bottom of the page. With `undo`, it also offers to put the deleted thing back. */
+export type ToastMessage = { text: string; undo?: string; onUndone?: () => unknown };
+export const TOAST = "pm:toast";
+export function showToast(message: string | ToastMessage) {
+  window.dispatchEvent(new CustomEvent<ToastMessage>(TOAST, { detail: typeof message === "string" ? { text: message } : message }));
 }
 
 type Options = { method?: string; body?: unknown; form?: FormData };
@@ -36,7 +49,7 @@ export async function api<T = any>(url: string, opts: Options = {}): Promise<T> 
       res.status,
     );
   }
-  if (!res.ok) throw new ClientError(data?.error ?? `The request failed (${res.status}).`, data?.code, res.status);
+  if (!res.ok) throw new ClientError(data?.error ?? `The request failed (${res.status}).`, data?.code, res.status, data?.fields);
   return data as T;
 }
 

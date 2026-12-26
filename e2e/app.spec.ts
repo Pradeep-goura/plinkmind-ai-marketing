@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { generate } from "otplib";
 
 const SHOTS = process.env.SHOTS_DIR;
 // The owner's login, as playwright.config.ts gives it to the server.
@@ -561,4 +562,119 @@ test("a new user signs up and only has two things to set up", async ({ page }) =
   await page.getByRole("button", { name: "Plan our posts for the next 7 days" }).click();
   await expect(page.getByLabel(/^What should the team do first/)).toHaveValue("Plan our posts for the next 7 days");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/setup-ready.png`, fullPage: true });
+});
+
+test("health checks are open and every answer carries the security headers", async ({ request }) => {
+  const live = await request.get("/api/health");
+  expect(await live.json()).toEqual({ status: "ok" });
+  const ready = await request.get("/api/health/ready");
+  expect(ready.status()).toBe(200);
+  const page = await request.get("/login");
+  expect(page.headers()["content-security-policy"]).toContain("frame-ancestors 'none'");
+  expect(page.headers()["x-content-type-options"]).toBe("nosniff");
+  const script = (await page.text()).match(/\/_next\/static\/[^"']+\.js/)![0];
+  expect((await request.get(script)).headers()["cache-control"]).toContain("immutable");
+  expect((await request.get("/brand/logo-white.svg")).headers()["cache-control"]).toContain("max-age=86400");
+});
+
+test("the light look is remembered and drawn from the start", async ({ page }) => {
+  await login(page);
+  await page.locator("aside").getByRole("button", { name: "Light look" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  for (const [name, url] of [["dashboard", "/"], ["cmo", "/cmo"], ["settings", "/settings"], ["admin", "/admin"], ["calendar", "/calendar"]]) {
+    await page.goto(url);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+    await expect(page.getByRole("heading").first()).toBeVisible();
+    await expect(page.locator(".spinner")).toHaveCount(0);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/light-${name}.png`, fullPage: true });
+  }
+  await page.locator("aside").getByRole("button", { name: "Dark look" }).click();
+  await page.reload();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", "light");
+});
+
+test("a wrong limit is explained next to its field", async ({ page }) => {
+  await login(page);
+  await page.goto("/settings?tab=limits");
+  const field = page.getByLabel("Maximum tasks per workflow");
+  const before = await field.inputValue();
+  await field.fill("999");
+  await page.getByRole("button", { name: "Save limits" }).click();
+  await expect(field).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("Enter 30 or less.")).toBeVisible();
+  await expect(alert(page)).toContainText("Check the marked fields");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/field-error.png`, fullPage: true });
+  await field.fill(before);
+  await page.getByRole("button", { name: "Save limits" }).click();
+  await expect(page.getByText("Limits saved")).toBeVisible();
+  await expect(field).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("a deleted brand comes back with Undo, and later from Recently deleted", async ({ page }) => {
+  await login(page);
+  const made = await page.request.post("/api/ads", { data: { url: "undo-me.invalid" } });
+  expect(made.ok()).toBe(true);
+  const id = (await made.json()).id as string;
+  await page.goto(`/ads/${id}`);
+  const name = await page.getByRole("heading", { level: 1 }).innerText();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page).toHaveURL(/\/cmo/);
+  await expect(page.getByText(`${name} deleted.`)).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/undo.png` });
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page).toHaveURL(new RegExp(`/ads/${id}`));
+  await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page).toHaveURL(/\/cmo/);
+  await page.goto("/settings?tab=deleted");
+  await page.getByRole("button", { name: "Restore" }).first().click();
+  await expect(page.getByText(`${name} is back`)).toBeVisible();
+  expect((await page.request.get(`/api/ads/${id}`)).status()).toBe(200);
+  await page.request.delete(`/api/ads/${id}`);
+});
+
+test("the admin can stop a part of the app at once", async ({ page }) => {
+  await login(page);
+  await page.goto("/admin");
+  const row = page.getByTestId("flag-adLaunch");
+  await row.getByRole("button", { name: "Turn off" }).click();
+  await expect(row).toContainText("Launch ads on Meta: off");
+  await row.getByRole("button", { name: "Turn on" }).click();
+  await expect(row).toContainText("Launch ads on Meta: on");
+});
+
+test("two-step login: turned on with an app, asked at login, and turned off", async ({ page }) => {
+  await login(page);
+  await page.goto("/settings?tab=security");
+  await page.getByLabel("Your password").fill("e2e-password");
+  await page.getByRole("button", { name: "Set up two-step login" }).click();
+  const secret = await page.getByTestId("totp-key").innerText();
+  await expect(page.getByAltText("Picture to scan")).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/two-step.png`, fullPage: true });
+  const now = Math.floor(Date.now() / 1000);
+  await page.getByLabel("6-digit code from the app").fill(await generate({ secret, epoch: now }));
+  await page.getByRole("button", { name: "Turn on", exact: true }).click();
+  const codes = await page.getByTestId("recovery-codes").locator("li").allInnerTexts();
+  expect(codes).toHaveLength(10);
+  // This browser stays logged in.
+  await page.goto("/settings?tab=security");
+  await expect(page.getByText("10 recovery codes are left")).toBeVisible();
+  await page.locator("aside").getByRole("button", { name: "Log out" }).click();
+  await page.getByLabel("Email").fill(OWNER_EMAIL);
+  await page.getByLabel("Password").fill("e2e-password");
+  await page.getByRole("button", { name: "Log in" }).click();
+  const code = page.getByLabel("Code from your authenticator app");
+  await code.fill("000000");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/two-step-login.png` });
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(code).toHaveAttribute("aria-invalid", "true");
+  await code.fill(await generate({ secret, epoch: now + 30 }));
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await page.goto("/settings?tab=security");
+  await page.getByText("Turn it off", { exact: true }).click();
+  await page.getByLabel("Your password").fill("e2e-password");
+  await page.getByLabel("Code from your app, or a recovery code").fill(codes[0]);
+  await page.getByRole("button", { name: "Turn off two-step login" }).click();
+  await expect(page.getByRole("button", { name: "Set up two-step login" })).toBeVisible();
 });

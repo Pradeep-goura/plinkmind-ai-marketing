@@ -8,9 +8,13 @@ export const metadata: Metadata = {
   description: "One workspace for Plinkmind's AI marketing team.",
 };
 
+// Runs before the page is drawn, so a light page never flashes dark first.
+const THEME = `try{if(localStorage.getItem("pm.theme")==="light")document.documentElement.dataset.theme="light"}catch{}`;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: THEME }} /></head>
       <body>{children}</body>
     </html>
   );

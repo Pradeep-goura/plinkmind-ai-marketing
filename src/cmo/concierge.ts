@@ -56,7 +56,21 @@ const kick = (missionId: string) => {
   void drive(missionId).catch(() => {});
 };
 
+// Messages being handled now, so the same call arriving twice at once is not acted on twice.
+const handling = new Set<string>();
+
 export async function handleInbound(msg: Inbound) {
+  const key = `${currentWorkspace().id}:${msg.id}`;
+  if (handling.has(key)) return;
+  handling.add(key);
+  try {
+    await handle(msg);
+  } finally {
+    handling.delete(key);
+  }
+}
+
+async function handle(msg: Inbound) {
   const cfg = await getWhatsAppConfig();
   // The bot only talks to its owner. Anyone else is ignored.
   if (msg.from.replace(/\D/g, "") !== cfg.ownerPhone) return;

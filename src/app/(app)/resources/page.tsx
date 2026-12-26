@@ -28,7 +28,7 @@ export default function ResourcesPage() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<unknown>(null);
-  const { toast, toastNode } = useToast();
+  const { toast } = useToast();
   const set = (k: keyof typeof meta) => (e: React.ChangeEvent<any>) => setMeta({ ...meta, [k]: e.target.value });
 
   async function submit(e: React.FormEvent) {
@@ -61,7 +61,6 @@ export default function ResourcesPage() {
 
   return (
     <>
-      {toastNode}
       <PageHeader title="Shared Resource Library" description="What your agents know. Each item shows how far it can be trusted, and agents see that label too." action={<Button onClick={() => setOpen(!open)}>{open ? "Close" : "Add resource"}</Button>} />
       {open && (
         <Panel className="mb-4">

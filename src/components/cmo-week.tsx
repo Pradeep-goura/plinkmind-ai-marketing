@@ -14,7 +14,7 @@ const CLOSED = ["rejected", "stopped", "pivoted"];
 
 export function WeekBadge({ status, missionStatus }: { status: string; missionStatus?: string }) {
   const failed = missionStatus === "failed";
-  const tone = failed ? "bg-bad-soft text-bad" : status === "awaiting_approval" ? "bg-warn-soft text-warn" : status === "done" || status === "approved" ? "bg-good-soft text-good" : status === "planning" ? "bg-ultra-soft text-white" : "bg-idle-soft text-idle";
+  const tone = failed ? "bg-bad-soft text-bad" : status === "awaiting_approval" ? "bg-warn-soft text-warn" : status === "done" || status === "approved" ? "bg-good-soft text-good" : status === "planning" ? "bg-ultra-soft text-ink" : "bg-idle-soft text-idle";
   return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-semibold whitespace-nowrap ${tone}`}>{failed ? "Stopped with an error" : missionStatus === "paused" ? "Paused" : (WEEK_LABEL[status] ?? status)}</span>;
 }
 

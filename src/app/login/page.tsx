@@ -2,12 +2,15 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { api, useApi } from "@/lib/client";
-import { Button, ErrorBanner, Field, Input } from "@/components/ui";
+import { api, ClientError, useApi } from "@/lib/client";
+import { Button, ErrorBanner, Field, FormErrors, Input } from "@/components/ui";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  // Asked only when this account has two-step login on.
+  const [askCode, setAskCode] = useState(false);
+  const [code, setCode] = useState("");
   const signup = useApi<{ open: boolean }>("/api/auth/signup");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -17,10 +20,12 @@ export default function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      await api("/api/auth/login", { method: "POST", body: { email, password } });
+      await api("/api/auth/login", { method: "POST", body: { email, password, ...(askCode ? { code } : {}) } });
       window.location.href = "/";
     } catch (err) {
-      setError(err);
+      const first = err instanceof ClientError && err.code === "TWO_FACTOR_REQUIRED" && !askCode;
+      if (first) setAskCode(true);
+      else setError(err);
       setBusy(false);
     }
   }
@@ -43,13 +48,19 @@ export default function LoginPage() {
       </section>
       <section className="flex items-center justify-center p-6">
         <form onSubmit={submit} className="w-full max-w-sm space-y-4">
+          <FormErrors error={error} names={["email", "password", "code"]}>
           <h1 className="text-3xl">Log in</h1>
-          <Field label="Email">
+          <Field label="Email" name="email">
             <Input type="email" autoFocus autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </Field>
-          <Field label="Password">
+          <Field label="Password" name="password">
             <Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           </Field>
+          {askCode && (
+            <Field label="Code from your authenticator app" name="code" hint="Lost your phone? Enter one of your recovery codes.">
+              <Input autoFocus autoComplete="one-time-code" required maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} />
+            </Field>
+          )}
           <ErrorBanner error={error} />
           <Button type="submit" busy={busy} className="w-full">Log in</Button>
           {signup.data?.open && (
@@ -57,6 +68,7 @@ export default function LoginPage() {
               New here? <Link href="/signup" className="font-semibold underline">Create an account</Link>
             </p>
           )}
+          </FormErrors>
         </form>
       </section>
     </main>

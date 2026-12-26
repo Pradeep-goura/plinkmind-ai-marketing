@@ -17,13 +17,14 @@ export const POST = publicRoute(async (req) => {
   checkLimit(`login:${ip}`, 8, 5 * 60 * 1000);
   const body = await parseBody(
     req,
-    z.object({ email: z.string().trim().min(1, "Enter your email."), password: z.string().min(1, "Enter your password.") }),
+    z.object({ email: z.string().trim().min(1, "Enter your email."), password: z.string().min(1, "Enter your password."), code: z.string().max(40).optional() }),
   );
   await ensureOwnerAccount();
   let result: Awaited<ReturnType<typeof logInAccount>>;
   try {
-    result = await logInAccount(body.email, body.password);
+    result = await logInAccount(body.email, body.password, body.code);
   } catch (err) {
+    if (err instanceof ApiError && err.code === "BAD_CODE") countHit(`login:${ip}`);
     if (err instanceof ApiError && err.code === "BAD_LOGIN") {
       countHit(`login:${ip}`);
       // Before accounts, the owner logged in with a password only. Say what is missing instead of "incorrect".

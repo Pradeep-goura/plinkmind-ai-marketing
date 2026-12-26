@@ -1,0 +1,11 @@
+# Once a week GitHub proposes updates in one pull request. Nothing changes until someone merges it.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      small-updates:
+        update-types: [minor, patch]

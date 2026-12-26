@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { ApiError, parseBody, route } from "@/lib/api";
+import { moveToTrash } from "@/services/trash";
 import { getAnalytics, importMetricsCsv, loadSampleData } from "@/services/analytics";
 
 export const GET = route(async (req) => {
@@ -27,6 +28,7 @@ export const DELETE = route(async (req) => {
   const id = req.nextUrl.searchParams.get("importId");
   if (!id) throw new ApiError(400, "Choose an import to remove.", "VALIDATION");
   const db = await getDb();
-  await db.delete(schema.metricImports).where(eq(schema.metricImports.id, id));
-  return { ok: true };
+  const [found] = await db.select({ filename: schema.metricImports.filename }).from(schema.metricImports).where(eq(schema.metricImports.id, id));
+  if (!found) throw new ApiError(404, "Import not found.", "NOT_FOUND");
+  return { ok: true, undo: await moveToTrash({ table: "metric_imports", id, kind: "Results import", label: found.filename }) };
 });

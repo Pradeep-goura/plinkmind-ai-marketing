@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { api, useApi } from "@/lib/client";
+import { api, formatDate, useApi } from "@/lib/client";
 import { Button, ErrorBanner, Loading, Notice, PageHeader, Panel } from "@/components/ui";
 
 type AdminWorkspace = {
@@ -15,8 +15,10 @@ type AdminWorkspace = {
   lastActiveAt: string;
   status: "active" | "disabled";
   storageBytes: number;
+  twoFactor: boolean;
 };
-type AdminData = { signupOpen: boolean; workspaces: AdminWorkspace[] };
+type Switch = { id: string; label: string; description: string; on: boolean; fixedBy: string | null };
+type AdminData = { signupOpen: boolean; workspaces: AdminWorkspace[]; flags: Switch[]; env: string; errors: { id: string; at: string; where: string; message: string }[] };
 
 function size(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -62,6 +64,17 @@ export default function AdminPage() {
     });
   };
 
+  const resetTwoFactor = (w: AdminWorkspace) => {
+    if (!window.confirm(`Turn off two-step login for ${w.ownerEmail}? Only do this if you are sure it is really them asking. They will be logged out everywhere.`)) return;
+    void run(`2fa:${w.userId}`, async () => {
+      await api(`/api/admin/${w.userId}/reset-2fa`, { method: "POST" });
+    });
+  };
+
+  const setFlag = (f: Switch) => run(`flag:${f.id}`, async () => {
+    await api("/api/admin", { method: "PATCH", body: { flag: f.id, on: !f.on } });
+  });
+
   const setStatus = (w: AdminWorkspace, action: "disable" | "enable") => {
     if (action === "disable" && !window.confirm(`Turn off "${w.name}"? ${w.ownerEmail} will be logged out and its scheduled work stops.`)) return;
     void run(`${action}:${w.userId}`, async () => {
@@ -92,6 +105,17 @@ export default function AdminPage() {
             </Button>
           </div>
         </Panel>
+        <Panel title="Emergency switches">
+          <p className="mb-3 text-sm text-ink-2">These stop one part of the app for everyone on this server at once. This is the <strong>{data.env}</strong> copy.</p>
+          <ul className="divide-y divide-line border-t border-line">
+            {data.flags.map((f) => (
+              <li key={f.id} className="flex flex-wrap items-center justify-between gap-3 py-3" data-testid={`flag-${f.id}`}>
+                <div className="min-w-0 max-w-2xl"><p className="font-semibold">{f.label}: {f.on ? <span className="text-good">on</span> : <span className="text-bad">off</span>}</p><p className="text-sm text-ink-2">{f.description}{f.fixedBy && ` Set by ${f.fixedBy} on the server.`}</p></div>
+                <Button small variant={f.on ? "danger" : "primary"} disabled={Boolean(f.fixedBy)} busy={busy === `flag:${f.id}`} onClick={() => setFlag(f)}>{f.on ? "Turn off" : "Turn on"}</Button>
+              </li>
+            ))}
+          </ul>
+        </Panel>
         <Panel title={`Workspaces (${data.workspaces.length})`} flush>
           <div className="overflow-x-auto border-t border-line">
             <table className="w-full text-sm">
@@ -119,6 +143,7 @@ export default function AdminPage() {
                       {!w.isOwner && (
                         <div className="flex gap-2 justify-end whitespace-nowrap">
                           <Button small variant="secondary" busy={busy === `reset:${w.userId}`} onClick={() => resetPassword(w)}>Reset password</Button>
+                          {w.twoFactor && <Button small variant="secondary" busy={busy === `2fa:${w.userId}`} onClick={() => resetTwoFactor(w)}>Reset two-step login</Button>}
                           {w.status === "active" ? (
                             <Button small variant="danger" busy={busy === `disable:${w.userId}`} onClick={() => setStatus(w, "disable")}>Turn off</Button>
                           ) : (
@@ -132,6 +157,13 @@ export default function AdminPage() {
               </tbody>
             </table>
           </div>
+        </Panel>
+        <Panel title="Latest errors">
+          {!data.errors.length ? <p className="text-sm text-ink-2">No errors recorded.</p> : (
+            <ul className="divide-y divide-line text-sm">
+              {data.errors.map((e) => <li key={e.id} className="flex justify-between gap-3 py-2"><span className="min-w-0 break-words"><span className="font-medium">{e.where}</span><span className="text-ink-2">: {e.message}</span></span><time className="whitespace-nowrap text-[13px] text-ink-3">{formatDate(e.at)}</time></li>)}
+            </ul>
+          )}
         </Panel>
       </div>
     </>
