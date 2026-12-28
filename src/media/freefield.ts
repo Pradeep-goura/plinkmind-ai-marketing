@@ -40,12 +40,26 @@ const visitorId = (passcode: string) => createHmac("sha256", getAuthSecret() ?? 
 /** Signed-in cookies, so the passcode is sent once and not with every request. */
 const doors = new Map<string, string>();
 
+const NEW_ADDRESS = "A trycloudflare.com address changes each time its tunnel restarts. Start Freefield, then copy the new address into Settings.";
+
+/** Like `request`, and says what to do when a temporary tunnel address no longer exists. */
+async function reach(url: string, init: RequestInit, timeoutMs?: number) {
+  try {
+    return await request(url, init, LABEL, timeoutMs);
+  } catch (err) {
+    if (err instanceof VideoProviderError && err.busy && new URL(url).hostname.endsWith(".trycloudflare.com")) {
+      throw new VideoProviderError(`${err.message} ${NEW_ADDRESS}`, true);
+    }
+    throw err;
+  }
+}
+
 async function signIn(cfg: FreefieldConfig, base: string) {
   if (!cfg.apiKey) return "";
   const id = createHash("sha256").update(`${base}\n${cfg.apiKey}`).digest("hex");
   const known = doors.get(id);
   if (known) return known;
-  const res = await request(`${base}/api/gpu?key=${encodeURIComponent(cfg.apiKey)}`, { redirect: "manual" }, LABEL, 30000);
+  const res = await reach(`${base}/api/gpu?key=${encodeURIComponent(cfg.apiKey)}`, { redirect: "manual" }, 30000);
   await res.body?.cancel();
   const door = res.headers.getSetCookie().map((c) => c.split(";")[0]).find((c) => c.startsWith("ff_key="));
   // A studio with no passcode set answers normally and gives no cookie.
@@ -61,7 +75,7 @@ async function refuse(res: Response): Promise<never> {
   if (res.status === 401) throw new VideoProviderError("Freefield rejected the passcode. Check it in Settings.");
   // Cloudflare answers for a tunnel whose program was closed.
   if ([502, 504].includes(res.status) || res.status >= 520) {
-    throw new VideoProviderError("Freefield is not running at the saved address. A trycloudflare.com address changes each time it restarts, so copy the new one into Settings.");
+    throw new VideoProviderError(`Freefield is not running at the saved address. ${NEW_ADDRESS}`);
   }
   // The day's allowance does not come back by waiting a few minutes. A full queue does.
   if (res.status === 429) throw new VideoProviderError(`Freefield's limit was reached. ${detail}`.trim(), !/today|per day|a day/i.test(detail));
@@ -73,7 +87,7 @@ async function call(cfg: FreefieldConfig, path: string, init: RequestInit = {}, 
   const base = origin(cfg);
   for (let attempt = 0; ; attempt++) {
     const cookie = await signIn(cfg, base);
-    const res = await request(`${base}${path}`, { ...init, redirect: "manual", headers: cookie ? { cookie } : {} }, LABEL, timeoutMs);
+    const res = await reach(`${base}${path}`, { ...init, redirect: "manual", headers: cookie ? { cookie } : {} }, timeoutMs);
     if (res.ok) return res;
     // The passcode may have changed since the cookie was made: sign in once more. The refused request did nothing.
     if (res.status === 401 && cookie && attempt === 0) {

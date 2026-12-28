@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import { getDb, schema } from "@/db";
 import { PUT as putSettings } from "@/app/api/settings/route";
+import { POST as postIntegration } from "@/app/api/integrations/route";
 import { getImageConfig, getLimits, getSecret, getVideoConfig, saveSecret, setSetting } from "@/lib/settings";
 import { startClip, waitForClip } from "@/media/ai-clips";
 import { fillInputs, freefieldVideo, testFreefield } from "@/media/freefield";
@@ -70,11 +71,22 @@ describe("Freefield settings", () => {
     expect(await getVideoConfig()).toMatchObject({ problem: null, model: "video-t2v" });
   });
 
+  it("does not use the model and address left from another picture provider", async () => {
+    await useFreefield();
+    await setSetting("image", { provider: "freefield", model: "gpt-image-2.5-sunburst", baseUrl: "https://api.other.example/v1" });
+    expect(await getImageConfig()).toMatchObject({ baseUrl: stub.url, model: "z-image", problem: null });
+    await setSetting("image", { provider: "freefield", model: "create-image:lite", baseUrl: "" });
+    expect((await getImageConfig()).model).toBe("create-image:lite");
+  });
+
   it("uses the video studio for pictures when no other address is given", async () => {
     await setSetting("image", { provider: "freefield", model: "", baseUrl: "" });
     expect((await getImageConfig()).problem).toMatch(/Freefield address/);
     await useFreefield();
     expect(await getImageConfig()).toMatchObject({ baseUrl: stub.url, apiKey: STUB_PASSCODE, model: "z-image", problem: null });
+    // The same address saved here without a passcode is still the same studio.
+    await setSetting("image", { provider: "freefield", model: "", baseUrl: stub.url });
+    expect(await getImageConfig()).toMatchObject({ baseUrl: stub.url, apiKey: STUB_PASSCODE });
     // With its own address, the video studio's passcode is not sent there.
     await setSetting("image", { provider: "freefield", model: "", baseUrl: "https://other.example" });
     expect(await getImageConfig()).toMatchObject({ baseUrl: "https://other.example", apiKey: null });
@@ -135,6 +147,16 @@ describe("Freefield clips", () => {
     await expect(freefieldVideo.submit(cfg(), ask)).rejects.toThrow(/download the ltx pack/);
   });
 
+  it("says that a closed tunnel needs its new address", async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () => { throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } }); };
+    try {
+      await expect(testFreefield({ ...cfg(), baseUrl: "https://gone.trycloudflare.com" }, "video")).rejects.toThrow(/Could not reach Freefield at gone.*copy the new address into Settings/);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
   it("does not send the passcode over plain http to another computer", async () => {
     await expect(freefieldVideo.submit({ ...cfg(), baseUrl: "http://studio.example" }, ask)).rejects.toThrow(/https/);
   });
@@ -173,6 +195,26 @@ describe("Freefield pictures", () => {
   it("refuses apps that need someone's photo, such as face swap", async () => {
     await expect(testFreefield(cfg("face-swap"), "image")).rejects.toThrow(/needs an image file/);
     expect(stub.state.posts).toEqual([]);
+  });
+
+  it("answers for pictures and clips apart, and forgets the answer when the setup changes", async () => {
+    await signInOwner();
+    await useFreefield();
+    await setSetting("image", { provider: "freefield", model: "no-such-app", baseUrl: "" });
+    const noParams = { params: Promise.resolve({}) } as never;
+    const test = async () => (await postIntegration(ownerRequest("http://localhost/api/integrations", { method: "POST", body: JSON.stringify({ id: "freefield" }) }), noParams)).json();
+    const line = async () => (await listIntegrations()).find((i) => i.id === "freefield");
+    const bad = await test();
+    expect(bad.ok).toBe(false);
+    expect(bad.message).toMatch(/Pictures: .*"no-such-app".*video-t2v is ready for videos/);
+    expect(await line()).toMatchObject({ status: "ready", lastTest: { ok: false } });
+
+    await setSetting("image", { provider: "freefield", model: "", baseUrl: "" });
+    expect((await test()).message).toMatch(/^Connected\. z-image is ready/);
+    expect(await line()).toMatchObject({ status: "connected", lastTest: { ok: true } });
+
+    await putSettings(ownerRequest("http://localhost/api/settings", { method: "PUT", body: JSON.stringify({ image: { provider: "", model: "", baseUrl: "" } }) }), noParams);
+    expect((await line())?.lastTest).toBeUndefined();
   });
 });
 

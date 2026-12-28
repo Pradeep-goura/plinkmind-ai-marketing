@@ -33,7 +33,7 @@ Also added: security headers on every page (no embedding in other sites, no type
 ## What only you can do
 
 1. **Back up, rebuild and restart.** Stop the app, copy the `data` folder, then run `npm install`, `npm run build` and `npm start`. The database updates itself at the start.
-2. **Turn on two-step login** for the owner account: Settings, Login security. Keep the 10 recovery codes on paper.
+2. **Turn on two-step login** for the owner account: the Profile page (your name at the bottom of the menu). Keep the 10 recovery codes on paper.
 3. **`SENTRY_DSN`** (optional, there is a free plan): make a Next.js project in your own sentry.io account, copy its DSN into `.env.local`, and restart.
 4. **Domain and CDN** (optional): add `plinkmind.tech` in your own Cloudflare account, then run `cloudflared tunnel login` and make a named tunnel to `http://localhost:3000`. Put the address in `PUBLIC_BASE_URL`. Moving the domain's name servers affects the main website, so copy its existing DNS records first.
 5. **Staging**: copy `.env.staging.example` to `.env.staging`, fill in `ADMIN_EMAIL`, `ADMIN_PASSWORD` and `AUTH_SECRET`, then run `npm run staging:build` and `npm run staging`.

@@ -137,6 +137,10 @@ export type ImageProviderId = "openai-compatible" | "huggingface" | "aihorde" | 
 /** The Freefield app that makes pictures by default. Its model, Z-Image Turbo, is Apache-2.0, so ads may use it. */
 export const FREEFIELD_IMAGE_APP = "z-image";
 
+/** Freefield names its apps like "z-image" or "video-t2v:lite". Anything else was left from another provider. */
+const FREEFIELD_APP = /^[a-z0-9][a-z0-9_-]*(:[a-z]+)?$/;
+const isFreefieldApp = (model: string) => FREEFIELD_APP.test(model) && !/^(gpt|dall-e|imagen)-/.test(model);
+
 /** AI Horde works without an account. This public key is the anonymous one, with the lowest queue priority. */
 export const AI_HORDE_ANON_KEY = "0000000000";
 
@@ -151,9 +155,13 @@ export async function getImageConfig() {
   if (provider === "freefield") {
     // The studio set up for videos serves pictures too. Its address and passcode are taken together or not at all,
     // so a passcode is never sent to another address.
-    const shared = baseUrl ? null : (await getVideoSlots()).find((x) => x.cfg.provider === "freefield" && !x.cfg.problem)?.cfg;
+    // Before the provider was changed to Freefield, this form held another provider's model, and so its address too.
+    const leftover = Boolean(model) && !isFreefieldApp(model);
+    const studio = (await getVideoSlots()).find((x) => x.cfg.provider === "freefield" && !x.cfg.problem)?.cfg;
+    // The same address without a passcode of its own is the same studio.
+    const shared = !baseUrl || leftover || (!apiKey && studio?.baseUrl === baseUrl) ? studio : null;
     const at = shared ? { baseUrl: shared.baseUrl, apiKey: shared.apiKey } : { baseUrl, apiKey };
-    return { provider, model: model || FREEFIELD_IMAGE_APP, ...at, problem: at.baseUrl ? null : "Enter your Freefield address in Settings." };
+    return { provider, model: model && !leftover ? model : FREEFIELD_IMAGE_APP, ...at, shared: Boolean(shared), problem: at.baseUrl ? null : "Enter your Freefield address in Settings." };
   }
   let problem: string | null = null;
   if (!provider) problem = "No AI image provider is set up. Add one in Settings, or use a branded template, which needs no API.";

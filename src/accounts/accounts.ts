@@ -13,6 +13,8 @@ import { checkSecondStep, removeTwoFactor } from "./two-factor";
 export type AccountUser = Omit<User, "passwordHash" | "totpSecret" | "totpLastStep" | "recoveryHashes">;
 
 const SIGNUP_OPEN_KEY = "signupOpen";
+/** A hash of the ADMIN_PASSWORD last put on the owner's account, to notice when it is changed in `.env.local`. */
+const ENV_PASSWORD_KEY = "ownerEnvPassword";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** How stale `lastActiveAt` may get before a session check writes it again. */
@@ -34,13 +36,11 @@ function isUniqueViolation(err: unknown): boolean {
   return false;
 }
 
-function checkNewPassword(password: string) {
-  if (password.length < MIN_PASSWORD_LENGTH) {
-    throw new ApiError(400, `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`, "PASSWORD_TOO_SHORT", { password: `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.` });
-  }
-  if (password.length > MAX_PASSWORD_LENGTH) {
-    throw new ApiError(400, `Use a password of at most ${MAX_PASSWORD_LENGTH} characters.`, "PASSWORD_TOO_LONG");
-  }
+/** The rules for a new password. `field` is the form field that shows the problem. */
+export function checkNewPassword(password: string, field = "password") {
+  const refuse = (message: string, code: string) => new ApiError(400, message, code, { [field]: message });
+  if (password.length < MIN_PASSWORD_LENGTH) throw refuse(`Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`, "PASSWORD_TOO_SHORT");
+  if (password.length > MAX_PASSWORD_LENGTH) throw refuse(`Use a password of at most ${MAX_PASSWORD_LENGTH} characters.`, "PASSWORD_TOO_LONG");
 }
 
 export async function getSignupOpen(): Promise<boolean> {
@@ -213,9 +213,10 @@ let ensuring: Promise<void> | undefined;
 /**
  * Keeps the owner's account in line with ADMIN_EMAIL and ADMIN_PASSWORD. Runs when the server starts and before
  * every login. The first time it creates the account, marked admin and linked to the existing database as workspace
- * "owner". Afterwards, when ADMIN_PASSWORD no longer matches the stored password, or ADMIN_EMAIL changed (and no other
- * account has that email), it stores the new ones and signs the owner out everywhere, so the old password and old
- * sessions stop working. With either setting missing it changes nothing.
+ * "owner". Afterwards, when ADMIN_PASSWORD or ADMIN_EMAIL was changed there (and no other account has that email), it
+ * stores the new ones and signs the owner out everywhere, so the old password and old sessions stop working. A password
+ * the owner chose on the Profile page stays until ADMIN_PASSWORD itself is changed. With either setting missing it
+ * changes nothing.
  */
 export function ensureOwnerAccount(): Promise<void> {
   ensuring ??= syncOwner().finally(() => {
@@ -248,12 +249,17 @@ async function syncOwner(): Promise<void> {
     await db.transaction(async (tx) => {
       const [user] = await tx.insert(users).values({ email, name: "Owner", passwordHash, isAdmin: true }).returning();
       await tx.insert(workspaces).values({ id: OWNER.id, name: "Plinkmind", ownerUserId: user.id, isOwner: true });
+      await rememberEnvPassword(tx, passwordHash);
     });
   } catch (err) {
     // Another app process created the owner a moment ago.
     if (isUniqueViolation(err)) return;
     throw err;
   }
+}
+
+async function rememberEnvPassword(db: Pick<Awaited<ReturnType<typeof getMainDb>>, "insert">, hash: string) {
+  await db.insert(adminSettings).values({ key: ENV_PASSWORD_KEY, value: hash }).onConflictDoUpdate({ target: adminSettings.key, set: { value: hash } });
 }
 
 /** Stores a changed ADMIN_EMAIL or ADMIN_PASSWORD on the owner's account and ends the owner's older sessions. */
@@ -275,20 +281,23 @@ async function updateOwner(email: string, password: string): Promise<void> {
     if (other) console.warn("ADMIN_EMAIL belongs to another account, so the owner's email was not changed.");
     else change.email = email;
   }
-  if (!(await checkPassword(password, owner.passwordHash))) change.passwordHash = await hashPassword(password);
-  if (!change.email && !change.passwordHash) return;
+  // Compared with the ADMIN_PASSWORD used last, not with the account's password, which the owner may have changed in the
+  // app. Before the first note of it, the account's password is the one ADMIN_PASSWORD set.
+  const [note] = await db.select().from(adminSettings).where(eq(adminSettings.key, ENV_PASSWORD_KEY));
+  const last = typeof note?.value === "string" ? note.value : null;
+  if (!(await checkPassword(password, last ?? owner.passwordHash))) change.passwordHash = await hashPassword(password);
+  const store = (set: typeof change) =>
+    db.transaction(async (tx) => {
+      if (set.email || set.passwordHash) await tx.update(users).set({ ...set, tokenVersion: sql`${users.tokenVersion} + 1` }).where(eq(users.id, owner.id));
+      if (set.passwordHash || !last) await rememberEnvPassword(tx, set.passwordHash ?? owner.passwordHash);
+    });
+  if (!change.email && !change.passwordHash && last) return;
   try {
-    await db
-      .update(users)
-      .set({ ...change, tokenVersion: sql`${users.tokenVersion} + 1` })
-      .where(eq(users.id, owner.id));
+    await store(change);
   } catch (err) {
     // Another account took the email a moment ago: keep the old one, but still store the new password.
     if (!isUniqueViolation(err) || !change.passwordHash) throw err;
-    await db
-      .update(users)
-      .set({ passwordHash: change.passwordHash, tokenVersion: sql`${users.tokenVersion} + 1` })
-      .where(eq(users.id, owner.id));
+    await store({ passwordHash: change.passwordHash });
   }
 }
 

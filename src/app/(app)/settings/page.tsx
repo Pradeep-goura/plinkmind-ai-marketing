@@ -10,7 +10,6 @@ const loading = () => <Loading />;
 const BufferSettings = dynamic(() => import("@/components/buffer-settings").then((m) => m.BufferSettings), { loading });
 const CanvaSettings = dynamic(() => import("@/components/canva-settings").then((m) => m.CanvaSettings), { loading });
 const VoiceSettings = dynamic(() => import("@/components/voice-settings").then((m) => m.VoiceSettings), { loading });
-const SecuritySettings = dynamic(() => import("@/components/security-settings").then((m) => m.SecuritySettings), { loading });
 const TrashList = dynamic(() => import("@/components/trash-list").then((m) => m.TrashList), { loading });
 
 /** A second AI provider that takes over when the main one is busy, down or out of its free allowance. */
@@ -71,7 +70,9 @@ export default function SettingsPage() {
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     const wanted = q.get("tab") ?? "";
-    if (!["ai", "cmo", "media", "limits", "brand", "security", "deleted", "audit"].includes(wanted)) return;
+    // Login security moved to the Profile page. Old links still work.
+    if (wanted === "security") return window.location.replace("/profile");
+    if (!["ai", "cmo", "media", "limits", "brand", "deleted", "audit"].includes(wanted)) return;
     setTab(wanted);
     if (wanted === "cmo" && q.get("canva") === "connected") toast("Canva connected");
     window.history.replaceState(null, "", "/settings");
@@ -115,7 +116,7 @@ export default function SettingsPage() {
   return (
     <FormErrors error={saveError} names={NAMED}>
       <PageHeader title="Settings" description="API keys stay on the server. They are encrypted when saved, and never sent back to your browser." />
-      <Tabs value={tab} onChange={setTab} tabs={[{ id: "ai", label: "AI provider" }, { id: "cmo", label: "AI CMO and WhatsApp" }, { id: "media", label: "Images, video, search and publishing" }, { id: "limits", label: "Usage and approval" }, { id: "brand", label: "Brand" }, { id: "security", label: "Login security" }, { id: "deleted", label: "Recently deleted" }, { id: "audit", label: "Audit log" }]} />
+      <Tabs value={tab} onChange={setTab} tabs={[{ id: "ai", label: "AI provider" }, { id: "cmo", label: "AI CMO and WhatsApp" }, { id: "media", label: "Images, video, search and publishing" }, { id: "limits", label: "Usage and approval" }, { id: "brand", label: "Brand" }, { id: "deleted", label: "Recently deleted" }, { id: "audit", label: "Audit log" }]} />
       <div className="mb-3"><ErrorBanner error={saveError} /></div>
 
       {tab === "ai" && (
@@ -155,7 +156,12 @@ export default function SettingsPage() {
             <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save("image", { image: { ...image, apiKey: image.apiKey || undefined } }, "Image provider saved"); setImage({ ...image, apiKey: "" }); }}>
               <Notice>Optional. Branded templates work without this. Most AI image services charge per image, so check the provider&apos;s pricing.</Notice>
               <Field label="Provider">
-                <Select value={image.provider} onChange={(e) => setImage({ ...image, provider: e.target.value })}>
+                <Select value={image.provider} onChange={(e) => {
+                  // Another provider's model and address mean nothing to this one. Going back to the saved one brings its own back.
+                  const saved = data.image.effective;
+                  const back = e.target.value === (saved.provider ?? "");
+                  setImage({ provider: e.target.value, model: back ? saved.model : "", baseUrl: back ? saved.baseUrl : "", apiKey: "" });
+                }}>
                   <option value="">None</option>
                   <option value="openai-compatible">OpenAI-compatible images API</option>
                   <option value="huggingface">Hugging Face Inference</option>
@@ -320,7 +326,6 @@ export default function SettingsPage() {
         </Panel>
       )}
 
-      {tab === "security" && <SecuritySettings />}
       {tab === "deleted" && <TrashList />}
       {tab === "audit" && (
         <Panel title="Your recent actions" flush>

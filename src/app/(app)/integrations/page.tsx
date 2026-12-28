@@ -7,21 +7,20 @@ import { Button, ErrorBanner, Loading, Notice, PageHeader, Panel, StatusBadge } 
 
 export default function IntegrationsPage() {
   const { data, error, loading, reload } = useApi<any[]>("/api/integrations");
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
-  const [testError, setTestError] = useState<unknown>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  // Which line was tested, so its answer is shown under that line.
+  const [tested, setTested] = useState<{ id: string; result?: { ok: boolean; message: string }; error?: unknown } | null>(null);
 
   async function test(id: string) {
-    setBusy(true);
-    setTestError(null);
-    setResult(null);
+    setBusy(id);
+    setTested(null);
     try {
-      setResult(await api("/api/integrations", { body: { id } }));
+      setTested({ id, result: await api("/api/integrations", { body: { id } }) });
       reload();
-    } catch (err) {
-      setTestError(err);
+    } catch (error) {
+      setTested({ id, error });
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
   if (loading && !data) return <Loading />;
@@ -42,12 +41,14 @@ export default function IntegrationsPage() {
                       <p className="font-semibold flex items-center gap-2 flex-wrap">{i.name} <StatusBadge status={i.status} /></p>
                       <p className="text-sm text-ink-2 mt-0.5">{i.detail}</p>
                       <p className="text-[13px] text-ink-3 mt-0.5">Cost: {i.cost}</p>
-                      {i.lastTest && <p className={`text-[13px] mt-0.5 ${i.lastTest.ok ? "text-good" : "text-bad"}`}>Last test, {formatDate(i.lastTest.at)}: {i.lastTest.message}</p>}
+                      {i.lastTest && tested?.id !== i.id && <p className={`text-[13px] mt-0.5 ${i.lastTest.ok ? "text-good" : "text-bad"}`}>Last test, {formatDate(i.lastTest.at)}: {i.lastTest.message}</p>}
                     </div>
-                    {i.testable && <Button small variant="secondary" busy={busy} onClick={() => test(i.id)}>Test connection</Button>}
+                    {i.testable && <Button small variant="secondary" busy={busy === i.id} disabled={busy !== null} onClick={() => test(i.id)}>Test connection</Button>}
                   </div>
-                  {i.id === "llm" && result && <div className="mt-2"><Notice tone={result.ok ? "good" : "warn"}>{result.message}</Notice></div>}
-                  {i.id === "llm" && <div className="mt-2 empty:hidden"><ErrorBanner error={testError} /></div>}
+                  <div className="mt-2 empty:hidden" aria-live="polite">
+                    {busy === i.id && <p className="text-sm text-ink-2">Testing. This can take up to a minute.</p>}
+                    {tested && tested.id === i.id && (tested.result ? <Notice tone={tested.result.ok ? "good" : "warn"}>{tested.result.message}</Notice> : <ErrorBanner error={tested.error} />)}
+                  </div>
                 </li>
               ))}
             </ul>

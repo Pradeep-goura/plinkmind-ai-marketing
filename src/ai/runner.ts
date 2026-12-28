@@ -10,6 +10,7 @@ import { BRAND_PLAYBOOK, DESIGN_PLAYBOOK, XR_CREATIVE_PLAYBOOK } from "./playboo
 import { skillText } from "./skills";
 import { currentWorkspace } from "@/workspace/context";
 import { workspaceStyleText } from "@/instagram/guide";
+import { workspaceStrategyText } from "@/cmo/strategy";
 import { runTool, toolsForAgent, type ToolContext } from "./tools";
 
 export type AgentRow = typeof schema.agents.$inferSelect;
@@ -111,6 +112,8 @@ export async function buildSystemPrompt(agent: AgentRow, mode: "task" | "chat", 
   const parts = [agent.systemPrompt, companyRules(), BRAND_PLAYBOOK, DESIGN_PLAYBOOK, ...(owner ? [XR_CREATIVE_PLAYBOOK] : [])];
   const knowHow = skillText(retrievalQuery);
   if (knowHow) parts.push(knowHow);
+  const strategy = await workspaceStrategyText();
+  if (strategy) parts.push(strategy);
   const style = await workspaceStyleText();
   if (style) parts.push(style);
   if (library.text) parts.push(`Relevant items from the shared library (only these are confirmed to exist):\n${library.text}`);

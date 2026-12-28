@@ -6,6 +6,7 @@ import { ArrowUp, Check, Copy, Download, Megaphone, MessageCircle, Pause, PenLin
 import { api, formatDate, useApi } from "@/lib/client";
 import { AdBadge, AGENT_NAME, BUSY_STATES } from "@/components/ads-ui";
 import { EmberBrands } from "@/components/ember-brands";
+import { OwnStrategy } from "@/components/own-strategy";
 import { WeekOverview } from "@/components/cmo-week";
 import { Button, Empty, ErrorBanner, Loading, Notice, Panel, Select, Tabs, Textarea, useToast } from "@/components/ui";
 
@@ -41,6 +42,7 @@ export default function CmoPage() {
   const [tab, setTab] = useState("goals");
   const [goal, setGoal] = useState("");
   const [brandId, setBrandId] = useState("");
+  const [openStrategy, setOpenStrategy] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
   const { toast } = useToast();
@@ -53,6 +55,7 @@ export default function CmoPage() {
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     if (["ads", "week"].includes(q.get("tab") ?? "")) setTab(q.get("tab")!);
+    if (q.get("open") === "strategy") setOpenStrategy(true);
     if (q.get("mission")) setSelected(q.get("mission")!);
     // A brand's page links here with its id, so the goal is for that brand.
     if (q.get("brand")) setBrandId(q.get("brand")!);
@@ -117,6 +120,7 @@ export default function CmoPage() {
         )}
       </form>
       <ErrorBanner error={actionError} />
+      {(data.ownWorkspace || brands.length > 0) && <OwnStrategy key={`${chosen ? brandId : ""}:${openStrategy}`} company={chosen ? brandId : ""} startOpen={openStrategy} />}
 
       <section className="mb-5 grid grid-cols-3 sm:grid-cols-5 xl:grid-cols-10 gap-2" aria-label="The team">
         {AGENTS.map((a) => {

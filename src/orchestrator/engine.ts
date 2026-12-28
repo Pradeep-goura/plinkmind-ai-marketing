@@ -10,6 +10,7 @@ import { COMMANDER_ID } from "@/ai/agent-definitions";
 import { LlmError } from "@/ai/llm";
 import { extractJson, type AgentOutput } from "@/ai/output";
 import { companyRules, continueIfCutOff, InvalidOutputError, meteredChat, runAgent, type AgentRow } from "@/ai/runner";
+import { workspaceStrategyText } from "@/cmo/strategy";
 import { createTextResource } from "@/services/resources";
 import { saveWorkflowDeliverables } from "@/services/content";
 import { z } from "zod";
@@ -152,7 +153,7 @@ async function planWorkflow(workflow: WorkflowRow, signal: AbortSignal): Promise
   const limits = await getLimits();
   const commander = await getAgent(COMMANDER_ID);
   const agents = (await db.select().from(schema.agents).where(eq(schema.agents.enabled, true))).filter((a) => !a.isCommander);
-  const system = [commander.systemPrompt, companyRules(), plannerPrompt(agents, limits.maxTasksPerWorkflow)].join("\n\n");
+  const system = [commander.systemPrompt, companyRules(), await workspaceStrategyText(), plannerPrompt(agents, limits.maxTasksPerWorkflow)].filter(Boolean).join("\n\n");
   const history = await conversationHistory(workflow.conversationId);
   const messages: Parameters<typeof meteredChat>[0]["messages"] = [...history, { role: "user", content: workflow.objective }];
   const meta = { agentId: COMMANDER_ID, workflowId: workflow.id, purpose: "planning" };

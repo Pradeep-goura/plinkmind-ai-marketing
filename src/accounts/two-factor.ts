@@ -35,7 +35,8 @@ async function userOf(userId: string): Promise<User> {
   return user;
 }
 
-async function confirmPassword(user: User, password: string) {
+/** Checks the person's own password again before a change to their account, with a limit on wrong tries. */
+export async function confirmPassword(user: User, password: string) {
   const key = `2fa-password:${user.id}`;
   checkLimit(key, TRIES, WINDOW_MS);
   if (await checkPassword(password, user.passwordHash)) return;

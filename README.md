@@ -45,7 +45,7 @@ Free AI providers are often busy. In Settings, AI provider, add a **backup** fro
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Yes | The owner's login. `npm run setup` adds both |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Yes | The owner's first login. `npm run setup` adds both. Change the password later on the **Profile** page. If you forget it, put a new `ADMIN_PASSWORD` here and restart |
 | `AUTH_SECRET` | Yes | Signs logins and encrypts saved keys. If it changes, saved keys must be entered again |
 | `DATABASE_URL` | No | Empty uses the built-in database in `./data/pg`. Set `postgres://...` for a Postgres server whose role may create databases (each workspace gets its own `ws_<id>` database, and sign-up data goes in one called `pm_main`) |
 | `MAX_OPEN_WORKSPACES` | No | How many workspace databases stay open at once (default 8). Idle ones close and reopen when needed |
@@ -137,6 +137,8 @@ Things you can send: a goal ("plinkmind ki reach badhani hai"), "status", "appro
 Besides pictures and reels, the CMO makes **stories** (one vertical picture for Instagram stories), **carousels** (3 to 6 slides, posted as an Instagram carousel and a multi-picture LinkedIn post) and **SEO articles** with a cover picture. Articles are committed to a GitHub Pages (Jekyll) blog and then posted on dev.to with the blog as the original (canonical) link. Connect both under Settings, AI CMO and WhatsApp, then tick them under Channels. Articles go out by themselves whatever the publishing setting; Instagram and LinkedIn follow it.
 
 ### Working for another company
+
+**Your own marketing strategy (optional).** Under the goal box, open **Your own marketing strategy** and type it, or read it from a PDF, Word or text file. The Strategist, the Copywriter, the Reviewer, Ember and the specialist agents then follow it. Each company has its own. Without one, the team writes its own strategy.
 
 Add any company's website under **Brands and ads**, or name the website in the goal. The CMO picks the company in this order: the one chosen next to the goal, a website named in the goal, a brand name in the goal, then the brand added last. Posts, reels and ads then carry that company's name, website and colours, not the Plinkmind logo, and Plinkmind's files, voice and lessons are left out. Finished posts for another company are only handed to you (WhatsApp or download): they never go out on your own Instagram, LinkedIn or blog.
 

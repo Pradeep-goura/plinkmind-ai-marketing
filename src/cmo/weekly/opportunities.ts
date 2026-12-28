@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/db";
 import type { AdResearch, BrandProfile, Evidence, OpportunityKind } from "@/db/schema";
 import { aiJson, asList, asText } from "@/ads/ai";
+import { strategyCompany, strategyText } from "@/cmo/strategy";
 import { webSearch } from "@/market/search";
 import { any } from "./shape";
 import { describeFunnel, type ProfileRow, type Tell } from "./profile";
@@ -86,6 +87,7 @@ export async function findOpportunities(adProjectId: string, brand: BrandProfile
   const evidence = await gatherEvidence(brand, profile, research);
   const past = await db.select().from(schema.opportunities).where(and(eq(schema.opportunities.adProjectId, adProjectId), inArray(schema.opportunities.status, ["used", "rejected"]))).orderBy(desc(schema.opportunities.createdAt)).limit(12);
   const p = profile.profile;
+  const strategy = await strategyText(await strategyCompany(adProjectId));
   const { ideas } = await aiJson({
     purpose: "quick cash ideas",
     temperature: 0.6,
@@ -107,7 +109,7 @@ Rate each idea from 1 to 10, and use the whole range:
 Positioning: ${p.positioning}
 Products: ${JSON.stringify(p.products)}
 Customers: ${JSON.stringify(p.icps)}
-Where the website loses people: ${JSON.stringify(profile.funnelGaps)}
+${strategy ? `${strategy}\n` : ""}Where the website loses people: ${JSON.stringify(profile.funnelGaps)}
 ${research ? `What competitors do not say (an opinion, not evidence): ${research.gaps.join("; ")}` : ""}
 ${past.length ? `Already tried or turned down, so suggest something else:\n${past.map((o) => `- ${o.title} (${o.status === "rejected" ? "the owner said no" : "used"})`).join("\n")}` : ""}
 

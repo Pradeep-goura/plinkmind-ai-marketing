@@ -478,7 +478,7 @@ test("analytics import a real CSV and label sample data", async ({ page }) => {
 test("pages fit a phone screen", async ({ page }) => {
   await login(page);
   await page.setViewportSize({ width: 390, height: 800 });
-  const paths = ["/", "/cmo", "/cmo?tab=ads", "/commander", "/agents", "/collaboration", "/content", "/video", "/images", "/seo", "/campaigns", "/calendar", "/resources", "/analytics", "/tasks", "/integrations", "/settings"];
+  const paths = ["/", "/cmo", "/cmo?tab=ads", "/commander", "/agents", "/collaboration", "/content", "/video", "/images", "/seo", "/campaigns", "/calendar", "/resources", "/analytics", "/tasks", "/integrations", "/settings", "/profile"];
   for (const path of paths) {
     await page.goto(path);
     await page.waitForLoadState("networkidle").catch(() => {});
@@ -667,19 +667,87 @@ test("one Freefield address and passcode serve both videos and pictures", async 
     const test = await page.request.post("/api/integrations", { data: { id: "freefield" } });
     expect(await test.text()).toContain("z-image is ready for pictures. video-t2v is ready for videos.");
     await page.goto("/integrations");
-    await expect(page.getByText("Freefield studio")).toBeVisible();
+    // Saving the form again keeps sharing the address, so a new one is entered only once.
+    const seen = await (await page.request.get("/api/settings")).json();
+    expect(seen.image.effective).toMatchObject({ model: "z-image", baseUrl: "", problem: null });
+    // The answer is shown under the line that was tested.
+    const line = page.locator("li", { hasText: "Freefield studio" });
+    await line.getByRole("button", { name: "Test connection" }).click();
+    await expect(line.getByText(/^Connected\. z-image is ready/)).toBeVisible();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/freefield-tested.png` });
+    await stub.close();
+    await line.getByRole("button", { name: "Test connection" }).click();
+    await expect(line.getByText(/^Could not reach Freefield/)).toBeVisible();
     expect(stub.state.posts).toEqual([]);
     // Leave the app as the other checks expect it.
     const off = { provider: "", model: "", baseUrl: "", clearKey: true };
     await page.request.put("/api/settings", { data: { image: off, video: { ...off, extraInput: "" } } });
   } finally {
-    await stub.close();
+    await stub.close().catch(() => {});
   }
+});
+
+test("the owner gives an own marketing strategy, typed or from a file", async ({ page }) => {
+  await login(page);
+  await page.goto("/cmo?open=strategy");
+  const box = page.getByLabel("Strategy for Plinkmind");
+  await box.fill("Sell to safety managers first.");
+  // Closing the section does not lose what was typed.
+  await page.getByText("Your own marketing strategy").click();
+  await page.getByText("Your own marketing strategy").click();
+  await expect(box).toHaveValue("Sell to safety managers first.");
+  await page.getByRole("button", { name: "Save strategy" }).click();
+  await expect(page.getByText("the team follows it for Plinkmind")).toBeVisible();
+  page.on("dialog", (d) => void d.accept());
+  await page.getByLabel("Read the strategy from a PDF, Word or text file").setInputFiles({ name: "plan.txt", mimeType: "text/plain", buffer: Buffer.from("A plan from a file.") });
+  await expect(box).toHaveValue("A plan from a file.");
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/strategy.png` });
+  const stored = page.waitForResponse((r) => r.url().endsWith("/api/strategy") && r.request().method() === "PUT");
+  await page.getByRole("button", { name: "Save strategy" }).click();
+  expect((await stored).ok()).toBe(true);
+  await page.goto("/cmo");
+  await page.getByText("Your own marketing strategy").click();
+  await expect(box).toHaveValue("A plan from a file.");
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByText("· optional")).toBeVisible();
+});
+
+test("the owner changes the password on the Profile page, and it still works at the next login", async ({ page }) => {
+  await login(page);
+  const change = async (from: string, to: string, again = to) => {
+    await page.getByLabel("Current password").fill(from);
+    await page.getByLabel("New password", { exact: false }).first().fill(to);
+    await page.getByLabel("New password again").fill(again);
+    await page.getByRole("button", { name: "Change password" }).click();
+  };
+  const enter = async (password: string) => {
+    await page.locator("aside").getByRole("button", { name: "Log out" }).click();
+    await page.getByLabel("Email").fill(OWNER_EMAIL);
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Log in" }).click();
+  };
+  await page.locator("aside").getByTestId("account").click();
+  await expect(page.getByRole("heading", { name: "Profile", exact: true })).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/profile.png`, fullPage: true });
+  await change("e2e-password", "a new e2e password", "something else!");
+  await expect(page.getByText("The two new passwords are not the same.")).toBeVisible();
+  await change("wrong password", "a new e2e password");
+  await expect(page.getByText("That password is incorrect.")).toBeVisible();
+  await change("e2e-password", "a new e2e password");
+  await expect(page.getByText("Password changed.")).toBeVisible();
+  await enter("a new e2e password");
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  // Back to the password the other checks use.
+  await page.goto("/profile");
+  await change("a new e2e password", "e2e-password");
+  await expect(page.getByText("Password changed.")).toBeVisible();
+  await enter("e2e-password");
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 });
 
 test("two-step login: turned on with an app, asked at login, and turned off", async ({ page }) => {
   await login(page);
-  await page.goto("/settings?tab=security");
+  await page.goto("/profile");
   await page.getByLabel("Your password").fill("e2e-password");
   await page.getByRole("button", { name: "Set up two-step login" }).click();
   const secret = await page.getByTestId("totp-key").innerText();
@@ -692,7 +760,7 @@ test("two-step login: turned on with an app, asked at login, and turned off", as
   const codes = await page.getByTestId("recovery-codes").locator("li").allInnerTexts();
   expect(codes).toHaveLength(10);
   // This browser stays logged in.
-  await page.goto("/settings?tab=security");
+  await page.goto("/profile");
   await expect(page.getByText("10 recovery codes are left")).toBeVisible();
   await page.locator("aside").getByRole("button", { name: "Log out" }).click();
   await page.getByLabel("Email").fill(OWNER_EMAIL);
@@ -706,7 +774,7 @@ test("two-step login: turned on with an app, asked at login, and turned off", as
   await code.fill(await generate({ secret, epoch: now + 30 }));
   await page.getByRole("button", { name: "Log in" }).click();
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
-  await page.goto("/settings?tab=security");
+  await page.goto("/profile");
   await page.getByText("Turn it off", { exact: true }).click();
   await page.getByLabel("Your password").fill("e2e-password");
   await page.getByLabel("Code from your app, or a recovery code").fill(codes[0]);

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, Bot, CalendarDays, ChevronDown, CircleCheckBig, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Moon, Network, PenLine, Plug, Search, Settings, ShieldCheck, Sun, Target, X, Crown } from "lucide-react";
+import { BarChart3, Bot, CalendarDays, ChevronDown, CircleCheckBig, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Moon, Network, PenLine, Plug, Search, Settings, ShieldCheck, Sun, Target, UserRound, X, Crown } from "lucide-react";
 import { api, useApi } from "@/lib/client";
 import { Toaster } from "@/components/ui";
 import { SETUP_CHANGED, type SetupData } from "@/lib/setup-client";
@@ -130,15 +130,20 @@ function Nav({ onNavigate, setup, isAdmin }: { onNavigate?: () => void; setup: S
   );
 }
 
-/** Who is logged in and in which workspace, with the Log out button. */
-function AccountMenu({ me }: { me: Me | null }) {
+/** Who is logged in and in which workspace, a link to their profile, and the Log out button. */
+function AccountMenu({ me, onNavigate }: { me: Me | null; onNavigate?: () => void }) {
+  const path = usePathname();
   return (
     <div className="space-y-1">
       {me && (
-        <div className="px-3 py-1 leading-tight" data-testid="account">
-          <p className="text-[14px] font-semibold text-white truncate" title={me.email}>{me.name}</p>
-          {me.workspace.name !== me.name && <p className="text-[13px] text-rail-text truncate">{me.workspace.name}</p>}
-        </div>
+        <Link href="/profile" onClick={onNavigate} aria-current={path === "/profile" ? "page" : undefined} title={me.email} data-testid="account" className={`flex items-center gap-2.5 rounded-lg px-3 py-2 leading-tight ${path === "/profile" ? "bg-ultra-soft" : "hover:bg-white/10"}`}>
+          <UserRound size={16} className="shrink-0 text-rail-text" aria-hidden />
+          <span className="min-w-0">
+            <span className="block text-[14px] font-semibold text-white truncate">{me.name}</span>
+            {me.workspace.name !== me.name && <span className="block text-[13px] text-rail-text truncate">{me.workspace.name}</span>}
+            <span className="block text-[13px] text-rail-text">Profile and password</span>
+          </span>
+        </Link>
       )}
       <ThemeButton />
       <LogoutButton />
@@ -221,7 +226,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       {open && (
         <div className="rail lg:hidden fixed inset-x-0 top-[56px] bottom-0 z-30 bg-rail p-3 overflow-y-auto">
           <Nav onNavigate={() => setOpen(false)} setup={setup} isAdmin={me?.isAdmin === true} />
-          <div className="mt-4"><AccountMenu me={me} /></div>
+          <div className="mt-4"><AccountMenu me={me} onNavigate={() => setOpen(false)} /></div>
         </div>
       )}
       <main className="px-4 sm:px-7 py-5 sm:py-7 max-w-[1320px]">{children}</main>

@@ -11,6 +11,7 @@ import { aiJson, asList, asText } from "@/ads/ai";
 import { AGENT_NAME } from "@/ads/agent-name";
 import { ANALYST_PLAYBOOK, BRAND_PLAYBOOK, CAROUSEL_PLAYBOOK, COPY_PLAYBOOK, COPY_REVIEW_CHECKS, DESIGN_PLAYBOOK, DESIGN_REVIEW_CHECKS, HOOK_PLAYBOOK, REEL_PLAYBOOK, SEARCH_PLAYBOOK, STRATEGY_PLAYBOOK, XR_CREATIVE_PLAYBOOK } from "@/ai/playbook";
 import { brandLook, isOwnBrand, lessonsKey } from "@/ads/brand";
+import { strategyText } from "./strategy";
 import { getVoice, voiceBlock } from "./voice";
 import { any, list, rows, text } from "./weekly/shape";
 import { fitDays } from "./weekly/week";
@@ -71,6 +72,7 @@ export async function companyContext(adProjectId?: string | null) {
   const adLessons = (project?.learnings ?? []).slice(-8);
   return [
     own ? XR_CREATIVE_PLAYBOOK : currentWorkspace().owner ? `This work is for ${brandLook(project).name} (${brandLook(project).site}), not for Plinkmind. Never mention Plinkmind, its products or its website.` : `This work is for ${brandLook(project).name}${brandLook(project).site ? ` (${brandLook(project).site})` : ""}.`,
+    await strategyText(project),
     voice,
     styleText(project),
     b ? `Brand profile from the website: ${JSON.stringify({ name: b.name, oneLiner: b.oneLiner, products: b.products, audience: b.audience, tone: b.tone, valueProps: b.valueProps, proofPoints: b.proofPoints, offers: b.offers, avoid: b.avoid, website: b.url })}` : "No brand scan yet. Use the company rules and files below.",
@@ -169,6 +171,7 @@ ${BRAND_PLAYBOOK}
 ${HOOK_PLAYBOOK}
 ${skillText(opts.goal)}
 Rules:
+- When the owner's own marketing strategy is given below, "strategy" is that strategy worked out for this goal, not a new one. Name anything you had to add in "summary".
 - The goal comes first. If it names what to make or how many ("one reel", "5 memes"), plan exactly that and nothing else. Otherwise choose the smallest set that reaches the goal.
 - Only these channels exist: ${opts.channels.join(", ")}. Instagram suits reels, stories, carousels and visual posts; LinkedIn suits B2B proof, carousels, explainers and thought leadership; "devto" (dev.to) and "blog" (the company blog) take SEO articles only.
 - Formats: "image" (one designed picture with a short line of text), "reel" (a 10 to 20 second vertical video made of 3 to 5 scenes with moving pictures and captions), "story" (one vertical picture for Instagram stories, morning or evening, light and timely)${opts.channels.some((c) => c === "instagram" || c === "linkedin") ? ', "carousel" (3 to 6 slides that teach or list something, saved and shared a lot)' : ""}${opts.channels.some((c) => c === "devto" || c === "blog") ? ', "article" (an 800 to 1400 word SEO article answering a question the audience searches for, with a cover picture; channels devto and/or blog, optionally linkedin to announce it)' : ""}.

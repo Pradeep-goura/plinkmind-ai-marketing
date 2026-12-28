@@ -19,6 +19,7 @@ import { IMAGE_PROMPT_GUIDE, imagePromptSuffix, STOCK_QUERY_GUIDE, VIDEO_PROMPT_
 import { getVoice, voiceBlock } from "@/cmo/voice";
 import { brandLook, isOwnBrand, lessonsKey } from "./brand";
 import { getSetting } from "@/lib/settings";
+import { strategyText } from "@/cmo/strategy";
 import { aiJson, asText } from "./ai";
 import { CTA_TYPES } from "./meta";
 import { renderStaticAd, STATIC_TEMPLATES, type StaticTemplate } from "./templates";
@@ -108,7 +109,7 @@ function learningsText(learnings: AdLearning[]) {
 /** What Ember shares with the CMO team: the owner's voice (for the owner's own company) and the lessons from organic posts. */
 async function teamText(p: Project) {
   const lessons = await getSetting<string[]>(lessonsKey(p), []);
-  return [styleText(p), isOwnBrand(p) ? voiceBlock(await getVoice()) : "", isOwnBrand(p) ? XR_CREATIVE_PLAYBOOK : "", lessons.length ? `Lessons the CMO team learned from posts:\n${lessons.slice(-10).map((l) => `- ${l}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
+  return [await strategyText(p), styleText(p), isOwnBrand(p) ? voiceBlock(await getVoice()) : "", isOwnBrand(p) ? XR_CREATIVE_PLAYBOOK : "", lessons.length ? `Lessons the CMO team learned from posts:\n${lessons.slice(-10).map((l) => `- ${l}`).join("\n")}` : ""].filter(Boolean).join("\n\n");
 }
 
 function brandText(p: Project) {

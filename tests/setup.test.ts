@@ -52,7 +52,7 @@ describe("setup checklist", () => {
     process.env.LLM_API_KEY = ENV_LLM_KEY;
     const token = await newUserToken();
     const { text, items } = await checklist(requestWithSession("http://localhost/api/setup", token));
-    expect(items.map((i) => i.id)).toEqual(["company", "ai", "images", "video", "stock", "voice", "publishing", "whatsapp"]);
+    expect(items.map((i) => i.id)).toEqual(["company", "ai", "images", "video", "stock", "voice", "strategy", "publishing", "whatsapp"]);
     expect(byId(items, "company")).toMatchObject({ done: false, required: true });
     expect(byId(items, "ai")).toMatchObject({ done: false, required: true });
     for (const item of items) {

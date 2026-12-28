@@ -30,9 +30,16 @@ export const POST = route(async (req) => {
     try {
       const uses = await freefieldInUse();
       if (!uses.length) throw new Error("Freefield is not set up. Add its address in Settings.");
-      const message = `Connected. ${(await Promise.all(uses.map((u) => testFreefield(u.cfg, u.kind)))).join(" ")}`;
-      await saveTestResult(id, true, message);
-      return { ok: true, message };
+      // Pictures and clips are set up apart, so one can be ready while the other is not. Each gets its own answer.
+      const answers = await Promise.allSettled(uses.map((u) => testFreefield(u.cfg, u.kind)));
+      const ok = answers.every((a) => a.status === "fulfilled");
+      const problems = answers.map((a) => (a.status === "rejected" ? (a.reason instanceof Error ? a.reason.message : "The test failed.") : null));
+      // The same problem for both, such as a closed studio, is said once.
+      const same = !ok && answers.length > 1 && new Set(problems).size === 1;
+      const said = same ? [problems[0]!] : answers.map((a, i) => (a.status === "fulfilled" ? a.value : `${uses[i].kind === "image" ? "Pictures" : "Videos"}: ${problems[i]}`));
+      const message = [ok ? "Connected." : "", ...new Set(said)].filter(Boolean).join(" ");
+      await saveTestResult(id, ok, message);
+      return { ok, message };
     } catch (err) {
       const message = err instanceof Error ? err.message : "The test failed.";
       await saveTestResult(id, false, message);

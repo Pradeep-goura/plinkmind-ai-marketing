@@ -3,6 +3,7 @@
 import { count } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { bufferKey } from "@/buffer/client";
+import { getStrategy, strategyCompany } from "@/cmo/strategy";
 import { getVoice } from "@/cmo/voice";
 import {
   getBlogConfig,
@@ -21,7 +22,7 @@ import {
 } from "@/lib/settings";
 import { currentWorkspace } from "@/workspace/context";
 
-export type SetupItemId = "company" | "ai" | "images" | "video" | "stock" | "voice" | "publishing" | "whatsapp";
+export type SetupItemId = "company" | "ai" | "images" | "video" | "stock" | "voice" | "strategy" | "publishing" | "whatsapp";
 
 export type SetupItem = {
   id: SetupItemId;
@@ -71,6 +72,7 @@ export async function setupChecklist(): Promise<SetupItem[]> {
     const v = await getVoice();
     return { done: Boolean(v.business.trim() || v.offer.trim()), savedHere: true };
   };
+  const strategy = async (): Promise<Check> => ({ done: Boolean(await getStrategy(await strategyCompany())), savedHere: true });
   const publishing = async (): Promise<Check> => {
     const [meta, linkedin, devto, blog] = await Promise.all([getMetaConfig(), getLinkedInConfig(), getDevtoConfig(), getBlogConfig()]);
     const done = !meta.problem || !linkedin.problem || !devto.problem || !blog.problem || (await any(getPublishWebhook(), bufferKey()));
@@ -89,6 +91,7 @@ export async function setupChecklist(): Promise<SetupItem[]> {
     ["video", "Connect an AI video provider", false, "/settings?tab=media", video],
     ["stock", "Add a free stock video key (Pexels or Pixabay)", false, "/settings?tab=media", stock],
     ["voice", "Describe your business, voice and rules", false, "/settings?tab=cmo", voice],
+    ["strategy", "Give your own marketing strategy, if you have one", false, "/cmo?open=strategy", strategy],
     ["publishing", "Connect a place to publish (Buffer, Meta, LinkedIn, dev.to, a blog or a webhook)", false, "/settings?tab=cmo", publishing],
     ["whatsapp", "Connect the WhatsApp bot", false, "/settings?tab=cmo", whatsapp],
   ];

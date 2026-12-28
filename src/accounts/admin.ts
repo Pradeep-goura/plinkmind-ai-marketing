@@ -107,7 +107,7 @@ async function targetUser(userId: string) {
   if (user.isAdmin || ownsOwner) {
     throw new ApiError(
       400,
-      "The owner's account and workspace cannot be changed here. Change the owner's password with ADMIN_PASSWORD in .env.local.",
+      "The owner's account and workspace cannot be changed here. The owner changes their password on the Profile page.",
       "OWNER_PROTECTED",
     );
   }

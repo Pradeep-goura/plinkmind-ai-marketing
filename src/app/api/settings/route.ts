@@ -67,7 +67,8 @@ export const GET = route(async () => {
       return { provider: b.provider, model: b.model, baseUrl: b.baseUrl, problem: b.provider ? b.problem : null, hasKey: Boolean(b.apiKey), keySavedHere: Boolean(await getSecret("llmBackup.apiKey")) };
     })(),
     llm: { saved: savedLlm, effective: { provider: llm.provider, model: llm.model, baseUrl: llm.baseUrl, useTools: llm.useTools, fromEnv: llm.fromEnv, problem: llm.problem }, hasKey: Boolean(llm.apiKey), keySavedHere: Boolean(llmSecret) },
-    image: { saved: savedImage, effective: { provider: image.provider, model: image.model, baseUrl: image.baseUrl, problem: image.problem }, hasKey: Boolean(image.apiKey), keySavedHere: Boolean(imageSecret) },
+    // An address shared with the video studio is not shown as this form's own, or saving would copy it and miss later changes.
+    image: { saved: savedImage, effective: { provider: image.provider, model: image.model, baseUrl: "shared" in image && image.shared ? "" : image.baseUrl, problem: image.problem }, hasKey: Boolean(image.apiKey), keySavedHere: Boolean(imageSecret) },
     video: { effective: { provider: video.provider, model: video.model, baseUrl: video.baseUrl, extraInput: video.extraInput, problem: video.problem }, hasKey: Boolean(video.apiKey), keySavedHere: Boolean(videoSecret), fromEnv: Boolean(ownerEnv("VIDEO_PROVIDER")?.trim()) },
     // The backups, tried in order when a provider fails, blocks a clip or reaches its limit.
     videoBackups: await Promise.all(
@@ -295,6 +296,11 @@ export const PUT = route(async (req) => {
     if (apiKey) await saveSecret(videoSecretKey(slot), apiKey);
     if (clearKey) await saveSecret(videoSecretKey(slot), null);
     changed.push(`backup video provider ${slot}`);
+  }
+  if (input.image || input.video || input.videoBackup) {
+    // The last answer was about the old setup.
+    const { freefield: _old, ...others } = await getSetting<Record<string, unknown>>("integration_tests", {});
+    await setSetting("integration_tests", others);
   }
   if (input.meta) {
     const { accessToken, clearToken, ...rest } = input.meta;

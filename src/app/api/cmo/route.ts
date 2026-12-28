@@ -7,6 +7,7 @@ import { getCmoConfig, getImageConfig, getLinkedInConfig, getPublicBaseUrl, getW
 import { hostOf, isOwnBrand } from "@/ads/brand";
 import { createMission, drive } from "@/cmo/engine";
 import { instagramReady } from "@/cmo/social";
+import { currentWorkspace } from "@/workspace/context";
 
 export const GET = route(async () => {
   const db = await getDb();
@@ -23,6 +24,8 @@ export const GET = route(async () => {
   return {
     missions: missions.map(({ log, ...m }) => ({ ...m, lastLog: log.at(-1) ?? null })),
     brands: brands.map((b) => ({ id: b.id, name: b.brand?.name ?? b.name, site: hostOf(b.url), own: isOwnBrand(b), status: b.status, ready: Boolean(b.brand) })),
+    // The owner always has a company, Plinkmind, even before a website is added.
+    ownWorkspace: currentWorkspace().owner,
     config,
     readiness: { whatsapp: wa.problem, instagram: ig ?? (publicUrl ? null : "Add the app's public address in Settings, under AI CMO."), linkedin: li.problem, images: image.problem ? "No image provider is set. The CMO uses free AI Horde pictures instead." : null },
   };
