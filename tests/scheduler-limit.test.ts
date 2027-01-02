@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { closeDb, getDb, openWorkspaceIds } from "@/db";
-import { setSignupOpen, signUp } from "@/accounts/accounts";
+import { signUp } from "@/accounts/accounts";
 import { dueWork, runScheduledWork } from "@/cmo/scheduler";
 import { OWNER, currentWorkspace, runInWorkspace, type Workspace } from "@/workspace/context";
 
@@ -21,7 +21,6 @@ afterAll(async () => {
 });
 
 async function account(name: string): Promise<Workspace> {
-  await setSignupOpen(true);
   const { workspace } = await signUp({ name, email: `${name.toLowerCase()}-${randomUUID()}@example.test`, password: "a long password" });
   return { id: workspace.id, owner: false, name: workspace.name };
 }

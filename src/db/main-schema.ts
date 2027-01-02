@@ -51,7 +51,7 @@ export const whatsappNumbers = pgTable("whatsapp_numbers", {
     .references(() => workspaces.id, { onDelete: "cascade" }),
 }, (t) => [index("whatsapp_numbers_workspace_idx").on(t.workspaceId)]);
 
-/** Server-wide settings the admin changes, such as whether sign-up is open. */
+/** Server-wide notes, such as which ADMIN_PASSWORD was used last. */
 export const adminSettings = pgTable("admin_settings", {
   key: text("key").primaryKey(),
   value: jsonb("value"),

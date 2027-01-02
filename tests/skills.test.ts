@@ -44,8 +44,8 @@ describe("skill library", () => {
       const [agent] = await db.select().from(schema.agents).where(eq(schema.agents.id, "seo-content"));
       const { system } = await buildSystemPrompt(agent, "chat", "Write a landing page", [], false);
       expect(system).toContain("One page, one goal, one button");
-      const small = fitRequest({ system, messages: [{ role: "user", content: "Write a landing page" }], maxTokens: 500 }, { limit: 3500, requested: Math.ceil(system.length / 4.4) });
-      expect(small?.system ?? "").not.toContain("One page, one goal, one button");
+      const small = fitRequest({ system, messages: [{ role: "user", content: "Write a landing page" }], maxTokens: 500 }, { limit: 1200, requested: Math.ceil(system.length / 4.4) + 500 })!;
+      expect(small.system).not.toContain("One page, one goal, one button");
     });
   });
 });

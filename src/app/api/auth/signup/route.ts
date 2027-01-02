@@ -1,13 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getSignupOpen, signUp } from "@/accounts/accounts";
+import { signUp } from "@/accounts/accounts";
 import { setSessionCookie } from "@/accounts/session";
 import { ApiError, parseBody, publicRoute } from "@/lib/api";
 import { getAuthSecret } from "@/lib/crypto";
 import { rateLimit } from "@/lib/rate-limit";
-
-/** Whether new people may sign up now, so the login page can offer it. */
-export const GET = publicRoute(async () => ({ open: await getSignupOpen() }));
 
 export const POST = publicRoute(async (req) => {
   if (!getAuthSecret()) {

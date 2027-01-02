@@ -1,6 +1,6 @@
 // The Profile page: a person changes their own name and password, and the owner's new password is not undone by .env.local.
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { accountSummary, ensureOwnerAccount, logInAccount, setSignupOpen, signUp, workspaceForSession } from "@/accounts/accounts";
+import { accountSummary, ensureOwnerAccount, logInAccount, signUp, workspaceForSession } from "@/accounts/accounts";
 import { changePassword } from "@/accounts/profile";
 import { POST as postPassword } from "@/app/api/account/password/route";
 import { PUT as putProfile } from "@/app/api/account/profile/route";
@@ -31,7 +31,6 @@ afterAll(async () => {
 });
 
 async function newUser() {
-  await setSignupOpen(true);
   const { user, workspace } = await signUp({ name: "Gia", company: "Gia Bakes", email: `gia-${Math.random()}@example.test`, password: "a long password" });
   return { user, workspace, token: createSessionToken({ userId: user.id, workspaceId: workspace.id, tokenVersion: user.tokenVersion }) };
 }

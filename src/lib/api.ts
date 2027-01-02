@@ -3,7 +3,6 @@ import { NextResponse, type NextRequest } from "next/server";
 import { ZodError, type ZodType } from "zod";
 import { LlmError } from "@/ai/llm";
 import { DatabaseBusyError } from "@/db/lock";
-import { isAdminUser } from "@/accounts/accounts";
 import { currentSession, runWithSession, sessionFromRequest } from "@/accounts/session";
 import { runInWorkspace, tryCurrentWorkspace } from "@/workspace/context";
 import { ApiError } from "./api-error";
@@ -51,14 +50,6 @@ async function handle<P>(fn: (req: NextRequest, params: P) => Promise<unknown>, 
   if (result instanceof Response) return result;
   // Answers belong to one person, so no CDN or browser may keep them.
   return NextResponse.json(result ?? { ok: true }, { headers: { "Cache-Control": "private, no-store" } });
-}
-
-/** Throws 403 unless the logged-in user is the server's admin. Use inside `route()`. */
-export async function requireAdmin(): Promise<void> {
-  const session = currentSession();
-  if (!session || !(await isAdminUser(session.userId))) {
-    throw new ApiError(403, "Only the admin can do this.", "FORBIDDEN");
-  }
 }
 
 /** Zod's own wording is for programmers. A message written in the schema is kept as it is. */

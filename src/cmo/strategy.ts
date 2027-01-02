@@ -3,7 +3,7 @@
 import { desc, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { isOwnBrand } from "@/ads/brand";
-import { background } from "@/ai/compact";
+import { background, OWNER_REST } from "@/ai/compact";
 import { ApiError } from "@/lib/api-error";
 import { getSetting, setSetting } from "@/lib/settings";
 import { currentWorkspace } from "@/workspace/context";
@@ -12,7 +12,7 @@ type Project = typeof schema.adProjects.$inferSelect;
 
 export const MAX_STRATEGY = 12000;
 /** This much is always sent. The rest is left out only for an AI plan too small to take it. */
-const ALWAYS = 3000;
+const ALWAYS = 1500;
 
 const strategyKey = (p: Project | null) => (!p || isOwnBrand(p) ? "strategy" : `strategy.${p.id}`);
 
@@ -45,7 +45,7 @@ export async function strategyText(p: Project | null): Promise<string> {
   if (!text) return "";
   return [
     `The owner's own marketing strategy. Follow it before your own ideas: its audience, positioning, messages, channels, offers and timing. Fill in only what it leaves open, and say so when it conflicts with the goal. It never lifts the rules on honest claims, money and approval.\n<owner_strategy>\n${text.slice(0, ALWAYS)}\n</owner_strategy>`,
-    text.length > ALWAYS ? background("The rest of the owner's strategy", text.slice(ALWAYS)) : "",
+    text.length > ALWAYS ? background(OWNER_REST, text.slice(ALWAYS)) : "",
   ].filter(Boolean).join("\n");
 }
 

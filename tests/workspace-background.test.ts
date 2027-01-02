@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 import { closeDb, getDb, openWorkspaceIds, schema } from "@/db";
 import { getMainDb } from "@/db/main";
 import { workspaces } from "@/db/main-schema";
-import { activeWorkspaces, setSignupOpen, signUp } from "@/accounts/accounts";
+import { activeWorkspaces, signUp } from "@/accounts/accounts";
 import { workspaceForWhatsApp } from "@/accounts/whatsapp-numbers";
 import { startJob, waitForAdJob } from "@/ads/projects";
 import { drive } from "@/cmo/engine";
@@ -44,7 +44,6 @@ afterAll(async () => {
 
 /** A signed-up user with a workspace in the main database, and a login for it. */
 async function account(name = "Gia") {
-  await setSignupOpen(true);
   const { user, workspace } = await signUp({ name, email: `${name.toLowerCase()}-${randomUUID()}@example.test`, password: "a long password" });
   const ws: Workspace = { id: workspace.id, owner: false, name: workspace.name };
   return { ws, token: createSessionToken({ userId: user.id, workspaceId: workspace.id, tokenVersion: user.tokenVersion }) };

@@ -9,7 +9,7 @@ export default function PageError({ error, reset }: { error: Error; reset: () =>
   return (
     <div className="max-w-lg space-y-3">
       <h1 className="text-2xl font-bold">This page stopped working</h1>
-      <Notice tone="warn">Your saved work is safe. Reload the page, and tell the admin if this keeps happening.</Notice>
+      <Notice tone="warn">Your saved work is safe. Reload the page, and tell the person who runs this site if this keeps happening.</Notice>
       <Button onClick={reset}>Reload the page</Button>
     </div>
   );

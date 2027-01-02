@@ -190,7 +190,7 @@ function follow(clip: ClipRow, cfg: VideoConfig) {
 }
 
 export async function startClip(input: { projectId: string; sceneIndex: number; prompt?: string; useSceneImage?: boolean; auto?: boolean }, which: VideoSlot = "main"): Promise<ClipRow> {
-  await requireFlag("aiVideo");
+  requireFlag("aiVideo");
   const db = await getDb();
   let slot = slotNumber(which);
   let cfg = await getVideoConfig(slot);

@@ -30,7 +30,7 @@ const store = globalThis as unknown as {
  * can leave the workspace closed until something happens there. A time means nothing is due before then.
  */
 export async function dueWork(): Promise<boolean | number> {
-  if (!(await isOn("autopilot"))) return true;
+  if (!isOn("autopilot")) return true;
   await startDueWeeks().catch(() => {});
   await tick();
   const report = await dueReports(new Date(), (p, text) => sendText(`📊 *Weekly report: ${p.brand?.name ?? p.name}*\n\n${text}`)).catch(() => null);

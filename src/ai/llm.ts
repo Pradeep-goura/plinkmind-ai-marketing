@@ -263,14 +263,29 @@ export async function chat(req: ChatRequest, cfg?: LlmConfig): Promise<ChatRespo
   } catch (err2) {
     if (!(err2 instanceof LlmError) || req.signal?.aborted) throw err2;
     // The first one does answer, only not to a request this big: it gets a smaller version.
-    if (tooLarge) return chatWith(first, req);
+    if (tooLarge) {
+      try {
+        return await chatWith(first, req);
+      } catch (err3) {
+        // The size is only half the reason: the owner also needs to know why the bigger one did not answer. Its own
+        // code is kept, so work waits for a provider that comes back instead of failing.
+        if (!(err3 instanceof TooLargeError) || err2 instanceof TooLargeError) throw err3;
+        throw bothFailed(err3, err2, resting);
+      }
+    }
     // The first one was only out of its allowance for the minute, and the other cannot help today: wait for the first.
     if (err1.code === "RATE_LIMIT" && !err2.retriable) return chatWith(first, req);
-    const [mainErr, backupErr] = resting ? [err2, err1] : [err1, err2];
-    // If either can recover by itself, the pair can, so the work is tried again soon and not after a day.
-    const code = err2.retriable ? err2.code : err1.retriable ? err1.code : err2.code;
-    throw new LlmError(code, `Both AI providers failed. Main: ${mainErr.message} Backup: ${backupErr.message}`);
+    throw bothFailed(err1, err2, resting);
   }
+}
+
+/** One error for both providers, with the reason of each. */
+function bothFailed(err1: LlmError, err2: LlmError, resting: boolean) {
+  const why = (e: LlmError) => (e instanceof TooLargeError ? `It takes at most ${e.size?.limit.toLocaleString("en-US") ?? "a few thousand"} tokens at once, and this request needs more.` : e.message);
+  const [mainErr, backupErr] = resting ? [err2, err1] : [err1, err2];
+  // If either can recover by itself, the pair can, so the work is tried again soon and not after a day.
+  const code = err2.retriable ? err2.code : err1.retriable || err2 instanceof TooLargeError ? err1.code : err2.code;
+  return new LlmError(code, `Both AI providers failed. Main: ${why(mainErr)} Backup: ${why(backupErr)}`);
 }
 
 /** Sends a tiny real request. Used by the "Test connection" button. */

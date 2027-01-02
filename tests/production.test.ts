@@ -11,7 +11,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { closeMainDb, getMainDb } from "@/db/main";
 import { users } from "@/db/main-schema";
-import { ensureOwnerAccount, logIn, setSignupOpen, signUp, workspaceForSession } from "@/accounts/accounts";
+import { ensureOwnerAccount, logIn, signUp, workspaceForSession } from "@/accounts/accounts";
 import { confirmTwoFactor, startTwoFactor, stopTwoFactor, twoFactorState } from "@/accounts/two-factor";
 import { goLive } from "@/ads/launch";
 import { inboundByNumber, isFresh } from "@/cmo/whatsapp";
@@ -19,7 +19,7 @@ import { stepMission } from "@/cmo/engine";
 import { appEnv } from "@/lib/app-env";
 import { ApiError, errorResponse } from "@/lib/api";
 import { captureError, recentErrors, scrub, sentryTarget } from "@/lib/errors";
-import { FLAGS, forgetFlags, isOn, listFlags, requireFlag, setFlag } from "@/lib/flags";
+import { FLAGS, isOn, requireFlag, type Flag } from "@/lib/flags";
 import { emptyOldTrash, listTrash, moveToTrash, restore } from "@/services/trash";
 import { GET as live } from "@/app/api/health/route";
 import { GET as ready } from "@/app/api/health/ready/route";
@@ -39,7 +39,6 @@ beforeAll(async () => {
 afterEach(() => {
   for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
   Object.assign(process.env, saved);
-  forgetFlags();
 });
 afterAll(async () => {
   await closeMainDb();
@@ -48,7 +47,6 @@ afterAll(async () => {
 describe("two-step login", () => {
   const password = "a-long-password";
   async function person() {
-    await setSignupOpen(true);
     const email = `${randomUUID()}@example.test`;
     const { user, workspace } = await signUp({ name: "Asha", email, password });
     return { email, user, workspace };
@@ -226,15 +224,11 @@ describe("error tracking", () => {
 });
 
 describe("switches", () => {
-  it("are on by default, change at once, and the server's own setting wins", async () => {
-    expect((await listFlags()).every((f) => f.on)).toBe(true);
-    await setFlag("adLaunch", false);
-    expect(await isOn("adLaunch")).toBe(false);
-    expect(await isOn("publishing")).toBe(true);
-    process.env.FLAG_AD_LAUNCH = "on";
-    expect(await isOn("adLaunch")).toBe(true);
-    delete process.env.FLAG_AD_LAUNCH;
-    await setFlag("adLaunch", true);
+  it("are on by default, and the server's settings turn one off", () => {
+    expect((Object.keys(FLAGS) as Flag[]).every(isOn)).toBe(true);
+    process.env.FLAG_AD_LAUNCH = "off";
+    expect(isOn("adLaunch")).toBe(false);
+    expect(isOn("publishing")).toBe(true);
   });
 
   it("stop ads and background work before anything happens", async () => {
@@ -246,9 +240,9 @@ describe("switches", () => {
 
   it("keep a staging copy from posting or advertising", async () => {
     process.env.APP_ENV = "staging";
-    expect(await isOn("publishing")).toBe(false);
-    expect(await code(requireFlag("publishing"))).toBe("TURNED_OFF");
-    expect(await isOn("autopilot")).toBe(FLAGS.autopilot.staging);
+    expect(isOn("publishing")).toBe(false);
+    expect(await code((async () => requireFlag("publishing"))())).toBe("TURNED_OFF");
+    expect(isOn("autopilot")).toBe(FLAGS.autopilot.staging);
   });
 });
 

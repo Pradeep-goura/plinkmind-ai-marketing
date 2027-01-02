@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { BarChart3, Bot, CalendarDays, ChevronDown, CircleCheckBig, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Moon, Network, PenLine, Plug, Search, Settings, ShieldCheck, Sun, Target, UserRound, X, Crown } from "lucide-react";
+import { BarChart3, Bot, CalendarDays, ChevronDown, CircleCheckBig, Clapperboard, FolderOpen, Image as ImageIcon, LayoutDashboard, ListChecks, LogOut, Megaphone, Menu, Moon, Network, PenLine, Plug, Search, Settings, Sun, Target, UserRound, X, Crown } from "lucide-react";
 import { api, useApi } from "@/lib/client";
 import { Toaster } from "@/components/ui";
 import { SETUP_CHANGED, type SetupData } from "@/lib/setup-client";
@@ -41,10 +41,7 @@ const MORE_KEY = "pm.moreTools";
 
 const isActive = (href: string, path: string) => (href === "/" ? path === "/" : path.startsWith(href) || (href === "/cmo" && path.startsWith("/ads")));
 
-/** Shown only to the admin. The server refuses the admin API to everyone else whatever the menu shows. */
-const ADMIN_ITEM = { href: "/admin", label: "Admin", icon: ShieldCheck };
-
-type Me = { name: string; email: string; isAdmin: boolean; workspace: { name: string; owner: boolean } };
+type Me = { name: string; email: string; workspace: { name: string; owner: boolean } };
 
 /** Plinkmind's logo and name in the owner's workspace; the workspace's own name everywhere else. */
 function Brand({ me }: { me: Me | null }) {
@@ -69,9 +66,8 @@ function Brand({ me }: { me: Me | null }) {
   );
 }
 
-function Nav({ onNavigate, setup, isAdmin }: { onNavigate?: () => void; setup: SetupData | null; isAdmin: boolean }) {
+function Nav({ onNavigate, setup }: { onNavigate?: () => void; setup: SetupData | null }) {
   const path = usePathname();
-  const main = isAdmin ? [...MAIN, ADMIN_ITEM] : MAIN;
   const [open, setOpen] = useState(false);
   // Remembered in this browser. A page inside the group opens it, so the current page is always shown in the menu.
   const inside = MORE.some((g) => g.items.some((i) => isActive(i.href, path)));
@@ -104,7 +100,7 @@ function Nav({ onNavigate, setup, isAdmin }: { onNavigate?: () => void; setup: S
 
   return (
     <nav aria-label="Main" className="space-y-4 mt-5">
-      <ul>{main.map(link)}</ul>
+      <ul>{MAIN.map(link)}</ul>
       <div>
         <button
           type="button"
@@ -216,7 +212,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <div className="min-h-dvh lg:pl-[248px]">
       <aside className="rail hidden lg:flex fixed inset-y-0 left-0 w-[248px] bg-rail border-r border-line flex-col p-3 overflow-y-auto">
         <Brand me={me} />
-        <Nav setup={setup} isAdmin={me?.isAdmin === true} />
+        <Nav setup={setup} />
         <div className="mt-auto pt-4"><AccountMenu me={me} /></div>
       </aside>
       <div className="rail lg:hidden sticky top-0 z-30 bg-rail flex items-center justify-between px-2 py-2">
@@ -225,7 +221,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       </div>
       {open && (
         <div className="rail lg:hidden fixed inset-x-0 top-[56px] bottom-0 z-30 bg-rail p-3 overflow-y-auto">
-          <Nav onNavigate={() => setOpen(false)} setup={setup} isAdmin={me?.isAdmin === true} />
+          <Nav onNavigate={() => setOpen(false)} setup={setup} />
           <div className="mt-4"><AccountMenu me={me} onNavigate={() => setOpen(false)} /></div>
         </div>
       )}

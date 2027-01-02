@@ -7,7 +7,7 @@ import { SecuritySettings } from "@/components/security-settings";
 import { SETUP_CHANGED } from "@/lib/setup-client";
 import { Button, ErrorBanner, Field, FormErrors, Input, Loading, PageHeader, Panel } from "@/components/ui";
 
-type Me = { name: string; email: string; isAdmin: boolean; workspace: { name: string; owner: boolean } };
+type Me = { name: string; email: string; workspace: { name: string; owner: boolean } };
 
 function Details({ me }: { me: Me }) {
   const [name, setName] = useState(me.name);

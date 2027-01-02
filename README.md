@@ -21,7 +21,7 @@ Then:
 2. Open **Setup**, paste a free AI key and select **Start**. The key is checked before it is saved.
 3. Type your first goal. The team plans and makes the work by itself, and never spends money without your yes. To approve plans and posts first, change the AI CMO settings.
 
-New users sign up with a name, email and password (turn sign-up on in **Admin**), then see the same page with one more question: their website. Everything else, such as image and video providers or publishing accounts, is optional and can be added later.
+New users sign up with a name, email and password, then see the same page with one more question: their website. Everything else, such as image and video providers or publishing accounts, is optional and can be added later.
 
 ## Choosing an AI provider
 
@@ -58,7 +58,7 @@ Free AI providers are often busy. In Settings, AI provider, add a **backup** fro
 | `PUBLISH_WEBHOOK_URL` | No | Sends approved items to n8n, Make or Zapier |
 | `APP_ENV`, `APP_RELEASE` | No | `production` or `staging`, and a version name. Shown with errors |
 | `SENTRY_DSN`, `LOG_DIR` | No | Also sends errors to Sentry; where the error log is kept |
-| `FLAG_AUTOPILOT`, `FLAG_PUBLISHING`, `FLAG_AD_LAUNCH`, `FLAG_AI_VIDEO` | No | `on` or `off`. Wins over the emergency switches on the Admin page |
+| `FLAG_AUTOPILOT`, `FLAG_PUBLISHING`, `FLAG_AD_LAUNCH`, `FLAG_AI_VIDEO` | No | Emergency switches, `on` or `off` (empty means on). Restart the app after a change |
 | `ADMIN_RESET_2FA` | No | `yes` turns off the owner's two-step login at the next start, if the phone and the recovery codes are lost |
 | `FFMPEG_PATH` | No | Uses your own ffmpeg instead of the bundled copy |
 
@@ -278,7 +278,7 @@ This app needs a **long-running Node server**, because workflows, rendering and 
 2. Copy the project there. In the project folder create `.env` from `.env.production.example` and fill in `DOMAIN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `AUTH_SECRET` and `POSTGRES_PASSWORD` (make the secrets with `openssl rand -hex 32`; use only letters and digits in `POSTGRES_PASSWORD`). Set `PUBLIC_BASE_URL=https://` plus your domain. Run `chmod 600 .env`. Leave `DATABASE_URL` empty, because compose sets it.
 3. Run `docker compose up -d --build`, then open `https://` and your domain. Log in with `ADMIN_EMAIL` and `ADMIN_PASSWORD` to reach the owner workspace.
 
-Anyone can then sign up and gets a private workspace with its own database, keys and files. As owner you can turn sign-up on or off and manage workspaces in Admin.
+Anyone can then sign up and gets a private workspace with its own database, keys and files.
 
 **Already have data from running without Docker?** Compose starts a new, empty database in the `pg-data` volume and empty `app-data` files, so your current `data/pg`, `data/files` and `data/voice` are not used. The easy, safe choices:
 

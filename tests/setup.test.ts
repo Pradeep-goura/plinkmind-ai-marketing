@@ -1,7 +1,7 @@
 // The setup checklist tells a new workspace what is left to set up. It reports only done or not, never a key.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeDb } from "@/db";
-import { setSignupOpen, signUp } from "@/accounts/accounts";
+import { signUp } from "@/accounts/accounts";
 import { createSessionToken } from "@/lib/crypto";
 import { accountSummary, nameWorkspaceAfterCompany } from "@/accounts/accounts";
 import { GET as getSetup, POST as postSetup } from "@/app/api/setup/route";
@@ -28,7 +28,6 @@ afterAll(async () => {
 
 beforeAll(async () => {
   await signInOwner();
-  await setSignupOpen(true);
 });
 
 async function newUserToken() {

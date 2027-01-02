@@ -12,7 +12,6 @@ import { checkSecondStep, removeTwoFactor } from "./two-factor";
 /** A user as the rest of the app sees it: everything but the password hash and the two-step login secrets. */
 export type AccountUser = Omit<User, "passwordHash" | "totpSecret" | "totpLastStep" | "recoveryHashes">;
 
-const SIGNUP_OPEN_KEY = "signupOpen";
 /** A hash of the ADMIN_PASSWORD last put on the owner's account, to notice when it is changed in `.env.local`. */
 const ENV_PASSWORD_KEY = "ownerEnvPassword";
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -43,25 +42,10 @@ export function checkNewPassword(password: string, field = "password") {
   if (password.length > MAX_PASSWORD_LENGTH) throw refuse(`Use a password of at most ${MAX_PASSWORD_LENGTH} characters.`, "PASSWORD_TOO_LONG");
 }
 
-export async function getSignupOpen(): Promise<boolean> {
-  const db = await getMainDb();
-  const [row] = await db.select().from(adminSettings).where(eq(adminSettings.key, SIGNUP_OPEN_KEY));
-  return row?.value === true;
-}
-
-export async function setSignupOpen(open: boolean): Promise<void> {
-  const db = await getMainDb();
-  await db
-    .insert(adminSettings)
-    .values({ key: SIGNUP_OPEN_KEY, value: open })
-    .onConflictDoUpdate({ target: adminSettings.key, set: { value: open } });
-}
-
 export async function signUp(input: { name: string; email: string; password: string; company?: string | null }): Promise<{
   user: AccountUser;
   workspace: WorkspaceRow;
 }> {
-  if (!(await getSignupOpen())) throw new ApiError(403, "Sign-up is closed right now.", "SIGNUP_CLOSED");
   const name = input.name.trim();
   const email = normalizeEmail(input.email);
   if (!name || name.length > 100) throw new ApiError(400, "Enter your name (up to 100 characters).", "BAD_NAME", { name: "Enter your name (up to 100 characters)." });
@@ -125,9 +109,9 @@ export async function logIn(email: string, password: string, code?: string): Pro
     .where(eq(workspaces.ownerUserId, user.id))
     .orderBy(desc(workspaces.isOwner), asc(workspaces.createdAt))
     .limit(1);
-  if (!workspace) throw new ApiError(403, "This account has no workspace. Ask the admin for help.", "NO_WORKSPACE");
+  if (!workspace) throw new ApiError(403, "This account has no workspace. Ask the person who runs this site for help.", "NO_WORKSPACE");
   if (workspace.status !== "active") {
-    throw new ApiError(403, "This workspace has been turned off. Ask the admin for help.", "WORKSPACE_DISABLED");
+    throw new ApiError(403, "This workspace has been turned off. Ask the person who runs this site for help.", "WORKSPACE_DISABLED");
   }
   await checkSecondStep(user, code);
   const [touched] = await db.update(workspaces).set({ lastActiveAt: new Date() }).where(eq(workspaces.id, workspace.id)).returning();
@@ -147,18 +131,17 @@ export async function logInAccount(email: string, password: string, code?: strin
 export async function accountSummary(userId: string, workspaceId: string): Promise<{
   name: string;
   email: string;
-  isAdmin: boolean;
   workspace: { name: string; owner: boolean };
 } | null> {
   if (!UUID.test(userId)) return null;
   const db = await getMainDb();
   const [row] = await db
-    .select({ name: users.name, email: users.email, isAdmin: users.isAdmin, workspaceName: workspaces.name, isOwner: workspaces.isOwner })
+    .select({ name: users.name, email: users.email, workspaceName: workspaces.name, isOwner: workspaces.isOwner })
     .from(users)
     .innerJoin(workspaces, eq(workspaces.ownerUserId, users.id))
     .where(and(eq(users.id, userId), eq(workspaces.id, workspaceId)));
   if (!row) return null;
-  return { name: row.name, email: row.email, isAdmin: row.isAdmin, workspace: { name: row.workspaceName, owner: row.isOwner } };
+  return { name: row.name, email: row.email, workspace: { name: row.workspaceName, owner: row.isOwner } };
 }
 
 /** True once the owner's account exists (made from ADMIN_EMAIL and ADMIN_PASSWORD). */
@@ -166,14 +149,6 @@ export async function ownerAccountExists(): Promise<boolean> {
   const db = await getMainDb();
   const [row] = await db.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.id, OWNER.id));
   return Boolean(row);
-}
-
-/** True when this user is the server's admin. */
-export async function isAdminUser(userId: string): Promise<boolean> {
-  if (!UUID.test(userId)) return false;
-  const db = await getMainDb();
-  const [row] = await db.select({ isAdmin: users.isAdmin }).from(users).where(eq(users.id, userId));
-  return row?.isAdmin === true;
 }
 
 /**

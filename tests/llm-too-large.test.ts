@@ -1,6 +1,6 @@
 // A free plan can refuse one big request (Groq: 8,000 tokens a minute). The backup takes it, or it is sent again smaller.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { background, fitRequest } from "@/ai/compact";
+import { background, fitRequest, OWNER_REST } from "@/ai/compact";
 import { chat, mainResting, resetLlmFailover } from "@/ai/llm";
 import { BRAND_PLAYBOOK, COPY_PLAYBOOK, DESIGN_PLAYBOOK, HOOK_PLAYBOOK, XR_CREATIVE_PLAYBOOK } from "@/ai/playbook";
 import { getDb } from "@/db";
@@ -85,6 +85,30 @@ describe("a request too big for the provider's plan", () => {
     const err = (await chat(req).catch((e) => e)) as Error;
     expect(err.message).toMatch(/too big for the AI provider's plan.*limit is 200.*backup AI provider/i);
     expect(err.message).not.toMatch(/org_secret|\{/);
+  });
+
+  it("keeps getting smaller when the provider counts a part of the answer, as Groq does", async () => {
+    // The size it reported on 28 December: more than the request, less than the request and the longest answer.
+    main.state.brain = (b: Body) => {
+      const requested = size(b) + Math.min(b.max_tokens, 4000);
+      return requested > 8000 ? { httpStatus: 413, message: `Request too large on tokens per minute (TPM): Limit 8000, Requested ${requested}` } : { content: "fits" };
+    };
+    expect((await chat(req)).text).toBe("fits");
+    expect(sent(main).at(-1)!.messages[1].content).toMatch(/^Post: launch[\s\S]*Return JSON: \{"caption"\}$/);
+  });
+
+  it("names the used-up provider too, and waits for it instead of giving up", async () => {
+    useBackup();
+    main.state.brain = () => ({ httpStatus: 429, message: "requests per day" });
+    backup.state.brain = groq(200, "never");
+    for (let i = 0; i < 2; i++) await expect(chat(req)).rejects.toMatchObject({ code: "LIMIT", message: expect.stringMatching(/Main: .*daily free limit.*Backup: It takes at most 200 tokens/) });
+  });
+
+  it("leaves out the owner's strategy after the other background", () => {
+    const text = `Task\n${background("Files", "x".repeat(400))}\n${background(OWNER_REST, "y".repeat(2000))}`;
+    const out = fitRequest({ system: "S", messages: [{ role: "user", content: text }], maxTokens: 1000 }, { limit: 850, requested: 1600 })!;
+    expect(out.messages[0].content).not.toContain("xxxx");
+    expect(out.maxTokens).toBe(1000);
   });
 
   it("leaves out background only after shortening the guides, and never touches other text", () => {

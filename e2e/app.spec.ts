@@ -29,7 +29,27 @@ test("private pages and APIs need a login", async ({ page, request }) => {
   await page.getByLabel("Email").fill(OWNER_EMAIL);
   await page.getByLabel("Password").fill("wrong");
   await page.getByRole("button", { name: "Log in" }).click();
-  await expect(alert(page)).toContainText("incorrect");
+  // The first login on a new server waits until its database is made.
+  await expect(alert(page)).toContainText("incorrect", { timeout: 30000 });
+});
+
+test("the login page says what the product does, and links to sign-up", async ({ page }) => {
+  await page.goto("/login");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("It does your marketing");
+  await expect(page.getByText("Studies your market")).toBeVisible();
+  for (const [name, width, height] of [["desktop", 1366, 768], ["phone", 390, 844]] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.getByRole("button", { name: "Log in" })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    if (SHOTS) {
+      await page.waitForTimeout(2000);
+      await page.screenshot({ path: `${SHOTS}/login-${name}.png` });
+      await page.screenshot({ path: `${SHOTS}/login-${name}-full.png`, fullPage: true });
+    }
+  }
+  await page.getByRole("link", { name: "Create an account" }).click();
+  await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/signup-phone.png`, fullPage: true });
 });
 
 test("every page opens with a clear setup state and no broken screens", async ({ page }) => {
@@ -504,7 +524,6 @@ test("the Plinkmind logo appears on login, in the menu and in the library", asyn
 });
 
 test("a new user signs up and only has two things to set up", async ({ page }) => {
-  // Sign-up is opened in the main database before the server starts (scripts/e2e-server.mjs).
   await page.goto("/signup");
   await page.getByLabel("Your name", { exact: true }).fill("Gia");
   await page.getByLabel("Email", { exact: true }).fill(`gia-${Date.now()}@e2e.test`);
@@ -582,7 +601,7 @@ test("the light look is remembered and drawn from the start", async ({ page }) =
   await login(page);
   await page.locator("aside").getByRole("button", { name: "Light look" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  for (const [name, url] of [["dashboard", "/"], ["cmo", "/cmo"], ["settings", "/settings"], ["admin", "/admin"], ["calendar", "/calendar"]]) {
+  for (const [name, url] of [["dashboard", "/"], ["cmo", "/cmo"], ["settings", "/settings"], ["calendar", "/calendar"]]) {
     await page.goto(url);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await expect(page.getByRole("heading").first()).toBeVisible();
@@ -632,16 +651,6 @@ test("a deleted brand comes back with Undo, and later from Recently deleted", as
   await expect(page.getByText(`${name} is back`)).toBeVisible();
   expect((await page.request.get(`/api/ads/${id}`)).status()).toBe(200);
   await page.request.delete(`/api/ads/${id}`);
-});
-
-test("the admin can stop a part of the app at once", async ({ page }) => {
-  await login(page);
-  await page.goto("/admin");
-  const row = page.getByTestId("flag-adLaunch");
-  await row.getByRole("button", { name: "Turn off" }).click();
-  await expect(row).toContainText("Launch ads on Meta: off");
-  await row.getByRole("button", { name: "Turn on" }).click();
-  await expect(row).toContainText("Launch ads on Meta: on");
 });
 
 test("one Freefield address and passcode serve both videos and pictures", async ({ page }) => {

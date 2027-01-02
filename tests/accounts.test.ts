@@ -9,7 +9,7 @@ import { closeDb } from "@/db";
 import { closeMainDb, getMainDb } from "@/db/main";
 import { users, workspaces } from "@/db/main-schema";
 import { checkPassword, hashPassword } from "@/accounts/passwords";
-import { ensureOwnerAccount, getSignupOpen, logIn, setSignupOpen, signUp, workspaceForSession } from "@/accounts/accounts";
+import { ensureOwnerAccount, logIn, signUp, workspaceForSession } from "@/accounts/accounts";
 import { ApiError } from "@/lib/api";
 import { OWNER } from "@/workspace/context";
 
@@ -47,9 +47,9 @@ describe("main database", () => {
     process.env.DATABASE_URL = "";
     process.env.MAIN_PGLITE_DIR = dir;
     try {
-      await setSignupOpen(true);
+      await signUp({ name: "Asha", email: "asha@example.com", password: "long enough pw" });
       await closeDb();
-      expect(await getSignupOpen()).toBe(true);
+      expect(await (await getMainDb()).select().from(users)).toHaveLength(1);
     } finally {
       await closeMainDb();
       process.env.DATABASE_URL = saved.DATABASE_URL;
@@ -78,14 +78,7 @@ describe("passwords", () => {
 describe("accounts", () => {
   const person = { name: "Asha", email: "Asha@Example.com ", password: "long enough pw", company: "Asha Foods" };
 
-  it("signs up only while sign-up is open", async () => {
-    expect(await getSignupOpen()).toBe(false);
-    const closed = await apiError(signUp(person));
-    expect(closed.status).toBe(403);
-    expect(closed.code).toBe("SIGNUP_CLOSED");
-
-    await setSignupOpen(true);
-    expect(await getSignupOpen()).toBe(true);
+  it("signs anyone up, and keeps only a hash of the password", async () => {
     const short = await apiError(signUp({ ...person, password: "123456789" }));
     expect(short.status).toBe(400);
 
@@ -100,14 +93,9 @@ describe("accounts", () => {
     expect(workspace.id).toMatch(/^[0-9a-f-]{36}$/);
     // The stored record keeps only a hash.
     expect(JSON.stringify(user)).not.toContain("long enough pw");
-
-    await setSignupOpen(false);
-    expect(await getSignupOpen()).toBe(false);
-    expect((await apiError(signUp({ ...person, email: "other@example.com" }))).code).toBe("SIGNUP_CLOSED");
   });
 
   it("refuses a taken email in any letter case", async () => {
-    await setSignupOpen(true);
     await signUp(person);
     const taken = await apiError(signUp({ ...person, email: "  ASHA@example.COM" }));
     expect(taken.status).toBe(409);
@@ -118,7 +106,6 @@ describe("accounts", () => {
   });
 
   it("logs in with the right password only", async () => {
-    await setSignupOpen(true);
     const { user, workspace } = await signUp(person);
 
     const ok = await logIn("ASHA@example.com", "long enough pw");
@@ -182,7 +169,6 @@ describe("accounts", () => {
   });
 
   it("refuses a disabled workspace", async () => {
-    await setSignupOpen(true);
     const { user, workspace } = await signUp(person);
     const db = await getMainDb();
     await db.update(workspaces).set({ status: "disabled" }).where(eq(workspaces.id, workspace.id));

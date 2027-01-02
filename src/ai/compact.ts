@@ -31,8 +31,10 @@ export function background(title: string, text: string) {
 
 const CHARS_PER_TOKEN = 4.4;
 /** Share of the limit the request itself may fill, so there is room for the answer. */
-const PROMPT_SHARE = 0.75;
+const PROMPT_SHARE = 0.65;
 const MIN_ANSWER = 1000;
+/** Left out last of all the background: it is the owner's own words. */
+export const OWNER_REST = "The rest of the owner's strategy";
 
 /** The request made to fit the provider's limit, or null when nothing more can be taken out. */
 export function fitRequest(req: ChatRequest, size: { limit: number; requested: number }): ChatRequest | null {
@@ -41,9 +43,11 @@ export function fitRequest(req: ChatRequest, size: { limit: number; requested: n
   // Pictures cannot be shortened, but they count: about 2,000 tokens each.
   const pictures = req.messages.reduce((n, m) => n + (m.role === "user" ? (m.images?.length ?? 0) : 0), 0) * 2048;
   const guess = pictures + tokens(req.system + req.messages.map((m) => m.content).join("") + JSON.stringify(req.tools ?? []));
-  // Some providers count the longest possible answer as part of the request, others only what is sent.
+  // Some providers count the longest possible answer as part of the request, others only what is sent, and some a part of it.
   const countsAnswer = size.requested >= answer + guess * 0.5;
-  let prompt = countsAnswer ? size.requested - answer : size.requested;
+  const countsPart = !countsAnswer && size.requested > guess * 1.2;
+  // When only a part of the answer is counted, how much is unknown. The next round measures the smaller version.
+  let prompt = countsAnswer ? size.requested - answer : countsPart ? guess * 1.1 : size.requested;
   const target = size.limit * PROMPT_SHARE;
 
   let system = req.system;
@@ -56,11 +60,13 @@ export function fitRequest(req: ChatRequest, size: { limit: number; requested: n
     prompt -= count * tokens(from.slice(to.length));
   };
   for (const [full, short] of SHORT) if (prompt > target) swap(full, short);
-  const blocks = [system, ...messages.map((m) => m.content)].flatMap((t) => t.match(/<background>[\s\S]*?<\/background>/g) ?? []).sort((a, b) => b.length - a.length);
+  const blocks = [system, ...messages.map((m) => m.content)].flatMap((t) => t.match(/<background>[\s\S]*?<\/background>/g) ?? [])
+    .sort((a, b) => Number(a.includes(OWNER_REST)) - Number(b.includes(OWNER_REST)) || b.length - a.length);
   for (const block of blocks) if (prompt > target) swap(block, "");
 
-  const maxTokens = countsAnswer ? Math.min(answer, Math.floor(size.limit - prompt - 100)) : answer;
-  if (prompt > size.limit - Math.min(MIN_ANSWER, size.limit * 0.1) || (countsAnswer && maxTokens < Math.min(MIN_ANSWER, answer))) return null;
+  // The sizes here are estimates, so a smaller version is always worth sending: the provider measures it, and refusing it costs nothing.
+  const room = Math.floor(size.limit - prompt - 100);
+  const maxTokens = countsAnswer || countsPart ? Math.min(answer, Math.max(room, MIN_ANSWER)) : answer;
   const changed = system !== req.system || messages !== req.messages || maxTokens !== answer;
   return changed ? { ...req, system, messages, maxTokens } : null;
 }

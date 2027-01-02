@@ -16,7 +16,7 @@ import { getStorage } from "@/lib/storage";
 import { getLlmConfig, getMetaConfig, getPexelsKey, getTavilyKey, getVideoConfig, getWhatsAppConfig, ownerEnv, saveSecret, setSetting } from "@/lib/settings";
 import { voiceDir } from "@/media/voice";
 import { OWNER, runInWorkspace, workspaceDir, type Workspace } from "@/workspace/context";
-import { setSignupOpen, signUp } from "@/accounts/accounts";
+import { signUp } from "@/accounts/accounts";
 import { createSessionToken } from "@/lib/crypto";
 import { videoBrand } from "@/media/video";
 import { renderCreative, CREATIVE_SIZES } from "@/media/template-creative";
@@ -203,7 +203,6 @@ describe("logo in videos and template images", () => {
   });
 
   it("template images in a new workspace never get the Plinkmind logo or website", async () => {
-    await setSignupOpen(true);
     const { user, workspace } = await signUp({ name: "Gia", company: "Gia Bakes", email: `gia-${Date.now()}@example.test`, password: "a long password" });
     const token = createSessionToken({ userId: user.id, workspaceId: workspace.id, tokenVersion: user.tokenVersion });
     const ws: Workspace = { id: workspace.id, owner: false };

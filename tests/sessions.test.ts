@@ -3,26 +3,22 @@ import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
 import { eq } from "drizzle-orm";
-import { ensureOwnerAccount, setSignupOpen, signUp } from "@/accounts/accounts";
+import { ensureOwnerAccount, signUp } from "@/accounts/accounts";
 import { closeMainDb, getMainDb } from "@/db/main";
 import { users, workspaces } from "@/db/main-schema";
-import { route, requireAdmin } from "@/lib/api";
+import { route } from "@/lib/api";
 import { createSessionToken, readSessionToken, SESSION_COOKIE, SESSION_MAX_AGE } from "@/lib/crypto";
 import { proxy } from "@/proxy";
 import { currentWorkspace, OWNER } from "@/workspace/context";
 import { POST as login } from "@/app/api/auth/login/route";
 import { POST as logout } from "@/app/api/auth/logout/route";
 import { GET as me } from "@/app/api/auth/me/route";
-import { GET as signupStatus, POST as signup } from "@/app/api/auth/signup/route";
+import { POST as signup } from "@/app/api/auth/signup/route";
 import { requestWithSession, signInOwner, TEST_OWNER } from "./helpers/session";
 
 const saved = { ...process.env };
 const noParams = { params: Promise.resolve({}) } as never;
 const whereAmI = route(async () => ({ id: currentWorkspace().id }));
-const adminOnly = route(async () => {
-  await requireAdmin();
-  return { ok: true };
-});
 
 let ipCount = 0;
 function post(url: string, body: unknown, ip = `10.9.0.${++ipCount}`) {
@@ -31,7 +27,6 @@ function post(url: string, body: unknown, ip = `10.9.0.${++ipCount}`) {
 const cookieOf = (res: Response) => /pm_session=([^;]*)/.exec(res.headers.get("set-cookie") ?? "")?.[1] ?? null;
 
 async function newUser(name = "Bea") {
-  await setSignupOpen(true);
   const { user, workspace } = await signUp({ name, email: `${name.toLowerCase()}-${Date.now()}@example.test`, password: "a long password" });
   return { user, workspace, token: createSessionToken({ userId: user.id, workspaceId: workspace.id, tokenVersion: user.tokenVersion }) };
 }
@@ -131,24 +126,10 @@ describe("route() and the workspace context", () => {
     await db.delete(workspaces).where(eq(workspaces.id, b.workspace.id));
     expect((await whereWith(b.token)).status).toBe(401);
   });
-
-  it("lets only the admin past requireAdmin()", async () => {
-    const b = await newUser("Fay");
-    expect((await adminOnly(requestWithSession("http://localhost/api/x", b.token), noParams)).status).toBe(403);
-    const ownerCookie = await signInOwner();
-    expect((await adminOnly(new NextRequest("http://localhost/api/x", { headers: { cookie: ownerCookie } }), noParams)).status).toBe(200);
-  });
 });
 
 describe("sign-up, login, me and logout", () => {
   it("sign-up page posts and lands in the new workspace", async () => {
-    await setSignupOpen(false);
-    expect(await (await signupStatus(new NextRequest("http://localhost/api/auth/signup"), noParams)).json()).toEqual({ open: false });
-    const closed = await signup(post("http://localhost/api/auth/signup", { name: "Gia", email: "gia@example.test", password: "a long password" }), noParams);
-    expect(closed.status).toBe(403);
-
-    await setSignupOpen(true);
-    expect(await (await signupStatus(new NextRequest("http://localhost/api/auth/signup"), noParams)).json()).toEqual({ open: true });
     const res = await signup(post("http://localhost/api/auth/signup", { name: "Gia", email: "gia@example.test", password: "a long password", company: "Gia Bakes" }), noParams);
     expect(res.status).toBe(200);
     const token = cookieOf(res);
@@ -158,7 +139,7 @@ describe("sign-up, login, me and logout", () => {
     expect(body.id).not.toBe(OWNER.id);
 
     const who = await (await me(requestWithSession("http://localhost/api/auth/me", token), noParams)).json();
-    expect(who).toEqual({ name: "Gia", email: "gia@example.test", isAdmin: false, workspace: { name: "Gia Bakes", owner: false } });
+    expect(who).toEqual({ name: "Gia", email: "gia@example.test", workspace: { name: "Gia Bakes", owner: false } });
 
     // The same email again, and a short password, are refused with plain messages.
     expect((await signup(post("http://localhost/api/auth/signup", { name: "Gia", email: "GIA@example.test", password: "a long password" }), noParams)).status).toBe(409);
@@ -187,7 +168,7 @@ describe("sign-up, login, me and logout", () => {
     expect(res.status).toBe(200);
     expect((await whereWith(cookieOf(res))).body.id).toBe(OWNER.id);
     const who = await (await me(requestWithSession("http://localhost/api/auth/me", cookieOf(res)), noParams)).json();
-    expect(who).toMatchObject({ email: TEST_OWNER.email, isAdmin: true, workspace: { owner: true } });
+    expect(who).toMatchObject({ email: TEST_OWNER.email, workspace: { owner: true } });
     // The new password is now stored, so it keeps working if .env.local is cleared.
     delete process.env.ADMIN_PASSWORD;
     expect((await login(post("http://localhost/api/auth/login", { email: TEST_OWNER.email, password: "a-new-owner-password" }), noParams)).status).toBe(200);

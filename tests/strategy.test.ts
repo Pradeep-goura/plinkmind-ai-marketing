@@ -60,9 +60,9 @@ describe("the owner's own strategy", () => {
   });
 
   it("always sends the start, and marks only the rest as optional", async () => {
-    await saveStrategy(null, `${"a".repeat(3000)}THE REST`);
+    await saveStrategy(null, `${"a".repeat(1500)}THE REST`);
     const text = await strategyText(null);
-    expect(text.replace(/<background>[\s\S]*<\/background>/, "")).toContain("a".repeat(3000));
+    expect(text.replace(/<background>[\s\S]*<\/background>/, "")).toContain("a".repeat(1500));
     expect(text).toMatch(/<background>[\s\S]*THE REST[\s\S]*<\/background>/);
     await saveStrategy(null, "");
   });
