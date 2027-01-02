@@ -1,3 +1,4 @@
+import { startStubSmtp } from "../tests/helpers/stub-smtp.mjs";
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { generate } from "otplib";
@@ -582,6 +583,37 @@ test("a new user signs up and only has two things to set up", async ({ page }) =
   await page.getByRole("button", { name: "Plan our posts for the next 7 days" }).click();
   await expect(page.getByLabel(/^What should the team do first/)).toHaveValue("Plan our posts for the next 7 days");
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/setup-ready.png`, fullPage: true });
+});
+
+test("a forgotten password is replaced with a code from an email", async ({ page }) => {
+  const smtp = await startStubSmtp(4013);
+  try {
+    const email = `hana-${Date.now()}@e2e.test`;
+    expect((await page.request.post("/api/auth/signup", { data: { name: "Hana", email, password: "the old password" } })).ok()).toBe(true);
+    await page.context().clearCookies();
+    await page.goto("/login");
+    await page.getByRole("link", { name: "Forgot password?" }).click();
+    await page.getByLabel("Email").fill(email);
+    await page.getByRole("button", { name: "Send code" }).click();
+    await expect(page.getByRole("status")).toContainText("a code is on its way");
+    await expect.poll(() => smtp.mails.length).toBe(1);
+    const code = /code is (\d{4} \d{4})/.exec(smtp.mails[0])![1];
+    await page.getByLabel("Code from the email").fill(code === "0000 0000" ? "1111 1111" : "0000 0000");
+    await page.getByLabel(/^New password/).fill("a brand new password");
+    await page.getByRole("button", { name: "Set new password" }).click();
+    await expect(page.getByLabel("Code from the email")).toHaveAttribute("aria-invalid", "true");
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/forgot-code.png` });
+    await page.getByLabel("Code from the email").fill(code);
+    await page.getByRole("button", { name: "Set new password" }).click();
+    await expect(page.getByRole("heading", { name: "Password changed" })).toBeVisible();
+    await page.getByRole("link", { name: "Back to log in" }).click();
+    await page.getByLabel("Email").fill(email);
+    await page.getByLabel("Password").fill("a brand new password");
+    await page.getByRole("button", { name: "Log in" }).click();
+    await expect(page).not.toHaveURL(/login/);
+  } finally {
+    await smtp.close();
+  }
 });
 
 test("health checks are open and every answer carries the security headers", async ({ request }) => {

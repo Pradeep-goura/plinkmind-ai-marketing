@@ -43,6 +43,17 @@ export const workspaces = pgTable(
   (t) => [index("workspaces_owner_user_idx").on(t.ownerUserId)],
 );
 
+/** The newest code for a forgotten password, one per person. Only a keyed hash of the code is kept. */
+export const passwordResets = pgTable("password_resets", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  codeHash: text("code_hash").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  // Wrong and right tries both count, before the code is compared.
+  tries: integer("tries").notNull().default(0),
+});
+
 /** Which workspace a WhatsApp business phone number belongs to. */
 export const whatsappNumbers = pgTable("whatsapp_numbers", {
   phoneNumberId: text("phone_number_id").primaryKey(),

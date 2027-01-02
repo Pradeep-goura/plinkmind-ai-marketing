@@ -57,6 +57,7 @@ Free AI providers are often busy. In Settings, AI provider, add a **backup** fro
 | `TAVILY_API_KEY` | No | Web search for the research agent |
 | `PUBLISH_WEBHOOK_URL` | No | Sends approved items to n8n, Make or Zapier |
 | `APP_ENV`, `APP_RELEASE` | No | `production` or `staging`, and a version name. Shown with errors |
+| `SMTP_USER`, `SMTP_PASSWORD` | No | Sends the code for **Forgot password**. With Gmail: your address and an [app password](https://myaccount.google.com/apppasswords), which needs 2-Step Verification on. For another service also set `SMTP_HOST`, `SMTP_PORT` and `MAIL_FROM` |
 | `SENTRY_DSN`, `LOG_DIR` | No | Also sends errors to Sentry; where the error log is kept |
 | `FLAG_AUTOPILOT`, `FLAG_PUBLISHING`, `FLAG_AD_LAUNCH`, `FLAG_AI_VIDEO` | No | Emergency switches, `on` or `off` (empty means on). Restart the app after a change |
 | `ADMIN_RESET_2FA` | No | `yes` turns off the owner's two-step login at the next start, if the phone and the recovery codes are lost |

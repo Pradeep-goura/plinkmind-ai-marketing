@@ -15,6 +15,13 @@
       "when": 1798276242954,
       "tag": "0001_two_factor",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798888421761,
+      "tag": "0002_password_resets",
+      "breakpoints": true
     }
   ]
 }

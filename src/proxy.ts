@@ -2,7 +2,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { readSessionToken, SESSION_COOKIE } from "@/lib/crypto";
 
-const PUBLIC_PATHS = new Set(["/login", "/signup", "/api/auth/login", "/api/auth/signup", "/api/auth/logout", "/api/health", "/api/health/ready"]);
+const PUBLIC_PATHS = new Set(["/login", "/signup", "/forgot-password", "/api/auth/login", "/api/auth/signup", "/api/auth/logout", "/api/auth/forgot-password", "/api/auth/reset-password", "/api/health", "/api/health/ready"]);
 
 export function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;

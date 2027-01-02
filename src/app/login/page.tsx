@@ -46,6 +46,7 @@ export default function LoginPage() {
               <Input autoFocus autoComplete="one-time-code" required maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} />
             </Field>
           )}
+          <p className="text-right text-sm"><Link href="/forgot-password" className="text-ink-2 underline">Forgot password?</Link></p>
           <ErrorBanner error={error} />
           <Button type="submit" busy={busy} className="w-full">Log in</Button>
           <p className="text-sm text-ink-2 text-center">
